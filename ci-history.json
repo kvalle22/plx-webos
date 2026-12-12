@@ -1,4 +1,4 @@
-{"updated":"2026-12-12T20:16:31Z",
+{"updated":"2026-12-12T21:27:45Z",
 "ci":[
 {"id":34729435146,"at":"2026-09-13T01:00:40Z","sha":"6dcbc0152","title":"refactor: extract browse core state","pr":null,"conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":184},"failed":["host checks (NOT a device gate)"]},
 {"id":34733614495,"at":"2026-09-13T02:40:16Z","sha":"c4b8cf34a","title":"Sequential media GETs reuse the HTTP/1.1 demux socket","pr":89,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":194},"failed":["host checks (NOT a device gate)"]},
@@ -6688,7 +6688,8 @@
 {"id":48907616301,"at":"2026-12-12T00:41:32Z","sha":"e6cf984f3","title":"Playback: fix Force Direct Play /decision refusals under Generic profile","pr":1719,"conclusion":"success","attempt":1,"jobs":{"Linux simulator build + launch":432,"Windows launcher syntax":20,"macOS tests against bundled FFmpeg and ASS":201,"macOS simulator build + launch":372}},
 {"id":48913315589,"at":"2026-12-12T02:20:48Z","sha":"8126d3abe","title":"Polish the Chinese player wording","pr":1643,"event":"pull_request","conclusion":"success","attempt":2,"jobs":{"macOS simulator build + launch":265,"Linux simulator build + launch":434,"macOS tests against bundled FFmpeg and ASS":114,"Windows launcher syntax":20},"wall":3429},
 {"id":49019392098,"at":"2026-12-12T19:58:49Z","sha":"f16dc2701","title":"gfx: remove unused sdPill and pillNormal helpers in fs_src.frag","pr":1723,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":20,"macOS simulator build + launch":137,"Linux simulator build + launch":394,"macOS tests against bundled FFmpeg and ASS":199}},
-{"id":49020346795,"at":"2026-12-12T20:07:59Z","sha":"e62d1bd22","title":"gfx: optimize hot Mali-T820 shaders (settled frost, focus split, pill SDF, shadow)","pr":1723,"conclusion":"success","attempt":1,"jobs":{"Linux simulator build + launch":374,"Windows launcher syntax":17,"macOS simulator build + launch":247,"macOS tests against bundled FFmpeg and ASS":269}}
+{"id":49020346795,"at":"2026-12-12T20:07:59Z","sha":"e62d1bd22","title":"gfx: optimize hot Mali-T820 shaders (settled frost, focus split, pill SDF, shadow)","pr":1723,"conclusion":"success","attempt":1,"jobs":{"Linux simulator build + launch":374,"Windows launcher syntax":17,"macOS simulator build + launch":247,"macOS tests against bundled FFmpeg and ASS":269}},
+{"id":49027748183,"at":"2026-12-12T21:20:59Z","sha":"e550a3687","title":"Add Simplified Chinese (zh) UI language","pr":1643,"conclusion":"success","attempt":1,"jobs":{"macOS tests against bundled FFmpeg and ASS":240,"Windows launcher syntax":21,"Linux simulator build + launch":394,"macOS simulator build + launch":329}}
 ],
 "nightly":[
 {"id":35412511191,"at":"2026-09-19T01:23:39Z","sha":"6d0599e36","title":"ci: nightly runs as a dry run on the pull requests that change it","pr":140,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"plan today's nightly":10},"failed":["ARM build + gates / build + verify"]},
