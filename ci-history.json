@@ -1,4 +1,4 @@
-{"updated":"2026-12-13T13:51:10Z",
+{"updated":"2026-12-13T21:23:26Z",
 "ci":[
 {"id":34792902855,"at":"2026-09-14T00:30:20Z","sha":"4c8a02f7e","title":"Add cross-platform simulator CI","pr":94,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":199},"failed":["host checks (NOT a device gate)"]},
 {"id":34793374731,"at":"2026-09-14T00:39:16Z","sha":"9053072ec","title":"Fix hostsim lifecycle test construction","pr":94,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":174},"failed":["host checks (NOT a device gate)"]},
@@ -6679,7 +6679,8 @@
 {"id":49027748183,"at":"2026-12-12T21:20:59Z","sha":"e550a3687","title":"Add Simplified Chinese (zh) UI language","pr":1643,"conclusion":"success","attempt":1,"jobs":{"macOS tests against bundled FFmpeg and ASS":240,"Windows launcher syntax":21,"Linux simulator build + launch":394,"macOS simulator build + launch":329}},
 {"id":49048913996,"at":"2026-12-13T01:02:28Z","sha":"5b2cc46a6","title":"docs(owp-session): the seek accuracy the reads declare","pr":1724,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":33,"macOS tests against bundled FFmpeg and ASS":255,"macOS simulator build + launch":335,"Linux simulator build + launch":358}},
 {"id":49052184937,"at":"2026-12-13T01:38:49Z","sha":"625273359","title":"docs(owp-session): SeekLanding among the registered machines","pr":1724,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":28,"Linux simulator build + launch":444,"macOS simulator build + launch":414,"macOS tests against bundled FFmpeg and ASS":220}},
-{"id":49117052332,"at":"2026-12-13T13:44:04Z","sha":"ebcb0e7f0","title":"docs(owp-session): a seek the player gives up on is not measured","pr":1724,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":17,"Linux simulator build + launch":360,"macOS simulator build + launch":315,"macOS tests against bundled FFmpeg and ASS":195}}
+{"id":49117052332,"at":"2026-12-13T13:44:04Z","sha":"ebcb0e7f0","title":"docs(owp-session): a seek the player gives up on is not measured","pr":1724,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":17,"Linux simulator build + launch":360,"macOS simulator build + launch":315,"macOS tests against bundled FFmpeg and ASS":195}},
+{"id":49165151830,"at":"2026-12-13T21:18:22Z","sha":"9d94955ca","title":"ci,docs: scan new Sans-IO machines and update stale doc claims","pr":1728,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"macOS simulator build + launch":228,"Windows launcher syntax":22,"Linux simulator build + launch":292,"macOS tests against bundled FFmpeg and ASS":289}}
 ],
 "nightly":[
 {"id":35412511191,"at":"2026-09-19T01:23:39Z","sha":"6d0599e36","title":"ci: nightly runs as a dry run on the pull requests that change it","pr":140,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"plan today's nightly":10},"failed":["ARM build + gates / build + verify"]},
