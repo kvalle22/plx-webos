@@ -1,4 +1,4 @@
-{"updated":"2026-12-13T22:17:41Z",
+{"updated":"2026-12-13T23:02:13Z",
 "ci":[
 {"id":34792902855,"at":"2026-09-14T00:30:20Z","sha":"4c8a02f7e","title":"Add cross-platform simulator CI","pr":94,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":199},"failed":["host checks (NOT a device gate)"]},
 {"id":34793374731,"at":"2026-09-14T00:39:16Z","sha":"9053072ec","title":"Fix hostsim lifecycle test construction","pr":94,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":174},"failed":["host checks (NOT a device gate)"]},
@@ -6689,7 +6689,8 @@
 {"id":49165982360,"at":"2026-12-13T21:26:03Z","sha":"3a4c10b2a","title":"Watch Party: declare the measured seek accuracy","pr":1724,"conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":19,"Linux simulator build + launch":364,"macOS tests against bundled FFmpeg and ASS":299,"macOS simulator build + launch":353}},
 {"id":49166443750,"at":"2026-12-13T21:30:25Z","sha":"f3d339883","title":"ci: resolve second conflict hunk in test_transition_arguments.py","pr":1728,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"macOS tests against bundled FFmpeg and ASS":241,"Linux simulator build + launch":382,"Windows launcher syntax":22,"macOS simulator build + launch":335}},
 {"id":49167179433,"at":"2026-12-13T21:37:14Z","sha":"9d83cda01","title":"route,player: handle PMS 2007 stream-limit refusals and register ResolveMailbox/PreviewMachine","pr":1728,"conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":21,"Linux simulator build + launch":362,"macOS tests against bundled FFmpeg and ASS":117,"macOS simulator build + launch":343}},
-{"id":49170698297,"at":"2026-12-13T22:10:28Z","sha":"d788a0bb9","title":"Player: a startup-held Pause sends nothing native while the Load runs","pr":1729,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"macOS tests against bundled FFmpeg and ASS":243,"macOS simulator build + launch":282,"Windows launcher syntax":18,"Linux simulator build + launch":321}}
+{"id":49170698297,"at":"2026-12-13T22:10:28Z","sha":"d788a0bb9","title":"Player: a startup-held Pause sends nothing native while the Load runs","pr":1729,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"macOS tests against bundled FFmpeg and ASS":243,"macOS simulator build + launch":282,"Windows launcher syntax":18,"Linux simulator build + launch":321}},
+{"id":49175500274,"at":"2026-12-13T22:55:57Z","sha":"a031fef76","title":"Player: a Pause the startup takes before the first Play shows a frame","pr":1729,"conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":23,"macOS simulator build + launch":329,"macOS tests against bundled FFmpeg and ASS":131,"Linux simulator build + launch":366}}
 ],
 "nightly":[
 {"id":35412511191,"at":"2026-09-19T01:23:39Z","sha":"6d0599e36","title":"ci: nightly runs as a dry run on the pull requests that change it","pr":140,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"plan today's nightly":10},"failed":["ARM build + gates / build + verify"]},
