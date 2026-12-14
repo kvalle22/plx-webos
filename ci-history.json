@@ -1,4 +1,4 @@
-{"updated":"2026-12-14T18:36:34Z",
+{"updated":"2026-12-14T18:44:29Z",
 "ci":[
 {"id":34912591259,"at":"2026-09-15T00:17:49Z","sha":"026600367","title":"refactor(player): update load_in_flight_tests to use PlayerAdapter and improve session handling","pr":92,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":189,"host checks (NOT a device gate)":918}},
 {"id":34914978238,"at":"2026-09-15T00:52:44Z","sha":"b32a72443","title":"feat(metadata): enhance NowPlaying struct with is_real_episode field for accurate episode identification","pr":92,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":178,"host checks (NOT a device gate)":950}},
@@ -6695,7 +6695,8 @@
 {"id":49308624055,"at":"2026-12-14T14:25:25Z","sha":"74e521244","title":"ci(acg): address Greptile review findings in check-ls2-acg.py","pr":1732,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"macOS tests against bundled FFmpeg and ASS":211,"macOS simulator build + launch":347,"Windows launcher syntax":22,"Linux simulator build + launch":370}},
 {"id":49316473360,"at":"2026-12-14T15:02:42Z","sha":"b7d2b2f07","title":"Put profile_chip_on's doc back on it","pr":1733,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"Linux simulator build + launch":482,"Windows launcher syntax":20,"macOS simulator build + launch":259}},
 {"id":49323253352,"at":"2026-12-14T15:33:46Z","sha":"51150c3d9","title":"Introduce the room button's module","pr":1733,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"Windows launcher syntax":27,"Linux simulator build + launch":412,"macOS simulator build + launch":374}},
-{"id":49358978990,"at":"2026-12-14T18:20:37Z","sha":"e8c85f9ed","title":"Fix test lock ordering for clear_learned_audio_refusals in pump::Rig","pr":1734,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"Windows launcher syntax":19,"macOS simulator build + launch":384,"Linux simulator build + launch":415}}
+{"id":49358978990,"at":"2026-12-14T18:20:37Z","sha":"e8c85f9ed","title":"Fix test lock ordering for clear_learned_audio_refusals in pump::Rig","pr":1734,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"Windows launcher syntax":19,"macOS simulator build + launch":384,"Linux simulator build + launch":415}},
+{"id":49360757719,"at":"2026-12-14T18:29:18Z","sha":"3914b055a","title":"ci: raise the binary budget for subtitle Edge and Background","pr":1735,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"Linux simulator build + launch":491,"Windows launcher syntax":22}}
 ],
 "nightly":[
 {"id":35412511191,"at":"2026-09-19T01:23:39Z","sha":"6d0599e36","title":"ci: nightly runs as a dry run on the pull requests that change it","pr":140,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"plan today's nightly":10},"failed":["ARM build + gates / build + verify"]},
