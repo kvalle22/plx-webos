@@ -1,4 +1,4 @@
-{"updated":"2026-12-14T19:40:12Z",
+{"updated":"2026-12-14T20:34:46Z",
 "ci":[
 {"id":34912591259,"at":"2026-09-15T00:17:49Z","sha":"026600367","title":"refactor(player): update load_in_flight_tests to use PlayerAdapter and improve session handling","pr":92,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":189,"host checks (NOT a device gate)":918}},
 {"id":34914978238,"at":"2026-09-15T00:52:44Z","sha":"b32a72443","title":"feat(metadata): enhance NowPlaying struct with is_real_episode field for accurate episode identification","pr":92,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":178,"host checks (NOT a device gate)":950}},
@@ -6700,7 +6700,8 @@
 {"id":49358978990,"at":"2026-12-14T18:20:37Z","sha":"e8c85f9ed","title":"Fix test lock ordering for clear_learned_audio_refusals in pump::Rig","pr":1734,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"Windows launcher syntax":19,"macOS simulator build + launch":384,"Linux simulator build + launch":415}},
 {"id":49360757719,"at":"2026-12-14T18:29:18Z","sha":"3914b055a","title":"ci: raise the binary budget for subtitle Edge and Background","pr":1735,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"Linux simulator build + launch":491,"Windows launcher syntax":22}},
 {"id":49366660419,"at":"2026-12-14T18:58:11Z","sha":"9e0b8a09c","title":"Playback: keep learned native audio refusals in memory only","pr":1734,"conclusion":"success","attempt":1,"jobs":{"macOS tests against bundled FFmpeg and ASS":258,"Windows launcher syntax":21,"Linux simulator build + launch":401,"macOS simulator build + launch":300}},
-{"id":49372242561,"at":"2026-12-14T19:24:58Z","sha":"fb18ca823","title":"ci: set the binary budget from the size after merging main","pr":1735,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"Linux simulator build + launch":416,"Windows launcher syntax":21}}
+{"id":49372242561,"at":"2026-12-14T19:24:58Z","sha":"fb18ca823","title":"ci: set the binary budget from the size after merging main","pr":1735,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"Linux simulator build + launch":416,"Windows launcher syntax":21}},
+{"id":49385197354,"at":"2026-12-14T20:28:30Z","sha":"e6e556d86","title":"fix(media-codecs): only load host libavcodec .so from explicit PLX_FFMPEG_DIR","pr":1736,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Linux tests against bundled FFmpeg and ASS":186,"Linux simulator build + launch":362,"Windows launcher syntax":19,"macOS simulator build + launch":285}}
 ],
 "nightly":[
 {"id":35412511191,"at":"2026-09-19T01:23:39Z","sha":"6d0599e36","title":"ci: nightly runs as a dry run on the pull requests that change it","pr":140,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"plan today's nightly":10},"failed":["ARM build + gates / build + verify"]},
