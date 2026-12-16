@@ -1,4 +1,4 @@
-{"updated":"2026-12-16T16:57:55Z",
+{"updated":"2026-12-16T17:06:23Z",
 "ci":[
 {"id":35165965197,"at":"2026-09-17T00:17:45Z","sha":"19f550092","title":"Landing page: three-column footer with a support column","pr":null,"conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":184},"failed":["host checks (NOT a device gate)"]},
 {"id":35166908021,"at":"2026-09-17T00:31:28Z","sha":"bd3a6628c","title":"Simulator: supersampled render scale for high-res captures","pr":106,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":189},"failed":["host checks (NOT a device gate)"]},
@@ -6699,7 +6699,8 @@
 {"id":49686312644,"at":"2026-12-16T00:44:59Z","sha":"f48923d65","title":"Keep the room button under the pointer while the chip folds","pr":1733,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which macOS simulator gates apply":7,"Windows launcher syntax":18,"Linux simulator build + launch":441,"Linux tests against bundled FFmpeg and ASS":160}},
 {"id":49698649904,"at":"2026-12-16T02:07:05Z","sha":"58ee49b98","title":"Move hub deduplication into shared paging::read_hub_list","pr":1745,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":23,"which macOS simulator gates apply":11,"Linux simulator build + launch":365,"Linux tests against bundled FFmpeg and ASS":173}},
 {"id":49778205430,"at":"2026-12-16T10:44:56Z","sha":"c381e1233","title":"Home: filter released unpinned shelves and deduplicate hub lists","pr":1745,"conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":22,"which macOS simulator gates apply":5,"Linux simulator build + launch":453,"Linux tests against bundled FFmpeg and ASS":156,"macOS simulator build + launch":330}},
-{"id":48738978263,"at":"2026-12-16T16:22:14Z","sha":"60b17fe18","title":"Merge current upstream for automatic forced subtitle validation","pr":1634,"event":"pull_request","conclusion":"failure","attempt":2,"jobs":{"Windows launcher syntax":20,"Linux simulator build + launch":409,"macOS tests against bundled FFmpeg and ASS":287},"wall":463905}
+{"id":48738978263,"at":"2026-12-16T16:22:14Z","sha":"60b17fe18","title":"Merge current upstream for automatic forced subtitle validation","pr":1634,"event":"pull_request","conclusion":"failure","attempt":2,"jobs":{"Windows launcher syntax":20,"Linux simulator build + launch":409,"macOS tests against bundled FFmpeg and ASS":287},"wall":463905},
+{"id":49851320078,"at":"2026-12-16T16:50:44Z","sha":"f2957ad72","title":"Subtitles: Edge and Background style settings (outline, shadow, box)","pr":1735,"conclusion":"failure","attempt":1,"jobs":{"which macOS simulator gates apply":5,"Linux simulator build + launch":464,"Linux tests against bundled FFmpeg and ASS":167,"Windows launcher syntax":23}}
 ],
 "nightly":[
 {"id":35412511191,"at":"2026-09-19T01:23:39Z","sha":"6d0599e36","title":"ci: nightly runs as a dry run on the pull requests that change it","pr":140,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"plan today's nightly":10},"failed":["ARM build + gates / build + verify"]},
