@@ -1,4 +1,4 @@
-{"updated":"2026-12-16T17:17:00Z",
+{"updated":"2026-12-16T17:36:11Z",
 "ci":[
 {"id":35165965197,"at":"2026-09-17T00:17:45Z","sha":"19f550092","title":"Landing page: three-column footer with a support column","pr":null,"conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":184},"failed":["host checks (NOT a device gate)"]},
 {"id":35166908021,"at":"2026-09-17T00:31:28Z","sha":"bd3a6628c","title":"Simulator: supersampled render scale for high-res captures","pr":106,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":189},"failed":["host checks (NOT a device gate)"]},
@@ -6702,7 +6702,8 @@
 {"id":49778205430,"at":"2026-12-16T10:44:56Z","sha":"c381e1233","title":"Home: filter released unpinned shelves and deduplicate hub lists","pr":1745,"conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":22,"which macOS simulator gates apply":5,"Linux simulator build + launch":453,"Linux tests against bundled FFmpeg and ASS":156,"macOS simulator build + launch":330}},
 {"id":48738978263,"at":"2026-12-16T16:22:14Z","sha":"60b17fe18","title":"Merge current upstream for automatic forced subtitle validation","pr":1634,"event":"pull_request","conclusion":"failure","attempt":2,"jobs":{"Windows launcher syntax":20,"Linux simulator build + launch":409,"macOS tests against bundled FFmpeg and ASS":287},"wall":463905},
 {"id":49851320078,"at":"2026-12-16T16:50:44Z","sha":"f2957ad72","title":"Subtitles: Edge and Background style settings (outline, shadow, box)","pr":1735,"conclusion":"failure","attempt":1,"jobs":{"which macOS simulator gates apply":5,"Linux simulator build + launch":464,"Linux tests against bundled FFmpeg and ASS":167,"Windows launcher syntax":23}},
-{"id":49855078493,"at":"2026-12-16T17:08:06Z","sha":"9451c8f96","title":"net: make POST_PERFORM_HOOK thread-local in tests","pr":1748,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Linux simulator build + launch":518,"Windows launcher syntax":21,"which macOS simulator gates apply":6,"Linux tests against bundled FFmpeg and ASS":159}}
+{"id":49855078493,"at":"2026-12-16T17:08:06Z","sha":"9451c8f96","title":"net: make POST_PERFORM_HOOK thread-local in tests","pr":1748,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Linux simulator build + launch":518,"Windows launcher syntax":21,"which macOS simulator gates apply":6,"Linux tests against bundled FFmpeg and ASS":159}},
+{"id":49859706079,"at":"2026-12-16T17:29:19Z","sha":"8a6d1edca","title":"plex: include probed TV model in X-Plex-Model and X-Plex-Device-Name","pr":1749,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which macOS simulator gates apply":7,"Linux simulator build + launch":398,"Linux tests against bundled FFmpeg and ASS":124,"Windows launcher syntax":21}}
 ],
 "nightly":[
 {"id":35412511191,"at":"2026-09-19T01:23:39Z","sha":"6d0599e36","title":"ci: nightly runs as a dry run on the pull requests that change it","pr":140,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"plan today's nightly":10},"failed":["ARM build + gates / build + verify"]},
