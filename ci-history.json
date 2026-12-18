@@ -1,4 +1,4 @@
-{"updated":"2026-12-18T18:35:09Z",
+{"updated":"2026-12-18T18:42:41Z",
 "ci":[
 {"id":35411613373,"at":"2026-09-19T01:06:55Z","sha":"4a2f6fc98","title":"fix: keep the replay bootstrap's trigger vocabulary out of release builds","pr":138,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":227},"failed":["host checks (NOT a device gate)"]},
 {"id":35411668696,"at":"2026-09-19T01:07:58Z","sha":"99d2fdd7d","title":"feat: a nightly flavour with a dated pre-release version","pr":139,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"cross-build (armv7) + artifact assertions":238,"host checks (NOT a device gate)":660}},
@@ -6696,7 +6696,8 @@
 {"id":50319803544,"at":"2026-12-18T14:51:14Z","sha":"8f6f6262a","title":"Fix select_subtitle_size return usage in P1 regression test","pr":1770,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Linux tests against bundled FFmpeg and ASS":167,"Windows launcher syntax":21,"which macOS simulator gates apply":11,"Linux simulator build + launch":534}},
 {"id":50320387984,"at":"2026-12-18T14:54:25Z","sha":"0ddfcd035","title":"Handle <=6 overlapping edge suppression and fix clippy warning","pr":1771,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Linux tests against bundled FFmpeg and ASS":156,"Windows launcher syntax":17,"Linux simulator build + launch":382,"which macOS simulator gates apply":6}},
 {"id":50324082905,"at":"2026-12-18T15:14:03Z","sha":"0811edfdb","title":"Handle Settled(Missing) cache after failed Discovery in P1 test","pr":1770,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"Windows launcher syntax":24,"Linux simulator build + launch":410,"Linux tests against bundled FFmpeg and ASS":162,"which macOS simulator gates apply":4}},
-{"id":50330019144,"at":"2026-12-18T15:45:07Z","sha":"8d62c5aa9","title":"Continue Watching: stop shelf oscillation on grouped or filtered windows","pr":1771,"conclusion":"failure","attempt":1,"jobs":{"Windows launcher syntax":18,"Linux simulator build + launch":375,"which macOS simulator gates apply":5,"Linux tests against bundled FFmpeg and ASS":187}}
+{"id":50330019144,"at":"2026-12-18T15:45:07Z","sha":"8d62c5aa9","title":"Continue Watching: stop shelf oscillation on grouped or filtered windows","pr":1771,"conclusion":"failure","attempt":1,"jobs":{"Windows launcher syntax":18,"Linux simulator build + launch":375,"which macOS simulator gates apply":5,"Linux tests against bundled FFmpeg and ASS":187}},
+{"id":50360571763,"at":"2026-12-18T18:27:14Z","sha":"00ba0b4d4","title":"Launch links name a version: an optional media key","pr":1741,"conclusion":"failure","attempt":1,"jobs":{"Linux simulator build + launch":444,"Linux tests against bundled FFmpeg and ASS":170,"which macOS simulator gates apply":4,"Windows launcher syntax":22}}
 ],
 "nightly":[
 {"id":35412511191,"at":"2026-09-19T01:23:39Z","sha":"6d0599e36","title":"ci: nightly runs as a dry run on the pull requests that change it","pr":140,"event":"pull_request","conclusion":"failure","attempt":1,"jobs":{"plan today's nightly":10},"failed":["ARM build + gates / build + verify"]},
