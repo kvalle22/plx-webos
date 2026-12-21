@@ -4786,7 +4786,7 @@ fn hero_content(hero: &PmsMovie, p: Painter, dx: f32, measure: &dyn Measure) {
             let r = Rect::new(MARGIN_X, block.y, HERO_COL_W, HOME_LABEL_H);
             plx_ui::widgets::hero_metadata(p, r, &[&meta], None, None, "", measure);
             if !summary.is_empty() {
-                home_synopsis(summary).draw(p, Rect::new(MARGIN_X, block.y + HOME_LABEL_H + theme::space::XS,
+                home_synopsis(summary).draw(p, Rect::new(MARGIN_X, block.y + HOME_LABEL_H + theme::space::SM,
                     theme::hero::HOME_SYNOPSIS_W, 0.0));
             }
         }
@@ -4827,7 +4827,7 @@ fn hero_ladder(hero: &PmsMovie) -> (plx_ui::landing_hero::HomeStack, Option<Hero
     let line = if plx_ui::plx_look::HERO_LINE { plx_hero_line(hero) } else { hero_line(hero) };
     let block_h = match &line {
         Some(HeroLine::Plx { summary, .. }) => Some(HOME_LABEL_H + if summary.is_empty() { 0.0 } else {
-            theme::space::XS + home_synopsis(summary).measure_h(theme::hero::HOME_SYNOPSIS_W) }),
+            theme::space::SM + home_synopsis(summary).measure_h(theme::hero::HOME_SYNOPSIS_W) }),
         Some(HeroLine::Metadata { .. }) => Some(HOME_LABEL_H),
         Some(HeroLine::Premise(premise)) => Some(home_synopsis(premise).measure_h(theme::hero::HOME_SYNOPSIS_W)),
         None => None,

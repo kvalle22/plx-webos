@@ -2188,13 +2188,16 @@ fn draw_label_block(
     // is asked to be and (unchanged) how title_marquee decides plain vs. looping.
     let title_w_val = label.title.as_ref().map(|t| measure.fit_line_measured(
         &t.to_string_lossy(), f32::INFINITY, title_size, title_bold).1);
-    let title_run = title_w_val.map_or(0.0, |w| w.min(full));
+    // PlxTizen: the ▶ of a started title and its gap are part of the title's run.
+    const MARK: f32 = 22.0;
+    let mark_w = if label.started { MARK + theme::space::XS } else { 0.0 };
+    let title_run = title_w_val.map_or(0.0, |w| (w + mark_w).min(full));
     let caption_str = label.caption.as_ref().map(|c| c.to_string_lossy());
     let caption_w = caption_str.as_ref().map_or(0.0, |s| measure.fit_line_measured(s, f32::INFINITY, csz, false).1);
     let caption_run = caption_w;
     // …and the UNCAPPED widest run, which only a block that reaches left of its card may use
     // ([`anchor_label`]).
-    let want = title_w_val.unwrap_or(0.0).max(caption_run);
+    let want = title_w_val.map_or(0.0, |w| w + mark_w).max(caption_run);
     let at = if within_tile {
         tile_window_from(sty.label_start, rect.cx() - sty.w * 0.5 + label.title_face.map_or(0.0, |f| f.offset_x), label.title_face.map_or(sty.w, |f| f.width), want)
     } else {
@@ -2209,7 +2212,7 @@ fn draw_label_block(
     // Which lines of the block do not fit it? They glide together on ONE clock and ONE cycle (the
     // longest's); when none does, the clock is released so an overflowing block focused again
     // later starts from its rest beat rather than resuming mid-glide.
-    let title_over = title_w_val.is_some_and(|w| w > at.w.max(0.0));
+    let title_over = title_w_val.is_some_and(|w| w + mark_w > at.w.max(0.0));
     let caption_over = caption_w > at.w.max(0.0);
     let title_text = label.title.as_ref().map_or(std::borrow::Cow::Borrowed(""), |t| t.to_string_lossy());
     let block = marquee::Block::of(
@@ -2226,11 +2229,12 @@ fn draw_label_block(
     if let (Some(t), Some(line)) = (&label.title, title_line) {
         let mut at = at;
         if label.started {
-            const MARK: f32 = 22.0;
             let y = bottom + line.top + (UNDER_LINE_H - MARK) * 0.5;
             crate::icons::draw(p.alpha(line.alpha), crate::icons::Icon::Play, Rect::new(at.x, y, MARK, MARK), theme::RESUME_FILL);
-            at.x += MARK + theme::space::XS;
-            at.w -= MARK + theme::space::XS;
+            at.x += mark_w;
+            at.w -= mark_w;
+            // a title that fits must still fit after the subtraction's rounding: the marquee draws nothing for it
+            if !title_over { at.w = at.w.max(title_w_val.unwrap_or(0.0)); }
         }
         title_marquee(p.alpha(line.alpha), at, t.as_ptr(), bottom + line.top + label.title_face.map_or(0.0, |f| f.offset_y), title_w_val.unwrap_or(0.0),
             block.as_ref(), label.shadowed, within_tile, label.title_face,
