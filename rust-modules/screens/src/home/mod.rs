@@ -2657,7 +2657,8 @@ impl HomeScreen {
         };
         let draw = |hero: &PmsMovie, index: usize, p: Painter| {
             if let Some((dots, pager)) = self.pager(view, hero, index, measure) {
-                dots.centered_y(pager.dots_x, HERO_PAGER_CY).draw(env, p);
+                let dots_cy = if plx_ui::plx_look::HERO_DOTS_CENTRED { HERO_ROW_Y + HERO_CTRL_D + theme::space::MD } else { HERO_PAGER_CY };
+                dots.centered_y(pager.dots_x, dots_cy).draw(env, p);
                 plx_ui::icons::draw(p, Icon::Chevron, pager.chevron, theme::hero::INK_SECONDARY);
             }
         };
@@ -4369,6 +4370,12 @@ struct PagerRects {
 
 /// The pager after an Info disc whose right edge is `info_right`, for dots `dots_w` wide.
 fn hero_pager(info_right: f32, dots_w: f32) -> PagerRects {
+    if plx_ui::plx_look::HERO_DOTS_CENTRED {
+        let chevron = plx_ui::hstack::HStack::new(&[Item::glyph(Icon::Chevron, HERO_PAGER_D)], 0.0,
+            plx_ui::hstack::Align::Leading(info_right + plx_ui::widgets::CONTROL_GAP)).placed().next().expect("the chevron");
+        return PagerRects { dots_x: (SCR_W - dots_w) * 0.5,
+            chevron: Rect::new(chevron.box_x, HERO_PAGER_CY - HERO_PAGER_D * 0.5, HERO_PAGER_D, HERO_PAGER_D) };
+    }
     let items = [Item::new(dots_w), Item::glyph(Icon::Chevron, HERO_PAGER_D)];
     let row = plx_ui::hstack::HStack::new(
         &items,
@@ -4677,6 +4684,8 @@ fn prefetch_armed(snap: f32, sliding: bool) -> bool {
 enum HeroLine<'a> {
     Premise(&'a str),
     Metadata { identity: String, date: String, length: String, genres: String, quality: Option<String>, range: Option<&'static str>, rating: &'a str },
+    /// PlxTizen fork (`plx_look::HERO_LINE`): our details line, then the summary.
+    Plx { meta: String, summary: &'a str },
 }
 
 fn hero_resumes(hero: &PmsMovie) -> bool {
@@ -4769,8 +4778,36 @@ fn hero_content(hero: &PmsMovie, p: Painter, dx: f32, measure: &dyn Measure) {
         Some(HeroLine::Premise(premise)) => {
             home_synopsis(premise).draw(p, Rect::new(MARGIN_X, block.y, theme::hero::HOME_SYNOPSIS_W, 0.0));
         }
+        Some(HeroLine::Plx { meta, summary }) => {
+            let r = Rect::new(MARGIN_X, block.y, HERO_COL_W, HOME_LABEL_H);
+            plx_ui::widgets::hero_metadata(p, r, &[&meta], None, None, "", measure);
+            if !summary.is_empty() {
+                home_synopsis(summary).draw(p, Rect::new(MARGIN_X, block.y + HOME_LABEL_H + theme::space::XS,
+                    theme::hero::HOME_SYNOPSIS_W, 0.0));
+            }
+        }
         None => {}
     }
+}
+
+/// PlxTizen fork: our hero line (plx-tizen `src/ui/home.ts` `metaLine`) and the whole summary under it.
+fn plx_hero_line(hero: &PmsMovie) -> Option<HeroLine<'_>> {
+    use plx_data::pms::{KIND_EPISODE, KIND_SEASON, KIND_SHOW};
+    use plx_os::i18n::msg;
+    let parts: Vec<String> = match hero.kind {
+        KIND_EPISODE => vec![plx_ui::fmt::episode_address(i64::from(hero.season_index), i64::from(hero.ep_index)),
+            hero.title.trim().to_owned()],
+        KIND_SEASON => vec![msg::browse_kind_tv_show().into(), hero.title.trim().to_owned()],
+        KIND_SHOW => vec![msg::browse_kind_tv_show().into(), year_of(hero)],
+        _ => vec![msg::browse_kind_movie().into(), year_of(hero)],
+    };
+    let meta = parts.into_iter().chain([hero.rating.trim().to_owned()])
+        .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
+    Some(HeroLine::Plx { meta, summary: hero.summary.trim() })
+}
+
+fn year_of(hero: &PmsMovie) -> String {
+    if hero.year > 0 { hero.year.to_string() } else { String::new() }
 }
 
 /// The title Home's hero shows: an episode's SHOW (the clearLogo is the show's), else the item's own.
@@ -4783,8 +4820,10 @@ fn hero_title(hero: &PmsMovie) -> &str {
 /// is one [`HOME_LABEL_H`]; a premise is as tall as its lines (one or two), so a one-line premise
 /// brings the title down a line.
 fn hero_ladder(hero: &PmsMovie) -> (plx_ui::landing_hero::HomeStack, Option<HeroLine<'_>>) {
-    let line = hero_line(hero);
+    let line = if plx_ui::plx_look::HERO_LINE { plx_hero_line(hero) } else { hero_line(hero) };
     let block_h = match &line {
+        Some(HeroLine::Plx { summary, .. }) => Some(HOME_LABEL_H + if summary.is_empty() { 0.0 } else {
+            theme::space::XS + home_synopsis(summary).measure_h(theme::hero::HOME_SYNOPSIS_W) }),
         Some(HeroLine::Metadata { .. }) => Some(HOME_LABEL_H),
         Some(HeroLine::Premise(premise)) => Some(home_synopsis(premise).measure_h(theme::hero::HOME_SYNOPSIS_W)),
         None => None,

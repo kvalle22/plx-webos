@@ -286,7 +286,7 @@ pub mod hero {
     /// column, narrower than the shared [`TEXT_W`] reading column.
     pub const HOME_SYNOPSIS_W: f32 = 700.0;
     /// ...and to at most this many lines (a third would climb into the title's band).
-    pub const HOME_SYNOPSIS_LINES: usize = 2;
+    pub const HOME_SYNOPSIS_LINES: usize = if crate::plx_look::HERO_LINE { 3 } else { 2 };
 }
 
 /// Shared ink and geometry for the continuous Home and Detail edge fields and Catalog's
