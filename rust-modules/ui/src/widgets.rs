@@ -7344,6 +7344,7 @@ pub fn top_bar_clock_frame(w: f32) -> Rect {
 /// [`FIELD_KEY_W`] relies on), so a minute changing never moves the right-aligned run's left edge.
 /// Never focusable and never registers a stop.
 pub fn draw_top_bar_clock(p: Painter, clock: ClockRead<'_>) {
+    if !crate::plx_look::TOP_BAR_CLOCK { return; }
     let frame = top_bar_clock_frame(clock.w);
     let shadow = Rect::new(frame.x, frame.y + crate::caption_policy::CAPTION_SHADOW_DY, frame.w, frame.h);
     Label::new(clock.text.as_ptr(), TOP_BAR_CLOCK_SIZE, crate::caption_policy::CAPTION_SHADOW)

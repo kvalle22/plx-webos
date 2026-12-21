@@ -4279,6 +4279,7 @@ fn item_slots(item: &PmsMovie) -> ([usize; HERO_NBTN], usize) {
 /// what Detail does too; Home does not resolve a missing id through the server record as the item
 /// menu does, because the disc's presence moves the focus row and must not appear a beat late.
 fn disc_hex(item: &PmsMovie) -> Option<[u8; 12]> {
+    if !plx_ui::plx_look::HERO_WATCHLIST_DISC { return None; }
     item.watchlist_subject().and_then(|(_, hex, _)| hex)
 }
 

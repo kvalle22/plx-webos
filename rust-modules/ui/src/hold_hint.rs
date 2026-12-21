@@ -471,6 +471,7 @@ impl HoldHint {
     /// Draw it, centred at the bottom of the screen. Draws nothing while hidden. Non-interactive:
     /// it records no focus stop and no hit rect.
     pub fn draw(&self, p: Painter, measure: &dyn Measure) {
+        if !crate::plx_look::HOLD_HINT { return; }
         if !self.visible() {
             return;
         }
