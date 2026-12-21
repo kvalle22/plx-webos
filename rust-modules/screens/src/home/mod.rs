@@ -526,7 +526,10 @@ impl Backdrop {
             self.outgoing_tex = (0, 0.0, 0.0);
         }
         let dwelled = self.dwelled(grid_item, ms);
-        if let Some(item) = grid_item.filter(|m| m.has_blur).filter(|_| dwelled && !self.held(ms)) {
+        if plx_ui::plx_look::ROWS_ON_THEME {
+            use plx_ui::plx_look::{GRAPHITE_FOOT, GRAPHITE_MID, GRAPHITE_TOP};
+            self.grid_target = [GRAPHITE_TOP, GRAPHITE_MID, GRAPHITE_MID, GRAPHITE_FOOT];
+        } else if let Some(item) = grid_item.filter(|m| m.has_blur).filter(|_| dwelled && !self.held(ms)) {
             self.grid_target = AmbientWash::keyed(item.blur, PageGround::CARD_W);
         }
         // decorative colour dissolve under the page — must not hold the page-freeze snapshot
@@ -1772,7 +1775,7 @@ impl HomeScreen {
     /// the billboard) and at the grid's (the top row, under the top bar). Focus coming onto it
     /// therefore never moves the page ([`Self::on_grid_page`]).
     fn holds_page(&self, row: usize) -> bool {
-        row == 0 && self.rows.first().is_some_and(|r| r.identity == HomeHubIdentity::ContinueWatching)
+        !plx_ui::plx_look::HOME_POSTER_ROWS && row == 0 && self.rows.first().is_some_and(|r| r.identity == HomeHubIdentity::ContinueWatching)
     }
 
     /// **Does a shelf (or its heading) hold the focus?** The billboard's auto-advance counts only
@@ -3940,8 +3943,7 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
                         {
                             let count = hub.elems.len();
                             let style = kind_style(hub.kind());
-                            let scroll = ui_cards::scroll_into_view(shelf.scroll(), col, count,
-                                style.w, style.gap, SCR_W - 2.0 * MARGIN_X);
+                            let scroll = ui_cards::row_scroll(shelf.scroll(), col, count, style, SCR_W - 2.0 * MARGIN_X);
                             shelf.restore_scroll(scroll, count);
                         }
                         self.grid.scroll_target = self.rest_scroll_of(row);
@@ -4432,7 +4434,9 @@ enum HomeRowKind {
 }
 
 fn row_kind(identity: &HomeHubIdentity, landscape: bool) -> HomeRowKind {
-    if *identity == HomeHubIdentity::ContinueWatching {
+    if plx_ui::plx_look::HOME_POSTER_ROWS && !is_live_hub(identity) {
+        HomeRowKind::Poster
+    } else if *identity == HomeHubIdentity::ContinueWatching {
         HomeRowKind::Deck
     } else if is_live_hub(identity) {
         HomeRowKind::Live
@@ -4453,6 +4457,7 @@ fn kind_style(kind: HomeRowKind) -> &'static RowStyle {
         HomeRowKind::Deck => &RowStyle::STILL,
         HomeRowKind::Episode => &RowStyle::EPISODE,
         HomeRowKind::Live => &RowStyle::CHANNEL,
+        HomeRowKind::Poster if plx_ui::plx_look::HOME_POSTER_ROWS => &RowStyle::PLX_HOME,
         HomeRowKind::Poster => &RowStyle::HOME,
     }
 }
@@ -4475,9 +4480,7 @@ fn rebuild_shelf(
         .filter(|k| k.entry == entry)
         .and_then(|k| projection.elems.iter().position(|e| *e == k.elem));
     if let Some(col) = focused_col {
-        let scroll = ui_cards::scroll_into_view(
-            old_scroll.unwrap_or(0.0), col, count, want.w, want.gap, SCR_W - 2.0 * MARGIN_X,
-        );
+        let scroll = ui_cards::row_scroll(old_scroll.unwrap_or(0.0), col, count, want, SCR_W - 2.0 * MARGIN_X);
         shelf.restore_scroll(scroll, count);
     } else if let Some(scroll) = old_scroll {
         shelf.restore_scroll(scroll, count);
@@ -4503,6 +4506,7 @@ fn kind_policy(kind: HomeRowKind, policy: plx_ui::caption_policy::CaptionPolicy)
         HomeRowKind::Live => Some(crate::registry::captions::live_tv_policy()),
         HomeRowKind::Deck => Some(crate::registry::captions::NOTHING_UNDER_STILLS),
         HomeRowKind::Episode => None,
+        HomeRowKind::Poster if plx_ui::plx_look::HOME_CAPTION => Some(crate::registry::captions::plx_home_policy()),
         HomeRowKind::Poster => Some(policy),
     }
 }
@@ -4875,6 +4879,7 @@ impl<H: HomeLike> CardSource<H> for GhostCards<'_> {
         self.cards.iter().position(|c| c.is_some_and(|(elem, ..)| elem == e))
     }
     fn art(&self, i: usize) -> Art<'_> {
+        if plx_ui::plx_look::HOME_POSTER_ROWS { return Art::Poster(self.facts(i)) }
         Art::Still(self.facts(i))
     }
     fn label(&self, _i: usize) -> ui_cards::TileLabel {
@@ -4886,6 +4891,7 @@ impl<H: HomeLike> CardSource<H> for GhostCards<'_> {
     }
     /// The fading still keeps the footer it had ([`tile_facts::deck_overlay`](crate::registry::tile_facts::deck_overlay)).
     fn overlay(&self, p: Painter, i: usize, tile: &ui_cards::Tile, measure: &dyn plx_machine::machine::Measure) {
+        if plx_ui::plx_look::HOME_POSTER_ROWS { return }
         if let Some(facts) = self.facts(i) { crate::registry::tile_facts::deck_overlay(p, &facts, tile, measure, self.deck_press) }
     }
     fn loaded(&self, i: usize) -> bool {
@@ -5061,6 +5067,7 @@ impl<H: HomeLike> CardSource<H> for HomeCards<'_, '_, '_> {
                     crate::registry::captions::live_label(item.summary.clone(), None)
                 }
             }
+            HomeRowKind::Poster if plx_ui::plx_look::HOME_CAPTION => crate::registry::captions::plx_home_label(item),
             HomeRowKind::Poster => crate::registry::captions::shelf_label(&self.home.caption_policy, item, false),
         }
     }

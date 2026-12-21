@@ -1312,7 +1312,8 @@ impl Shelf {
     fn focused_label<H: Host, S: CardSource<H>>(&self, src: &S, i: usize, at: SectionFrame) -> TileLabel {
         // a style that hangs its block at its own drop shows it whole: no band opens for it
         let label = src.label(i);
-        let label = if self.style.label_drop.is_some() { label } else { self.row.reveal(label, at.below_rise) };
+        // (PlxTizen's Home posters drop theirs clear of the zoom and still ride the band)
+        let label = if self.style.label_drop.is_some_and(|d| d != crate::plx_look::HOME_LABEL_DROP) { label } else { self.row.reveal(label, at.below_rise) };
         label.settling(self.row.settle_lag(src.len(), i, &self.style))
     }
 

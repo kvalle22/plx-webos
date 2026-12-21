@@ -1538,6 +1538,14 @@ fn veil_tex_at(slot: &AtomicU32, mirrored: bool) -> std::os::raw::c_uint {
 /// inside it; between them the mark holds on a snowfield and on a black-and-white title card, which
 /// is the case that decided against a bare tick alone.
 pub fn watched_mark(p: Painter, card: Rect, rad: f32) {
+    if crate::plx_look::WATCHED_DISC {
+        let d = card.w * 28.0 / 250.0;
+        let ins = card.w * TICK_INSET;
+        let disc = Rect::new(card.x + card.w - ins - d, card.y + ins, d, d);
+        p.rrect(disc, d * 0.5, d * 0.5, [1.0; 4]);
+        crate::icons::draw(p, crate::icons::Icon::Check, disc.scaled(0.64), [0.0, 0.0, 0.0, 1.0]);
+        return;
+    }
     corner_mark(p, card, rad, crate::icons::Icon::Check);
 }
 

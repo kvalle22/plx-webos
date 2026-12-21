@@ -133,7 +133,12 @@ pub fn shelf_fade(tiles_top: f32, hero_a: f32) -> WashRamp {
 pub fn home_shade(_shelf: WashRamp, hero_a: f32) -> crate::widgets::WashScrim {
     use plx_gfx::gfx::scrim::{EdgeShade, GroundShade};
     let k = hero_a.clamp(0.0, 1.0);
-    let field = if k > 0.0 {
+    let field = if k > 0.0 && crate::plx_look::HERO_SHADES {
+        // From the left black .8 to 0 at 65%, from the foot .9, .55 at 22%, 0 at 45%.
+        let side = plx_gfx::gfx::scrim::SideShade::Box { horizontal: [0.0, crate::consts::SCR_W * 0.65], vertical: [-1.0, 0.0] };
+        let foot = [(SCR_H * 0.55, 0.0), (SCR_H * 0.78, 0.55 * k), (SCR_H, 0.9 * k)];
+        GroundShade::from_edge(EdgeShade::new(side, None, foot, 0.8 * k, 0.1 * k))
+    } else if k > 0.0 {
         GroundShade::from_edge(EdgeShade::vignette([crate::consts::SCR_W, SCR_H], k))
     } else {
         GroundShade::NONE

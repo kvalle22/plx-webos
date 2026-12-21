@@ -165,6 +165,16 @@ impl RowStyle {
         under_tile: 0.0,
         fit: ArtFit::Cover,
     };
+    /// PlxTizen fork: Home's posters (plx-tizen docs/LG-PLAN.md §3.5) — a 1.19 zoom, the label from
+    /// the poster's left edge and clear of the zoom.
+    pub const PLX_HOME: RowStyle = RowStyle {
+        focus_scale: 1.19,
+        label_start: LabelStart::Leading,
+        label_drop: Some(crate::plx_look::HOME_LABEL_DROP),
+        under_tile: crate::plx_look::HOME_ROW_AIR,
+        heading_rise: 15.0, // clear of the zoomed poster's top
+        ..RowStyle::HOME
+    };
     /// **A shelf of Live TV channel plates** (the handoff's Recent channels, and the Channels shelf): 250 x 140 on HOME's pitch, so a
     /// column of plates stands over a column of posters and Down lands straight below. Motion, pop, glow and
     /// radius are HOME's; only the height differs.
@@ -536,7 +546,7 @@ impl CardRow {
     /// spring to and `settle_lag` measures the live offset against.
     fn scroll_target(&self, focused: usize, n: usize, sty: &RowStyle) -> f32 {
         let vw = SCR_W - 2.0 * sty.margin_x;
-        scroll_into_view(self.scroll_x.pos, focused, n, sty.w, sty.gap, vw)
+        row_scroll(self.scroll_x.pos, focused, n, sty, vw)
     }
     /// Cell `i`'s live focus-pop scale. Cells inside the spring array own a spring each; every cell
     /// PAST it shares `overflow`, and only the focused one reads it — otherwise the whole tail of a
@@ -738,6 +748,16 @@ pub fn scroll_into_view(cur: f32, fc: usize, n: usize, w: f32, gap: f32, vw: f32
     reveal(cur, lo, hi, max_sx)
 }
 
+/// Where a row of style `sty` scrolls for focused card `fc`: [`scroll_into_view`], but PlxTizen's Home
+/// keeps the focused poster in the first slot until the row's end is on screen (LG-PLAN §3.5).
+pub fn row_scroll(cur: f32, fc: usize, n: usize, sty: &RowStyle, vw: f32) -> f32 {
+    if sty.label_drop != Some(crate::plx_look::HOME_LABEL_DROP) {
+        return scroll_into_view(cur, fc, n, sty.w, sty.gap, vw);
+    }
+    let slot = sty.w + sty.gap;
+    (fc as f32 * slot).min((n as f32 * slot - sty.gap - vw).max(0.0))
+}
+
 /// **The most cards a row of style `sty` paints at once while it rests**, whatever its length: the number a
 /// price counts when it must hold for every chapter list, and the most `cards::Shelf` paints.
 ///
@@ -827,6 +847,8 @@ pub fn heading_clearance(focused: Option<usize>, sty: &RowStyle, scroll: f32) ->
 /// (every shelf but the Continue Watching stills) is exactly `live`.
 #[inline]
 pub fn heading_lift_of(sty: &RowStyle, live: f32) -> f32 {
+    // PlxTizen's Home: the heading always stands clear of the zoom, so it never moves.
+    if sty.label_drop == Some(crate::plx_look::HOME_LABEL_DROP) { return sty.heading_rise }
     live.max(sty.heading_rise)
 }
 // ---- the shelf HEADING, shared by every screen that draws a shelf --------------------------
@@ -1189,6 +1211,8 @@ pub struct TileLabel {
     /// cannot hold glides on the shared marquee and dissolves at BOTH of the window's edges
     /// ([`LABEL_EDGE_FADE`]) instead of being cut there.
     pub within_tile: bool,
+    /// PlxTizen fork: an amber ▶ before the title of a started item (`plx_look::HOME_CAPTION`).
+    pub started: bool,
 }
 
 /// **The sort value under one poster** of a library grid sorted by something other than Title or
@@ -2200,6 +2224,14 @@ fn draw_label_block(
     // not made room for yet is not drawn at all.
     let [title_line, caption_line] = lines.map(|line| line.filter(|l| l.alpha > 0.0));
     if let (Some(t), Some(line)) = (&label.title, title_line) {
+        let mut at = at;
+        if label.started {
+            const MARK: f32 = 22.0;
+            let y = bottom + line.top + (UNDER_LINE_H - MARK) * 0.5;
+            crate::icons::draw(p.alpha(line.alpha), crate::icons::Icon::Play, Rect::new(at.x, y, MARK, MARK), theme::RESUME_FILL);
+            at.x += MARK + theme::space::XS;
+            at.w -= MARK + theme::space::XS;
+        }
         title_marquee(p.alpha(line.alpha), at, t.as_ptr(), bottom + line.top + label.title_face.map_or(0.0, |f| f.offset_y), title_w_val.unwrap_or(0.0),
             block.as_ref(), label.shadowed, within_tile, label.title_face,
             label.title_face.filter(|f| f.size != theme::size::LABEL).map_or(UNDER_LINE_H, |f| measure.line_h(f.size)));

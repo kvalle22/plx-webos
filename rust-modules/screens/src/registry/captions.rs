@@ -222,6 +222,29 @@ pub fn shelf_label(policy: &CaptionPolicy, item: &plx_data::pms::PmsMovie, is_co
     label(policy, &facts, state)
 }
 
+/// PlxTizen fork (`plx_look::HOME_CAPTION`): the band always holds our two lines.
+pub fn plx_home_policy() -> CaptionPolicy { live_tv_policy() }
+
+/// PlxTizen fork: our label under Home's focused poster (plx-tizen `src/ui/home.ts` `tileSub`).
+pub fn plx_home_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
+    let episode = item.kind == plx_data::pms::KIND_EPISODE;
+    let season = item.kind == plx_data::pms::KIND_SEASON && !item.show_title.is_empty();
+    let title = if (episode || season) && !item.show_title.is_empty() { &item.show_title } else { &item.title };
+    let address = if episode {
+        plx_ui::fmt::episode_address(i64::from(item.season_index), i64::from(item.ep_index))
+    } else if season {
+        item.title.clone()
+    } else {
+        String::new()
+    };
+    let left = crate::registry::tile_facts::resume_of(item)
+        .map_or_else(String::new, |progress| plx_ui::fmt::time_left(progress.left_ms));
+    let started = !left.is_empty();
+    let sub = [address, left].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
+    let sub = if sub.is_empty() && item.year > 0 { item.year.to_string() } else { sub };
+    TileLabel { started, ..TileLabel::from_lines([Some(title.clone()), Some(sub).filter(|s| !s.is_empty())]) }
+}
+
 /// **A landscape STILL's focused block** (an episode's 16:9 art): NOT a poster and so off the Under
 /// posters policy, in its own legacy band (114 px, [`plx_ui::cards::LEGACY_BAND_H`]: this 92 px
 /// block and its air), under every setting except while the Library's Episodes view shows its sort

@@ -18,3 +18,24 @@ pub const HERO_LINE: bool = true;
 /// The hero's page dots centred on the screen under the buttons, the `›` alone after Info
 /// (LG-PLAN §3.3), instead of Płyń's dots-then-chevron row after Info.
 pub const HERO_DOTS_CENTRED: bool = true;
+/// Every Home row is a row of posters, Continue Watching and episode shelves included, and the first
+/// row no longer rests on the hero's page: Down opens the rows view (LG-PLAN §3.4, §3.5, §3.10).
+pub const HOME_POSTER_ROWS: bool = true;
+/// Under the focused Home poster, from its left edge: the title (an episode's show) with an amber ▶
+/// once started, over `S1 · E3 · 23 min left`, the time left, or the year (LG-PLAN §3.5).
+pub const HOME_CAPTION: bool = true;
+/// How far that label hangs under the poster's resting bottom edge: clear of the 1.19 zoom.
+pub const HOME_LABEL_DROP: f32 = 44.0;
+/// Air added under each Home row: our rows are 505 px apart (LG-PLAN §3.5), Płyń's about 475.
+pub const HOME_ROW_AIR: f32 = 30.0;
+/// The hero's two shades, from the foot and from the left (LG-PLAN §3.1), instead of the vignette.
+pub const HERO_SHADES: bool = true;
+/// The rows view stands on the Graphite gradient, not on the focused poster's colours (LG-PLAN §3.1).
+pub const ROWS_ON_THEME: bool = true;
+/// Graphite `linear-gradient(160deg, #2e3138, #232529 55%, #1a1b1f)`, as the wash's four corners.
+/// ponytail: one theme; the other nine come with Settings → Theme.
+pub const GRAPHITE_TOP: [f32; 4] = [0.180, 0.192, 0.220, 1.0];
+pub const GRAPHITE_MID: [f32; 4] = [0.137, 0.145, 0.161, 1.0];
+pub const GRAPHITE_FOOT: [f32; 4] = [0.102, 0.106, 0.122, 1.0];
+/// The watched mark: a white disc with a black ✓ (LG-PLAN §3.6), instead of a bare tick on a veil.
+pub const WATCHED_DISC: bool = true;
