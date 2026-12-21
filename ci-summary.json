@@ -323,21 +323,21 @@
    "test": "plxnative_modules::app::bridge::home_retention_tests::home_worker_results_cross_the_addressed_dispatcher_ingest_once"
   }
  ],
- "generated": "2026-12-21T00:33:06Z",
+ "generated": "2026-12-21T00:35:14Z",
  "metrics": [
   {
-   "change30_pct": 30.1,
-   "change7_pct": 21.9,
+   "change30_pct": 30.2,
+   "change7_pct": 22.1,
    "d30": 350.5,
-   "delta30": 105.5,
-   "delta7": 82,
+   "delta30": 106.0,
+   "delta7": 82.5,
    "group": "ci",
    "id": "sim|Linux simulator build + launch",
    "kind": "job",
    "label": "Simulator CI: Linux simulator build + launch",
-   "n_now": 29,
+   "n_now": 30,
    "n_prev": 19,
-   "now": 456,
+   "now": 456.5,
    "prev7": 374,
    "shown": true,
    "state": "worse",
@@ -368,18 +368,18 @@
    "unit": "s"
   },
   {
-   "change30_pct": 13.7,
-   "change7_pct": 4.5,
+   "change30_pct": 14.8,
+   "change7_pct": 5.5,
    "d30": 410,
-   "delta30": 56.0,
-   "delta7": 20.0,
+   "delta30": 60.5,
+   "delta7": 24.5,
    "group": "ci",
    "id": "push_wait",
    "kind": "wait",
    "label": "Wait after merge",
    "n_now": 30,
    "n_prev": 21,
-   "now": 466.0,
+   "now": 470.5,
    "prev7": 446,
    "shown": true,
    "state": "flat",
@@ -473,18 +473,18 @@
    "unit": "s"
   },
   {
-   "change30_pct": 13.4,
-   "change7_pct": 0.6,
+   "change30_pct": 13.6,
+   "change7_pct": 0.8,
    "d30": 2531,
-   "delta30": 340,
-   "delta7": 17,
+   "delta30": 344.5,
+   "delta7": 21.5,
    "group": "ci",
    "id": "minutes",
    "kind": "cost",
    "label": "Runner time per push",
-   "n_now": 25,
+   "n_now": 26,
    "n_prev": 19,
-   "now": 2871,
+   "now": 2875.5,
    "prev7": 2854,
    "shown": true,
    "state": "flat",
@@ -641,18 +641,18 @@
    "unit": "s"
   },
   {
-   "change30_pct": 21.5,
-   "change7_pct": -25.1,
+   "change30_pct": 21.3,
+   "change7_pct": -25.2,
    "d30": 211.5,
-   "delta30": 45.5,
-   "delta7": -86,
+   "delta30": 45.0,
+   "delta7": -86.5,
    "group": "ci",
    "id": "sim|macOS simulator build + launch",
    "kind": "job",
    "label": "Simulator CI: macOS simulator build + launch",
-   "n_now": 29,
+   "n_now": 30,
    "n_prev": 19,
-   "now": 257,
+   "now": 256.5,
    "prev7": 343,
    "shown": true,
    "state": "better",
@@ -713,9 +713,9 @@
    "id": "sim|Linux tests against bundled FFmpeg and ASS",
    "kind": "job",
    "label": "Simulator CI: Linux tests against bundled FFmpeg and ASS",
-   "n_now": 26,
+   "n_now": 27,
    "n_prev": 0,
-   "now": 163.0,
+   "now": 163,
    "prev7": null,
    "shown": true,
    "state": "new",
@@ -771,14 +771,14 @@
    "change7_pct": 0.0,
    "d30": 20.0,
    "delta30": 1.0,
-   "delta7": 0,
+   "delta7": 0.0,
    "group": "ci",
    "id": "sim|Windows launcher syntax",
    "kind": "job",
    "label": "Simulator CI: Windows launcher syntax",
-   "n_now": 29,
+   "n_now": 30,
    "n_prev": 19,
-   "now": 21,
+   "now": 21.0,
    "prev7": 21,
    "shown": false,
    "state": "flat",
@@ -818,9 +818,9 @@
    "id": "sim|which macOS simulator gates apply",
    "kind": "job",
    "label": "Simulator CI: which macOS simulator gates apply",
-   "n_now": 23,
+   "n_now": 24,
    "n_prev": 0,
-   "now": 5,
+   "now": 5.0,
    "prev7": null,
    "shown": false,
    "state": "new",
@@ -895,38 +895,8 @@
  ],
  "regressions": [
   {
-   "change_pct": 21.9,
+   "change_pct": 22.1,
    "commits": [
-    {
-     "pr": 1775,
-     "sha": "fdbaad69f",
-     "title": "Home: treat shelf landscape shape change as structural in quiet refresh"
-    },
-    {
-     "pr": 1777,
-     "sha": "9adabc14b",
-     "title": "net: convert ws entropy pool slice via try_into in Pool::take"
-    },
-    {
-     "pr": 1778,
-     "sha": "92e781cba",
-     "title": "Fix webOS update toast, profile cutout dot, and UpdatePanel layout"
-    },
-    {
-     "pr": 1619,
-     "sha": "5a87a85c7",
-     "title": "Add opt-in DTS 5.1 core receiver passthrough"
-    },
-    {
-     "pr": 1776,
-     "sha": "91f6877ef",
-     "title": "Home & Recommended: retain fetched row metadata in memory across HOLD_ROWS"
-    },
-    {
-     "pr": 1779,
-     "sha": "a31a71bc4",
-     "title": "Player HUD: hold a landed resume or seek until the backend reports a position"
-    },
     {
      "pr": 1780,
      "sha": "c0794cecd",
@@ -951,9 +921,9 @@
    "from": 374,
    "id": "sim|Linux simulator build + launch",
    "label": "Simulator CI: Linux simulator build + launch",
-   "since": "2026-12-20",
+   "since": "2026-12-21",
    "threshold_pct": 20.0,
-   "to": 456
+   "to": 456.5
   }
  ],
  "schema": 2,
@@ -968,7 +938,7 @@
    "group": "ci",
    "id": "sim|Linux simulator build + launch",
    "label": "Simulator CI: Linux simulator build + launch",
-   "now": 456
+   "now": 456.5
   },
   {
    "group": "ci",
