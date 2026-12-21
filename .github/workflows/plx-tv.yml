@@ -17,8 +17,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the pinned Rust and the armv7 target
         uses: ./.github/actions/rust-toolchain
+      - name: Cache the pinned downloads
+        uses: ./.github/actions/deps-cache
       - id: ndk
         uses: ./.github/actions/webos-ndk
+      # The three caches below are upstream's own (build-package.yml), keys unchanged, plus one for
+      # cargo's compiled crates: each build then only recompiles what changed.
+      - name: Cache the bundled FFmpeg
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/plxnative/ffmpeg
+          key: ffmpeg-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/build-ffmpeg.sh', 'ci/deps.py', 'ci/dependencies.json', 'ci/arm-cc.py', 'ci/check-link-evidence.py', 'ci/stage-link-evidence.py', '.github/actions/webos-ndk/action.yml') }}
+      - name: Cache the bundled libass stack
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendor/libass-prefix
+          key: arm-libass-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/build-libass.sh', 'ci/build-libass.py', 'ci/dependencies.json', 'ci/deps.py', 'ci/arm-cc.py', 'ci/check-link-evidence.py', 'ci/stage-link-evidence.py', 'ci/patches/libass-0001-grow-font-faces.patch', '.github/actions/webos-ndk/action.yml', 'src/ass.c', 'src/ass_text.c', 'src/ass_fonts.c', 'src/ass_internal.h', 'src/ass_composite.h', 'include/ass.h') }}
+      - name: Cache cargo's compiled crates
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            rust-modules/target-release*
+          key: plx-cargo-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: plx-cargo-${{ runner.arch }}-
       - name: Build + package
         env:
           WEBOS_SDK: ${{ steps.ndk.outputs.sdk-dir }}
