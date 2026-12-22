@@ -1105,6 +1105,9 @@ pub struct Episode {
     /// Every version, when the episode has more than one (`pms::versions_of`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<crate::pms::MediaVersion>,
+    /// PlxTizen fork: its scores, for our seasons page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ratings: Vec<Rating>,
 }
 
 /// One slot per [`Spot`] section id. Section 6 is extras, 7 the collection shelf. Do not shrink
@@ -1658,7 +1661,7 @@ impl RatingArt {
 /// One review score to badge on the detail hero: the artwork the server named, the score as PMS
 /// normalises it (0–10 for every provider — a 91% tomato arrives as 9.1), and whether PMS filed it
 /// as a critic or an audience score.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Rating {
     pub art: RatingArt,
@@ -3794,6 +3797,7 @@ fn convert_episode(x: &plx_plex::plex::Metadata) -> Episode {
         vcodec: media0.map(|m| m.video_codec.clone()).unwrap_or_default(),
         acodec: media0.map(|m| m.audio_codec.clone()).unwrap_or_default(),
         versions: crate::pms::versions_of(x),
+        ratings: convert_ratings(x),
     }
 }
 
