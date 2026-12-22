@@ -259,6 +259,8 @@ pub enum PreferenceCmd {
     /// The Interface resolution picked in its picker: install-wide, applied at the next launch. The
     /// app writes it through the session; `reply` learns whether the write was durable.
     UiResolution { mode: plx_plex::plex::session::UiResolution, reply: std::sync::mpsc::Sender<bool> },
+    /// One change to PlxTizen's own settings (`session::PlxPrefs`); `reply` learns whether it was saved.
+    Plx { change: fn(&mut plx_plex::plex::session::PlxPrefs, u8), value: u8, reply: std::sync::mpsc::Sender<bool> },
 }
 
 /// Whether an item has a context menu to open (`item_menu::has_actions`): the one predicate the

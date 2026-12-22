@@ -58,6 +58,8 @@
 use super::origin::Origin;
 use super::probe::Location;
 mod playback_options;
+mod plx_prefs;
+pub use plx_prefs::PlxPrefs;
 pub use playback_options::{DetailAutoplay, DolbyVisionMode, InstantDpadSeeking, MarkerSkipMode, ReceiverAudio, RemoteControl, UriEngine};
 
 pub use prefs::{IntroSkipPref, CreditsSkipPref, DetailAutoplayPref, DolbyVisionModePref, InstantDpadSeekingPref, ReceiverAudioPref, RemoteControlPref, UriEnginePref, HoldHintTaughtPref, effective, effective_hud, normalize_server_catalog, own_prefs, persist_profile_grants, persist_profile_hud, persist_profile_pref, persist_profile_server_catalog, persist_profile_watch_party_notice, put_own, stored_marker_grants, stored_server_catalog, stored_watch_party_notice, stored_effective, stored_effective_hud, tenure, CachedSection, CachedServerCatalog, HudSelectionPref, AudioEnhancementsPref,
@@ -2982,6 +2984,17 @@ impl Session {
         next
     }
 
+    /// PlxTizen's own settings.
+    pub fn plx(&self) -> &PlxPrefs {
+        &self.prefs.plx
+    }
+
+    pub fn with_plx(&self, plx: PlxPrefs) -> Self {
+        let mut next = self.clone();
+        next.prefs.plx = plx;
+        next
+    }
+
     pub fn with_ui_resolution(&self, mode: UiResolution) -> Self {
         let mut next = self.clone();
         next.prefs.ui_resolution = mode;
@@ -4910,6 +4923,19 @@ fn kept_for_next_launch(write: &async_persistence::LiveWrite) -> bool {
         | async_persistence::CompletionOutcome::ProtectionUncertain(_)
         | async_persistence::CompletionOutcome::Superseded => false,
     }
+}
+
+/// Blocking persistence seam for PlxTizen's settings, dispatched on the storage worker like
+/// [`set_ui_resolution`]. `change` edits the stored record, so two quick picks both land.
+pub fn set_plx(change: impl Fn(&mut PlxPrefs)) -> bool {
+    let mut already = false;
+    let write = update_with_outcome(|current| {
+        let mut plx = current.plx().clone();
+        change(&mut plx);
+        already = plx == *current.plx();
+        (!already).then(|| current.with_plx(plx))
+    });
+    already || write.is_some_and(|write| kept_for_next_launch(&write))
 }
 
 /// Blocking persistence seam for the Interface resolution picker, dispatched on the storage

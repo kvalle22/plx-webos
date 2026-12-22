@@ -117,6 +117,16 @@ pub(super) fn execute(command: PreferenceCmd) {
                 plx_machine::present::wake_from_worker();
             });
         }
+        PreferenceCmd::Plx { change, value, reply } => {
+            // the theme shows at once; the write lands behind it
+            let mut next = plx_plex::plex::session::peek().plx().clone();
+            change(&mut next, value);
+            plx_ui::plx_look::themes::set(&next.theme);
+            let _ = plx_base::storage_worker::submit_retained(move || {
+                let _ = reply.send(plx_plex::plex::session::set_plx(|plx| change(plx, value)));
+                plx_machine::present::wake_from_worker();
+            });
+        }
         PreferenceCmd::Language { language, reply } => {
             let _ = plx_base::storage_worker::submit_retained(move || {
                 let _ = reply.send(plx_plex::plex::session::set_language(language));

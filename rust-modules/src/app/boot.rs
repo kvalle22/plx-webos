@@ -981,6 +981,7 @@ pub(crate) unsafe fn construct(
         }
     }
     restore_player_preferences(&session, controlled);
+    if !controlled { plx_ui::plx_look::themes::set(&session.plx().theme); }
     // dev: /tmp/plxnative-audioenh=off|boost|loudness — force the enhancement preference right after
     // the restore. Nobody is seated yet, so this sets the live cell alone (the door refuses to save
     // for nobody), which is all a dev-token boot, which never seats, gets. A boot that seats a
