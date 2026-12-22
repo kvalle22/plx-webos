@@ -5,6 +5,7 @@
 //! buffers from the C port are gone.
 use std::os::raw::c_int;
 pub mod episode_list;
+mod plx_lang;
 pub mod record;
 pub mod sub_layout;
 pub mod track_label;
@@ -991,6 +992,9 @@ pub struct Stream {
     /// said so.
     #[serde(default, skip_serializing_if = "is_false")]
     pub can_normalize_loudness: bool,
+    /// PlxTizen fork: Settings' language decided this list's `selected` flags ([`plx_lang`]), not the server.
+    #[serde(skip)]
+    pub by_setting: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -2788,6 +2792,7 @@ fn convert_streams(streams: &[plx_plex::plex::Stream]) -> Streams {
             // the server's current pick for this part (a track chosen on another client)
             selected: s.selected != 0,
             can_normalize_loudness: s.can_normalize_loudness,
+            by_setting: false,
         };
         match s.stream_type {
             1 => {
@@ -2927,6 +2932,10 @@ mod convert_streams_tests {
 /// hero episode by the same call in `backfill_episode`, so they can't describe different files.
 fn parse_streams(it: &plx_plex::plex::Metadata, d: &mut Detail) {
     d.version_parts = if crate::pms::versions_of(it).is_empty() { Vec::new() } else { version_parts_of(it) };
+    let languages = plx_lang::Languages::of(d.sid, it, &d.genres);
+    if let Some(languages) = &languages {
+        for v in &mut d.version_parts { languages.choose(&v.part, &mut v.audio, &mut v.subs); }
+    }
     if let Some(m) = it.media_version(None).map(|(_, m)| m) {
         d.video_resolution = m.video_resolution.clone();
         d.width = m.width;
@@ -2944,7 +2953,8 @@ fn parse_streams(it: &plx_plex::plex::Metadata, d: &mut Detail) {
         if !p.container.is_empty() {
             d.container = p.container.clone();
         }
-        let s = convert_streams(&p.stream);
+        let mut s = convert_streams(&p.stream);
+        if let Some(languages) = &languages { languages.choose(&p.key, &mut s.audio, &mut s.subs); }
         d.audio = s.audio;
         d.subs = s.subs;
         d.video = s.video;
@@ -3445,7 +3455,11 @@ fn playing_item_of(
         .map(|it| convert_chapters(&it.chapter))
         .unwrap_or_default();
     let st = media
-        .and_then(|m| m.part.first().map(|p| convert_streams(&p.stream)))
+        .and_then(|m| m.part.first().map(|p| {
+            let mut s = convert_streams(&p.stream);
+            if let Some(languages) = it.and_then(|it| plx_lang::Languages::of(sid, it, &[])) { languages.choose(&p.key, &mut s.audio, &mut s.subs); }
+            s
+        }))
         .unwrap_or_default();
     let video_kbps = st.video.as_ref().map_or(0, |v| v.bitrate);
     let (audio, subs, video_fps, dovi, hdr) = (st.audio, st.subs, st.fps, st.dovi, st.hdr);

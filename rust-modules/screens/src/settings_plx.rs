@@ -5,6 +5,7 @@
 //! The page itself (`super::RootPage`) stays Płyń's: this file only builds the form and answers a press.
 use super::*;
 use super::super::registry::PreferenceCmd;
+use super::super::preferences::{lang_summary, on_top_summary};
 use plx_appkit::skip_policy::MarkerPrefsView;
 use plx_plex::plex::session::{MarkerSkipMode, NextEpisodeMode, NextEpisodeModePref, PlxPrefs};
 use plx_ui::plx_look::setup::{self as look, words};
@@ -25,6 +26,8 @@ pub(super) enum Id {
     Watchlist,
     SubtitleMode,
     Forced,
+    Anime,
+    OnTop,
 }
 
 impl Id {
@@ -47,6 +50,8 @@ impl Id {
             Id::Watchlist => "watchlist",
             Id::SubtitleMode => "subtitle_mode",
             Id::Forced => "forced_subtitles",
+            Id::Anime => "anime_language",
+            Id::OnTop => "languages_on_top",
         }
     }
 }
@@ -110,9 +115,12 @@ pub(super) fn form(inputs: &RootInputs, v: &Values, plaintext: Item) -> Form<Roo
     let s = toggle(section(words::playback()).visible(on), true, Id::Autoplay, words::autoplay(), words::autoplay_sub(), v.autoplay);
     let s = toggle(s, v.marker.intro_granted, Id::SkipIntros, words::skip_intros(), words::skip_intros_sub(), v.marker.intro == MarkerSkipMode::Automatic);
     let s = toggle(s, true, Id::Spoilers, words::spoilers(), words::spoilers_sub(), v.plx.hide_spoilers);
-    let [audio, subtitles, mode, forced] = v.account.clone().unwrap_or_default();
-    let s = nav(s, Id::Audio, SettingsPage::Picker(PickerKind::AudioLanguage), words::audio(), words::audio_sub(), &audio);
-    let s = nav(s, Id::Subtitles, SettingsPage::Picker(PickerKind::SubtitleLanguage), words::subtitles(), words::subtitles_sub(), &subtitles);
+    let [_, _, mode, forced] = v.account.clone().unwrap_or_default();
+    let lang = |s: Item, id: Id, first: PickerKind, title: &str, sub: &str| nav(s, id, SettingsPage::Picker(first), title, sub, &lang_summary(first, &v.plx));
+    let s = lang(s, Id::Audio, PickerKind::AudioFirst, words::audio(), words::audio_sub());
+    let s = lang(s, Id::Anime, PickerKind::AnimeFirst, words::anime(), words::anime_sub());
+    let s = lang(s, Id::Subtitles, PickerKind::SubFirst, words::subtitles(), words::subtitles_sub());
+    let s = nav(s, Id::OnTop, SettingsPage::Picker(PickerKind::LangsOnTop), words::on_top(), words::on_top_sub(), &on_top_summary(&v.plx));
     let playback = nav(s, Id::SubtitleStyle, SettingsPage::SubtitleStyle, words::subtitle_style(), words::subtitle_style_sub(), &v.subtitle_style);
 
     let s = toggle(section(words::social()).visible(on), look::FRIENDS_ROW, Id::Friends, words::friends(), words::friends_sub(), v.plx.friends_activity);
@@ -160,7 +168,7 @@ pub(super) fn flip(id: Id, v: &Values, fx: &mut Effects<'_, InnerHost>) {
         Id::Spoilers => plx(|p, on| p.hide_spoilers = on == 1, v.plx.hide_spoilers, reply),
         Id::Friends => plx(|p, on| p.friends_activity = on == 1, v.plx.friends_activity, reply),
         Id::Watchlist => plx(|p, on| p.watchlist = on == 1, v.plx.watchlist, reply),
-        Id::Theme | Id::Hero | Id::Background | Id::Audio | Id::Subtitles | Id::SubtitleStyle | Id::SubtitleMode | Id::Forced => return,
+        Id::Theme | Id::Hero | Id::Background | Id::Audio | Id::Subtitles | Id::SubtitleStyle | Id::SubtitleMode | Id::Forced | Id::Anime | Id::OnTop => return,
     };
     fx.push(Fx::App(AppFx::Preferences(cmd)));
 }
@@ -182,7 +190,7 @@ mod tests {
         let rows = 0..table.table.n_rows() as usize;
         let names: Vec<_> = rows.clone().map(|i| table.a11y_name(i).unwrap()).collect();
         assert_eq!(names, ["favourites", "theme", "hero", "background", "autoplay", "skip_intros", "spoilers", "audio_language",
-            "subtitle_language", "subtitle_style", "watchlist", "auto_sign_in", "language", "playback", "subtitle_mode",
+            "anime_language", "subtitle_language", "languages_on_top", "subtitle_style", "watchlist", "auto_sign_in", "language", "playback", "subtitle_mode",
             "forced_subtitles", "about", "diagnostics", "legal"]);
         let keys: std::collections::BTreeSet<u32> = rows.map(|i| table.key_at(i).unwrap().0).collect();
         assert_eq!(keys.len(), names.len(), "no two rows share a key");

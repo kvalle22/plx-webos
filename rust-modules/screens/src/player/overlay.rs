@@ -245,7 +245,9 @@ pub struct PlayerOverlayScreen {
 /// `route::cur_sub_pref_lang`), then the playing audio's language, then the current subtitle's
 /// own — each only if it names one. `ui/` never sees a Plex account type, only these codes.
 fn subtitle_yours_langs(ps: &plx_media::route::PlaybackSession, meta: plx_data::metadata::MetadataView<'_>) -> Vec<String> {
-    let mut yours = Vec::new();
+    // PlxTizen fork: "Languages shown first", when any is ticked
+    let mut yours = plx_plex::plex::session::peek().plx().first_langs.clone();
+    if !yours.is_empty() { return yours; }
     if let Some(pref) = plx_media::route::cur_sub_pref_lang(ps) {
         if !pref.trim().is_empty() {
             yours.push(pref.to_string());

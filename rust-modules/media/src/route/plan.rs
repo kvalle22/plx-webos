@@ -2180,6 +2180,16 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
                 .filter(|p| !p.show_rk.is_empty())
                 .and_then(|p| client.show_language_prefs(&p.show_rk))
                 .unwrap_or_default();
+            // PlxTizen fork: a language set in Settings has already chosen this file's tracks (`metadata::plx_lang`, on the
+            // `selected` flags), so the show's and the account's rules have no say in that half.
+            let plx = plx_plex::plex::session::peek();
+            let (own_audio, own_subs) = (!plx.plx().audio_lang[0].is_empty() || tracks.iter().any(|s| s.by_setting),
+                !plx.plx().sub_lang[0].is_empty());
+            let show_prefs = plx_plex::plex::ShowLangPrefs {
+                audio: show_prefs.audio.filter(|_| !own_audio),
+                subtitle: show_prefs.subtitle.filter(|_| !own_subs),
+                ..show_prefs
+            };
             // Capture identity and generation as ONE publication. The credential helper keeps plex.tv
             // and PMS authority separate and permits the owner account-token fallback only for a proven
             // legacy owner session.
@@ -2220,6 +2230,8 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
             if let Some(forced) = env.account_subtitles.clone() {
                 account_subtitles = Some(forced);
             }
+            let account_audio = if own_audio { AccountAudioLanguage::NotSet { auto_select_audio: None, stated_language: None } } else { account_audio };
+            if own_subs { account_subtitles = None; }
             // **What this profile remembered for the show** (track memory, the read path): only an episode
             // of a known show has any, and the env of a known retry that stays on its Part carries none
             // (`apply_retry`).
@@ -2230,7 +2242,9 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
                 .map(|memo| match_audio(tracks, memo, |i| audio_is_commentary(tracks, i)));
             // every audio pick below (direct play, remux, re-encode) ranks against these same prefs
             let audio_prefs = AudioLangPrefs {
-                remembered: audio_memory.as_ref().and_then(|m| m.as_ref().ok().copied()),
+                // PlxTizen fork: or the track Settings' language chose, by its place: a file can flag several defaults
+                remembered: audio_memory.as_ref().and_then(|m| m.as_ref().ok().copied())
+                    .or_else(|| tracks.iter().position(|s| s.selected && s.by_setting)),
                 ..AudioLangPrefs::new(show_prefs.audio.as_deref(), account_audio.language())
             };
             // Source intent precedes Feed's eligible-codec filter and possible sibling pick.
@@ -2587,9 +2601,8 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
             // The show's own pref wins over the account's — the same precedence `pick_dp_subtitle_account`
             // gives them below — so the Subtitles menu's "yours" grouping never disagrees with what was
             // actually picked.
-            plan.sub_pref_lang = show_prefs
-                .subtitle
-                .clone()
+            plan.sub_pref_lang = Some(plx.plx().sub_lang[0].clone()).filter(|l| own_subs && l != "off")
+                .or_else(|| show_prefs.subtitle.clone())
                 .or_else(|| account_subtitles.as_ref().and_then(|(language, _, _)| language.clone()));
             // ONE subtitle decision for the three places below (MDE handshake, the Original candidate,
             // the direct-play plan), so they cannot disagree about what will be on screen.

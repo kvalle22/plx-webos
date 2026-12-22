@@ -120,6 +120,15 @@ pub enum PickerKind {
     Theme = 30,
     HeroSeconds = 31,
     Background = 32,
+    /// A language, and the one for a title without it: the second list follows the first.
+    AudioFirst = 33,
+    AudioThen = 34,
+    AnimeFirst = 35,
+    AnimeThen = 36,
+    SubFirst = 37,
+    SubThen = 38,
+    /// Languages shown first in a subtitle list: any number of them.
+    LangsOnTop = 39,
 }
 
 impl SettingsPage {
@@ -195,7 +204,8 @@ impl PickerKind {
         match self {
             PickerKind::Quality | PickerKind::DirectPlay | PickerKind::HdrOverlay | PickerKind::NextEpisode | PickerKind::DeckPress | PickerKind::SkipInterval | PickerKind::InstantDpadSeeking | PickerKind::UriEngine | PickerKind::ReceiverAudio | PickerKind::DolbyVision | PickerKind::IntroSkip | PickerKind::CreditsSkip | PickerKind::RemoteControl => SettingsPage::Playback,
             PickerKind::AudioLanguage | PickerKind::SubtitleMode | PickerKind::SubtitleLanguage | PickerKind::ForcedSubtitles => SettingsPage::AudioSubtitles,
-            PickerKind::UiResolution | PickerKind::DetailAutoplay | PickerKind::Theme | PickerKind::HeroSeconds | PickerKind::Background => SettingsPage::Root,
+            PickerKind::UiResolution | PickerKind::DetailAutoplay | PickerKind::Theme | PickerKind::HeroSeconds | PickerKind::Background
+                | PickerKind::AudioFirst | PickerKind::AudioThen | PickerKind::AnimeFirst | PickerKind::AnimeThen | PickerKind::SubFirst | PickerKind::SubThen | PickerKind::LangsOnTop => SettingsPage::Root,
         }
     }
 }

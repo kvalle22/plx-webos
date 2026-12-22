@@ -104,6 +104,8 @@ impl PickerKind {
         Self::RemoteControl => plx_os::i18n::msg::settings_playback_remote_control(),
         Self::UiResolution => plx_os::i18n::msg::settings_resolution_title(),
         Self::Theme => words::theme(), Self::HeroSeconds => words::hero(), Self::Background => words::background(),
+        Self::AudioFirst | Self::AudioThen => words::audio(), Self::AnimeFirst | Self::AnimeThen => words::anime(),
+        Self::SubFirst | Self::SubThen => words::subtitles(), Self::LangsOnTop => words::on_top(),
         Self::AudioLanguage if look::ROOT_ROWS => words::audio(),
         Self::SubtitleLanguage if look::ROOT_ROWS => words::subtitles(),
         Self::DetailAutoplay => plx_os::i18n::msg::settings_detail_autoplay_title(),
@@ -128,6 +130,8 @@ impl PickerKind {
         Self::RemoteControl => plx_os::i18n::msg::settings_playback_remote_control_copy(),
         Self::UiResolution => plx_os::i18n::msg::settings_resolution_detail(),
         Self::Theme => words::theme_sub(), Self::HeroSeconds => words::hero_sub(), Self::Background => words::background_sub(),
+        Self::AudioFirst | Self::AudioThen => words::audio_sub(), Self::AnimeFirst | Self::AnimeThen => words::anime_sub(),
+        Self::SubFirst | Self::SubThen => words::subtitles_sub(), Self::LangsOnTop => words::on_top_sub(),
         Self::AudioLanguage if look::ROOT_ROWS => words::audio_sub(),
         Self::SubtitleLanguage if look::ROOT_ROWS => words::subtitles_sub(),
         Self::DetailAutoplay => plx_os::i18n::msg::settings_detail_autoplay_detail(),
@@ -138,7 +142,8 @@ impl PickerKind {
         match self {
             Self::Quality | Self::DirectPlay | Self::HdrOverlay | Self::NextEpisode | Self::DeckPress | Self::SkipInterval | Self::InstantDpadSeeking | Self::UriEngine | Self::ReceiverAudio | Self::DolbyVision | Self::IntroSkip | Self::CreditsSkip | Self::RemoteControl => Some(Kind::Playback),
             Self::AudioLanguage | Self::SubtitleMode | Self::SubtitleLanguage | Self::ForcedSubtitles => Some(Kind::AudioSubtitles),
-            Self::UiResolution | Self::Theme | Self::HeroSeconds | Self::Background => None,
+            Self::UiResolution | Self::Theme | Self::HeroSeconds | Self::Background
+                | Self::AudioFirst | Self::AudioThen | Self::AnimeFirst | Self::AnimeThen | Self::SubFirst | Self::SubThen | Self::LangsOnTop => None,
             Self::DetailAutoplay => look::ROOT_ROWS.then_some(Kind::Playback),
         }
     }
@@ -331,11 +336,7 @@ impl Txn {
         let command = match value {
             Value::IntroSkip(mode, scope) => PreferenceCmd::ChooseMarker { kind: plx_data::metadata::MarkerKind::Intro, mode, scope, reply },
             Value::CreditsSkip(mode, scope) => PreferenceCmd::ChooseMarker { kind: plx_data::metadata::MarkerKind::Credits, mode, scope, reply },
-            Value::Plx(field, value) => PreferenceCmd::Plx { change: match field {
-                PickerKind::Theme => |p, i| p.theme = THEMES[usize::from(i) % THEMES.len()].id.to_owned(),
-                PickerKind::HeroSeconds => |p, seconds| p.hero_seconds = seconds,
-                _ => |p, blur| p.background = Some(blur).filter(|b| *b != BLUR_OFF),
-            }, value, reply },
+            Value::Plx(field, value) => plx_command(field, value, reply),
             Value::Quality(quality) => PreferenceCmd::Choose(Choice::Quality(quality), reply),
             Value::DirectPlay(mode) => PreferenceCmd::Choose(Choice::DirectPlay(mode), reply),
             Value::SubtitleSize(size) => PreferenceCmd::Choose(Choice::SubtitleSize(size), reply),
@@ -437,6 +438,7 @@ impl FormId for RowId {
             // Listed on the Settings root, never on a field list; the number only keeps the match total.
             Self::Field(PickerKind::UiResolution) => 9,
             Self::Field(PickerKind::Theme) => 30, Self::Field(PickerKind::HeroSeconds) => 31, Self::Field(PickerKind::Background) => 32,
+            Self::Field(field @ (PickerKind::AudioFirst | PickerKind::AudioThen | PickerKind::AnimeFirst | PickerKind::AnimeThen | PickerKind::SubFirst | PickerKind::SubThen | PickerKind::LangsOnTop)) => *field as u32,
             Self::Field(PickerKind::DetailAutoplay) => 19,
             Self::Field(PickerKind::InstantDpadSeeking) => 10,
             Self::Field(PickerKind::DolbyVision) => 11,
@@ -463,6 +465,7 @@ impl FormId for RowId {
             Self::Field(PickerKind::ForcedSubtitles) => "forced_subtitles",
             Self::Field(PickerKind::UiResolution) => "ui_resolution",
             Self::Field(PickerKind::Theme) => "theme", Self::Field(PickerKind::HeroSeconds) => "hero", Self::Field(PickerKind::Background) => "background",
+            Self::Field(PickerKind::AudioFirst | PickerKind::AudioThen | PickerKind::AnimeFirst | PickerKind::AnimeThen | PickerKind::SubFirst | PickerKind::SubThen | PickerKind::LangsOnTop) => "language",
             Self::Field(PickerKind::DetailAutoplay) => "detail_autoplay",
             Self::Field(PickerKind::InstantDpadSeeking) => "instant_dpad_seeking",
             Self::Field(PickerKind::UriEngine) => "uri_engine",
@@ -703,6 +706,8 @@ fn resolve_value(field: PickerKind, quality: Quality, direct_play: DirectPlayMod
         PickerKind::Theme => Value::Plx(field, THEMES.iter().position(|t| t.id == local.session.plx().theme).unwrap_or(THEMES.len() - 1) as u8),
         PickerKind::HeroSeconds => Value::Plx(field, local.session.plx().hero_seconds),
         PickerKind::Background => Value::Plx(field, local.session.plx().background.unwrap_or(BLUR_OFF)),
+        PickerKind::AudioFirst | PickerKind::AudioThen | PickerKind::AnimeFirst | PickerKind::AnimeThen | PickerKind::SubFirst | PickerKind::SubThen | PickerKind::LangsOnTop =>
+            Value::Plx(field, lang_of(field, local.session.plx()).map_or(NO_LANG, lang_index)),
         PickerKind::Quality => Value::Quality(quality),
         PickerKind::DirectPlay => Value::DirectPlay(direct_play),
         PickerKind::HdrOverlay => Value::HdrOverlay(local.preference::<HdrOverlayBrightnessPref>()),
@@ -745,6 +750,8 @@ fn field_options_with_offer(
         PickerKind::Theme => THEMES.iter().enumerate().map(|(i, t)| (words::theme_name(t.id).into(), Value::Plx(field, i as u8))).collect(),
         PickerKind::HeroSeconds => PlxPrefs::HERO_SECONDS.into_iter().map(|s| (words::every(s), Value::Plx(field, s))).collect(),
         PickerKind::Background => PlxPrefs::BACKGROUNDS.into_iter().map(|b| (words::blur(b).into(), Value::Plx(field, b.unwrap_or(BLUR_OFF)))).collect(),
+        PickerKind::AudioFirst | PickerKind::AudioThen | PickerKind::AnimeFirst | PickerKind::AnimeThen | PickerKind::SubFirst | PickerKind::SubThen | PickerKind::LangsOnTop =>
+            (0u8..).zip(PlxPrefs::LANGS).filter(|(_, code)| lang_offered(field, code)).map(|(i, code)| (lang_name(field, code), Value::Plx(field, i))).collect(),
         PickerKind::Quality => plx_media::route::available_quality_ladder().iter()
             .map(|q| (q.label().into(), Value::Quality(*q))).collect(),
         PickerKind::DirectPlay => [DirectPlayMode::Auto, DirectPlayMode::Forced, DirectPlayMode::Disabled]
@@ -787,6 +794,94 @@ fn field_options_with_offer(
         }
     }
 }
+/// One of PlxTizen's own settings, written.
+fn plx_command(field: PickerKind, value: u8, reply: mpsc::Sender<bool>) -> PreferenceCmd {
+    PreferenceCmd::Plx { change: match field {
+        PickerKind::Theme => |p, i| p.theme = THEMES[usize::from(i) % THEMES.len()].id.to_owned(),
+        PickerKind::HeroSeconds => |p, seconds| p.hero_seconds = seconds,
+        PickerKind::AudioFirst => |p, i| p.audio_lang[0] = lang_code(i),
+        PickerKind::AudioThen => |p, i| p.audio_lang[1] = lang_code(i),
+        PickerKind::AnimeFirst => |p, i| p.anime_lang[0] = lang_code(i),
+        PickerKind::AnimeThen => |p, i| p.anime_lang[1] = lang_code(i),
+        PickerKind::SubFirst => |p, i| p.sub_lang[0] = lang_code(i),
+        PickerKind::SubThen => |p, i| p.sub_lang[1] = lang_code(i),
+        PickerKind::LangsOnTop => |p, i| {
+            let code = lang_code(i);
+            // kept in the settings' own order, whatever order they were ticked in
+            let on = |l: &str| p.first_langs.iter().any(|f| f == l) != (l == code);
+            p.first_langs = PlxPrefs::LANGS[PlxPrefs::LANG_FROM..].iter().filter(|l| on(l)).map(|l| (*l).to_owned()).collect();
+        },
+        _ => |p, blur| p.background = Some(blur).filter(|b| *b != BLUR_OFF),
+    }, value, reply }
+}
+
+/// PlxTizen's language lists: a pick is an index into [`PlxPrefs::LANGS`].
+fn lang_code(i: u8) -> String { PlxPrefs::LANGS.get(usize::from(i)).copied().unwrap_or_default().to_owned() }
+fn lang_index(code: &str) -> u8 { PlxPrefs::LANGS.iter().position(|l| *l == code).unwrap_or(0) as u8 }
+/// "Languages shown first" has no one current choice.
+const NO_LANG: u8 = u8::MAX;
+
+fn lang_of(field: PickerKind, plx: &PlxPrefs) -> Option<&str> {
+    Some(match field {
+        PickerKind::AudioFirst => &plx.audio_lang[0],
+        PickerKind::AudioThen => &plx.audio_lang[1],
+        PickerKind::AnimeFirst => &plx.anime_lang[0],
+        PickerKind::AnimeThen => &plx.anime_lang[1],
+        PickerKind::SubFirst => &plx.sub_lang[0],
+        PickerKind::SubThen => &plx.sub_lang[1],
+        _ => return None,
+    })
+}
+fn lang_offered(field: PickerKind, code: &str) -> bool {
+    match code {
+        "" => field != PickerKind::LangsOnTop,
+        "off" => matches!(field, PickerKind::SubFirst | PickerKind::SubThen),
+        _ => true,
+    }
+}
+fn lang_name(field: PickerKind, code: &str) -> String {
+    match (code, field) {
+        ("off", _) => words::off().into(),
+        ("", PickerKind::AnimeFirst) => words::same_as_audio().into(),
+        ("", PickerKind::AudioThen | PickerKind::AnimeThen | PickerKind::SubThen) => words::files_default().into(),
+        ("", _) => words::automatic().into(),
+        _ => plx_plex::plex::languages::label(code).into(),
+    }
+}
+/// The list that follows a pick of `code` in `field`: only a language can be missing from a title.
+fn lang_then(field: PickerKind, code: &str) -> Option<PickerKind> {
+    let then = match field {
+        PickerKind::AudioFirst => PickerKind::AudioThen,
+        PickerKind::AnimeFirst => PickerKind::AnimeThen,
+        PickerKind::SubFirst => PickerKind::SubThen,
+        _ => return None,
+    };
+    (!matches!(code, "" | "off")).then_some(then)
+}
+/// The first choice a second list belongs to.
+fn lang_before(field: PickerKind, plx: &PlxPrefs) -> Option<&str> {
+    match field {
+        PickerKind::AudioThen => Some(&plx.audio_lang[0]),
+        PickerKind::AnimeThen => Some(&plx.anime_lang[0]),
+        PickerKind::SubThen => Some(&plx.sub_lang[0]),
+        _ => None,
+    }
+}
+/// A language row's value on the Settings root: "Español, then English".
+pub fn lang_summary(first: PickerKind, plx: &PlxPrefs) -> String {
+    let code = lang_of(first, plx).unwrap_or_default();
+    let name = lang_name(first, code);
+    match lang_then(first, code).and_then(|then| Some((then, lang_of(then, plx)?))).filter(|(_, c)| !c.is_empty() && *c != code) {
+        Some((then, second)) => words::then(&name, &lang_name(then, second)),
+        None => name,
+    }
+}
+/// "English, Español", or None.
+pub fn on_top_summary(plx: &PlxPrefs) -> String {
+    if plx.first_langs.is_empty() { return words::audios_own().into(); }
+    plx.first_langs.iter().map(|l| plx_plex::plex::languages::label(l)).collect::<Vec<_>>().join(", ")
+}
+
 /// The trailing read-out `PickerKind`'s row shows for its current value. Direct Play and Forced
 /// Subtitles show a short form of the picker's label ([`direct_play_readout`], [`forced_readout`]),
 /// as does the Subtitles mode row's foreign-audio option; every other field shows the picker's own

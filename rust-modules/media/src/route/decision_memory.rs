@@ -350,6 +350,15 @@ enum TrackPick {
     Subtitle(SubtitleMemo),
 }
 
+/// PlxTizen fork: this file's track was picked by hand, so Settings' languages leave that half of it alone from now on
+/// (`metadata::plx_lang`; the Samsung app's `markPicked`). Unlike the show's memory, films have it too.
+fn note_hand_pick(half: char, part: i64) {
+    if part <= 0 || cfg!(test) { return; }
+    let _ = plx_base::storage_worker::submit_retained(move || {
+        plx_plex::plex::session::set_plx(|plx| plx.mark_picked(half, part));
+    });
+}
+
 /// **Remember a track pick for the playing show: the track memory's one write.** Gated by the
 /// same predicate the read side applies ([`memory_show`]: an `episode` with a known show),
 /// so what is written is exactly what a later resolve can read; a movie, a trailer or an item the
@@ -361,6 +370,7 @@ enum TrackPick {
 /// and against the file's entry when the queued write runs): an audio pick must not erase the
 /// subtitle the viewer chose a minute ago, nor the other way round.
 fn remember_track_pick(ps: &PlaybackSession, pick: TrackPick) -> bool {
+    note_hand_pick(if matches!(pick, TrackPick::Audio(_)) { 'a' } else { 's' }, ps.cur_part_id);
     remember_show_pick(cur_sid(ps), cur_kind(ps), cur_show_rk(ps), pick)
 }
 
@@ -750,6 +760,8 @@ pub fn commit_preplay_pick(
         return false;
     }
     queue_put_selection(item.sid, item.part_id, audio_sid, subtitle_sid);
+    if audio.is_some() { note_hand_pick('a', item.part_id); }
+    if subtitle.is_some() { note_hand_pick('s', item.part_id); }
     if let Some(memo) = audio {
         remember_show_pick(item.sid, item.kind, item.show_rk, TrackPick::Audio(memo));
     }

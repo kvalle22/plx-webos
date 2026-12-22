@@ -29,7 +29,8 @@ pub(super) fn consulted_memory<'a>(
     memo.filter(|_| {
         override_id.is_none()
             && item.sub_choice == plx_data::metadata::SubPick::Server
-            && plx_data::metadata::server_selected_sidecar(item).is_none()
+            // PlxTizen fork: one that Settings' language chose is no pick of the viewer's, so the show's memory outranks it
+            && plx_data::metadata::server_selected_sidecar(item).is_none_or(|s| s.by_setting)
     })
 }
 

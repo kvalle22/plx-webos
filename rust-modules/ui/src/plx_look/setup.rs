@@ -115,11 +115,19 @@ pub mod words {
         spoilers: "Hide spoilers", "Ocultar spoilers";
         spoilers_sub: "Blur the pictures and summaries of episodes you haven't started.", "Difumina las imágenes y los resúmenes de los episodios que no has empezado.";
         audio: "Audio language", "Idioma del audio";
-        audio_sub: "Start on this audio track when a title has it. Saved in your Plex account, for all your devices.",
-            "Empieza con esta pista de audio cuando el título la tenga. Se guarda en tu cuenta de Plex, para todos tus dispositivos.";
+        audio_sub: "Start on this audio track when a title has it. Tracks you pick for a title are kept.",
+            "Empieza con esta pista de audio cuando el título la tenga. Se respetan las pistas que elijas en cada título.";
+        anime: "Anime audio language", "Idioma del audio del anime";
+        anime_sub: "Used instead of Audio language for anime (a library or genre named Anime).", "Se usa en lugar de Idioma del audio para el anime (una biblioteca o un género llamado Anime).";
         subtitles: "Subtitle language", "Idioma de los subtítulos";
-        subtitles_sub: "Start with these subtitles when a title has them. Saved in your Plex account, for all your devices.",
-            "Empieza con estos subtítulos cuando el título los tenga. Se guarda en tu cuenta de Plex, para todos tus dispositivos.";
+        subtitles_sub: "Start with these subtitles when a title has them. Tracks you pick for a title are kept.",
+            "Empieza con estos subtítulos cuando el título los tenga. Se respetan las pistas que elijas en cada título.";
+        on_top: "Languages shown first", "Idiomas que se muestran primero";
+        on_top_sub: "At the top of the subtitle list. The rest wait under Other languages.", "Arriba en la lista de subtítulos. Los demás quedan en Otros idiomas.";
+        audios_own: "The audio's", "El del audio";
+        automatic: "Automatic", "Automático";
+        same_as_audio: "Same as Audio language", "Igual que Idioma del audio";
+        files_default: "File's default", "El predeterminado del archivo";
         subtitle_style: "Subtitle appearance", "Apariencia de subtítulos";
         subtitle_style_sub: "Size and background of subtitles, with a live example.", "Tamaño y fondo de los subtítulos, con una vista previa.";
         social: "Social", "Social";
@@ -181,6 +189,15 @@ pub mod words {
         }
     }
 
+    pub fn if_missing(language: &str) -> String {
+        if es() { format!("Si no hay {language}") } else { format!("If {language} isn't available") }
+    }
+    pub fn if_missing_sub(language: &str) -> String {
+        if es() { format!("Se usa cuando un título no tiene ninguna pista en {language}.") } else { format!("Used when a title has no {language} track.") }
+    }
+    pub fn then(first: &str, second: &str) -> String {
+        if es() { format!("{first}, luego {second}") } else { format!("{first}, then {second}") }
+    }
     pub fn remember_sub(name: &str) -> String {
         if es() { format!("Abrir {name} al iniciar en lugar de preguntar quién está viendo.") } else { format!("Open {name} on launch instead of asking who's watching.") }
     }

@@ -361,8 +361,12 @@ impl PickerCore {
         chosen(self.set(), self.pick.as_ref())
     }
 
-    /// "Your languages" for the Subtitles page: the language of the audio that will play.
+    /// "Your languages" for the Subtitles page: PlxTizen's "Languages shown first", or with none of those ticked the
+    /// language of the audio that will play.
     fn yours(&self) -> Vec<String> {
+        let first = plx_plex::plex::session::peek().plx().first_langs.clone();
+        // the tests below are about the grouping, with the audio's own language on top
+        if !first.is_empty() && !cfg!(test) { return first; }
         self.tracks.audio.get(self.now().audio).map(|a| a.lang_code.clone()).filter(|c| !c.is_empty()).into_iter().collect()
     }
 

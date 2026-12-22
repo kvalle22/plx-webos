@@ -67,15 +67,23 @@ pub struct PickerPage {
     form: FormTable<OptionId, PickAction, SettingsPage>,
     state: PickerState,
     copy: String,
+    title: String,
     txn: Txn,
     alert: DecisionPrompt,
+    /// The language list position being saved.
+    picked: Option<u8>,
 }
 
 /// The picker's rows as a [`Form`], from plain inputs: one `Choice` per option (checked when it is
 /// `current`), then — only after a failed account write — the Retry button in its own section.
-fn option_form(options: Vec<(String, Value)>, current: &Value, busy: bool, retry: bool) -> Form<OptionId, PickAction, SettingsPage> {
+fn option_form(options: Vec<(String, Value)>, current: &Value, busy: bool, retry: bool, on_top: Option<&[String]>) -> Form<OptionId, PickAction, SettingsPage> {
     let mut choices = FormSection::new("");
     for (i, (label, value)) in options.into_iter().enumerate() {
+        if let (Some(on), Value::Plx(_, code)) = (on_top, &value) {
+            let row = Row::new(&label).toggle(on.contains(&lang_code(*code)));
+            choices = choices.item_keyed(OptionId::Choice(value.clone()), RowKey(i as u32), RowKind::Toggle, PickAction::Pick(value), row);
+            continue;
+        }
         let row = Row::new(&label).checked(value == *current).dim(busy);
         choices = choices.item_keyed(OptionId::Choice(value.clone()), RowKey(i as u32), RowKind::Choice, PickAction::Pick(value), row);
     }
@@ -90,8 +98,8 @@ impl PickerPage {
             state: PickerState { shown_marker_scope: 0, marker_prefs: Default::default(), field, selected: 0, io: Io { busy: false, status: String::new() },
                 quality: inputs.preference::<QualityPref>(), direct_play: inputs.preference::<DirectPlayModePref>(),
                 checked: u32::MAX, confirming: false, affirmative: false, alert_scroll: 0 },
-            copy: String::new(), txn: Txn::new(true, &inputs.profile),
-            alert: DecisionPrompt::new(ALERT_GROUP, ALERT, ALERT + 1, plx_os::i18n::msg::settings_cancel_c(), plx_os::i18n::msg::settings_playback_enable_force_c()) };
+            copy: String::new(), title: String::new(), txn: Txn::new(true, &inputs.profile),
+            alert: DecisionPrompt::new(ALERT_GROUP, ALERT, ALERT + 1, plx_os::i18n::msg::settings_cancel_c(), plx_os::i18n::msg::settings_playback_enable_force_c()), picked: None };
         s.rebuild(true);
         s
     }
@@ -128,7 +136,7 @@ impl PickerPage {
     }
     fn view(&self) -> TableScreen<'_> {
         TableScreen::new(Header::new(RouteLayout::screen(), Some(self.state.field.parent_title()),
-            self.state.field.title(), &self.copy), &self.form.table, GroupId(0), self.entry).keyed(&self.form)
+            &self.title, &self.copy), &self.form.table, GroupId(0), self.entry).keyed(&self.form)
     }
     fn focus(&self, fx: &mut Effects<'_, InnerHost>, group: GroupId) {
         fx.push(Fx::Deliver(MachineId::Instance(InstanceId(0)),
@@ -151,17 +159,36 @@ impl PickerPage {
         self.state.quality = self.inputs.preference::<QualityPref>();
         self.state.direct_play = self.inputs.preference::<DirectPlayModePref>();
         self.copy = copy_text(Subject::Picker(self.state.field), &self.state.io.status, self.state.direct_play, &Whose::Nobody).into_owned();
+        self.title = self.state.field.title().to_owned();
+        let plx = self.inputs.session.plx();
+        let before = lang_before(self.state.field, plx).map(str::to_owned);
+        if let Some(first) = &before {
+            let name = plx_plex::plex::languages::label(first);
+            self.title = words::if_missing(name);
+            if self.state.io.status.is_empty() { self.copy = words::if_missing_sub(name); }
+        }
+        let on_top = (self.state.field == PickerKind::LangsOnTop).then(|| plx.first_langs.clone());
         self.state.confirming = self.alert.is_open(); self.state.affirmative = self.alert.choice();
         self.state.alert_scroll = self.alert.scroll_target_bits();
         let current = self.current();
-        let options = options_with_marker(self.state.field, self.state.quality, self.state.direct_play, self.txn.prefs(), self.marker_prefs, self.inputs.receiver_offer);
+        let mut options = options_with_marker(self.state.field, self.state.quality, self.state.direct_play, self.txn.prefs(), self.marker_prefs, self.inputs.receiver_offer);
+        // the first choice isn't offered again as the second
+        if let Some(first) = &before { options.retain(|(_, v)| !matches!(v, Value::Plx(_, i) if *i == lang_index(first) && !first.is_empty())); }
         self.state.checked = options.iter().position(|(_, v)| *v == current).map_or(u32::MAX, |i| i as u32);
         let keep = if seat_current { OptionId::Choice(current.clone()) } else {
             self.form.selected_id().cloned().unwrap_or_else(|| OptionId::Choice(current.clone())) };
         let show_retry = self.account() && !self.state.io.busy && !self.state.io.status.is_empty();
         self.form.table.list_focused = true;
-        self.form.set(option_form(options, &current, self.state.io.busy, show_retry), Some(&keep));
+        self.form.set(option_form(options, &current, self.state.io.busy, show_retry, on_top.as_deref()), Some(&keep));
         self.state.selected = self.form.key_at(self.form.table.sel.max(0) as usize).map_or(0, |k| k.0);
+    }
+    /// A pick is stored: leave, or go on to the language for a title without the one just picked.
+    fn done(&mut self, picked: Option<u8>, fx: &mut Effects<'_, InnerHost>) {
+        let Some(then) = picked.and_then(|i| lang_then(self.state.field, &lang_code(i))) else { return self.pop(fx) };
+        self.state.field = then;
+        self.rebuild(true);
+        self.focus(fx, GroupId(0));
+        fx.invalidate(plx_machine::present::Provenance::Input);
     }
     fn pop(&self, fx: &mut Effects<'_, InnerHost>) {
         fx.push(Fx::Nav(plx_machine::machine::NavOp::Pop));
@@ -187,7 +214,16 @@ impl PickerPage {
         // OK on the checked row is not a change. Compared against the CANONICAL current value, so a
         // stored deprecated code (`pb`) is not rewritten to `pt-BR` on the user's account by a pick
         // that changed nothing.
-        if self.current() == value && self.durable(&value) { self.pop(fx); return; }
+        let lang = if let Value::Plx(_, i) = &value { Some(*i) } else { None };
+        if self.state.field == PickerKind::LangsOnTop {
+            // a switch, not a choice: the list stays, and the row follows the stored value
+            let (reply, _) = mpsc::channel();
+            if let Some(i) = lang { fx.push(Fx::App(AppFx::Preferences(plx_command(self.state.field, i, reply)))); }
+            fx.invalidate(plx_machine::present::Provenance::Input);
+            return;
+        }
+        if self.current() == value && self.durable(&value) { self.done(lang, fx); return; }
+        self.picked = lang;
         if value == Value::DirectPlay(DirectPlayMode::Forced) && self.state.direct_play != DirectPlayMode::Forced {
             self.alert.open(plx_os::i18n::msg::settings_playback_force_question_c(), plx_os::i18n::msg::settings_playback_force_body());
             self.state.confirming = true; self.state.affirmative = false;
@@ -280,7 +316,7 @@ impl Machine<InnerHost> for PickerPage {
                 let had_rows = self.form.table.n_rows() > 0;
                 let landed = self.txn.poll(&mut self.state.io, fx, &self.inputs.profile);
                 match landed {
-                    Landed::Saved => { self.pop(fx); }
+                    Landed::Saved => { let picked = self.picked.take(); self.done(picked, fx); }
                     Landed::Changed => {
                         let failed = !self.state.io.status.is_empty();
                         self.rebuild(self.txn.snapshot.is_some() && !failed);
