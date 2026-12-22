@@ -223,10 +223,10 @@ pub fn shelf_label(policy: &CaptionPolicy, item: &plx_data::pms::PmsMovie, is_co
 }
 
 /// PlxTizen fork (`plx_look::HOME_CAPTION`): no band opens, the row's own air (`HOME_ROW_AIR`) holds our lines.
-pub fn plx_home_policy() -> CaptionPolicy { NOTHING_UNDER_STILLS }
+pub fn plx_poster_policy() -> CaptionPolicy { NOTHING_UNDER_STILLS }
 
 /// PlxTizen fork: our label under Home's focused poster (plx-tizen `src/ui/home.ts` `tileSub`).
-pub fn plx_home_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
+pub fn plx_poster_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
     let episode = item.kind == plx_data::pms::KIND_EPISODE;
     let season = item.kind == plx_data::pms::KIND_SEASON && !item.show_title.is_empty();
     let title = if (episode || season) && !item.show_title.is_empty() { &item.show_title } else { &item.title };

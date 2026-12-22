@@ -4844,11 +4844,18 @@ impl PageGround {
 
     /// A ground resting on the app's own surface — what a screen mounts with, and what it stays
     /// until something focused hands it colours.
-    pub const fn new() -> Self {
-        PageGround {
+    pub fn new() -> Self {
+        let mut ground = PageGround {
             wash: AmbientWash::flat(theme::SURFACE_APP),
             target: [theme::SURFACE_APP; 4],
-        }
+        };
+        if crate::plx_look::ROWS_ON_THEME { ground.jump_target(ground.target); }
+        ground
+    }
+
+    /// PlxTizen fork (`plx_look::ROWS_ON_THEME`): the ground is the theme's gradient, whatever a page asks for.
+    fn themed(target: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
+        if crate::plx_look::ROWS_ON_THEME { crate::plx_look::themes::current().corners() } else { target }
     }
 
     /// Dissolve toward the focused item's colours. `src` is that item's `UltraBlurColors` corners
@@ -4860,6 +4867,7 @@ impl PageGround {
         if let Some(b) = src {
             self.target = AmbientWash::keyed(b, w);
         }
+        self.target = Self::themed(self.target);
         self.wash.step(self.target, AmbientWash::K, dt);
     }
 
@@ -4868,7 +4876,7 @@ impl PageGround {
     /// colour" is not the right answer there and the screen resolves both states itself. Takes an
     /// [`AmbientWash::target`] / [`AmbientWash::keyed`] result.
     pub fn key_target(&mut self, target: [[f32; 4]; 4], dt: f32) {
-        self.target = target;
+        self.target = Self::themed(target);
         self.wash.step(self.target, AmbientWash::K, dt);
     }
 
@@ -4877,7 +4885,7 @@ impl PageGround {
     /// the wash). Every other call keeps `key_target`. A larger `k` shortens the dissolve, but the frames on which
     /// a drawn 8-bit code still changes fall only with `ln k` (the Watchlist's doc has the figures).
     pub fn key_target_k(&mut self, target: [[f32; 4]; 4], k: f32, dt: f32) {
-        self.target = target;
+        self.target = Self::themed(target);
         self.wash.step(self.target, k, dt);
     }
 
@@ -4887,6 +4895,7 @@ impl PageGround {
     /// its velocity, which the slower rate then carries past the target.
     pub fn at_rest_on(&self, target: [[f32; 4]; 4]) -> bool {
         const CODE: f32 = 1.0 / 255.0;
+        let target = Self::themed(target);
         self.wash.corners.iter().zip(target).all(|(c, t)| {
             c.iter().zip(t).all(|(s, v)| (s.pos - v).abs() < 0.25 * CODE && s.vel.abs() < CODE)
         })
@@ -4896,7 +4905,7 @@ impl PageGround {
     /// SUBJECT, where the previous subject's colours must not wash across the new one. Mount-time
     /// only; a jump on a page already on screen is a hard colour cut.
     pub fn jump_target(&mut self, target: [[f32; 4]; 4]) {
-        self.target = target;
+        self.target = Self::themed(target);
         self.wash.jump(self.target);
     }
 

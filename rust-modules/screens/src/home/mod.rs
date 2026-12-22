@@ -527,8 +527,7 @@ impl Backdrop {
         }
         let dwelled = self.dwelled(grid_item, ms);
         if plx_ui::plx_look::ROWS_ON_THEME {
-            use plx_ui::plx_look::{GRAPHITE_FOOT, GRAPHITE_MID, GRAPHITE_TOP};
-            self.grid_target = [GRAPHITE_TOP, GRAPHITE_MID, GRAPHITE_MID, GRAPHITE_FOOT];
+            self.grid_target = plx_ui::plx_look::themes::current().corners();
         } else if let Some(item) = grid_item.filter(|m| m.has_blur).filter(|_| dwelled && !self.held(ms)) {
             self.grid_target = AmbientWash::keyed(item.blur, PageGround::CARD_W);
         }
@@ -4466,7 +4465,7 @@ fn kind_style(kind: HomeRowKind) -> &'static RowStyle {
         HomeRowKind::Deck => &RowStyle::STILL,
         HomeRowKind::Episode => &RowStyle::EPISODE,
         HomeRowKind::Live => &RowStyle::CHANNEL,
-        HomeRowKind::Poster if plx_ui::plx_look::HOME_POSTER_ROWS => &RowStyle::PLX_HOME,
+        HomeRowKind::Poster if plx_ui::plx_look::HOME_POSTER_ROWS => &RowStyle::PLX_POSTERS,
         HomeRowKind::Poster => &RowStyle::HOME,
     }
 }
@@ -4515,7 +4514,7 @@ fn kind_policy(kind: HomeRowKind, policy: plx_ui::caption_policy::CaptionPolicy)
         HomeRowKind::Live => Some(crate::registry::captions::live_tv_policy()),
         HomeRowKind::Deck => Some(crate::registry::captions::NOTHING_UNDER_STILLS),
         HomeRowKind::Episode => None,
-        HomeRowKind::Poster if plx_ui::plx_look::HOME_CAPTION => Some(crate::registry::captions::plx_home_policy()),
+        HomeRowKind::Poster if plx_ui::plx_look::HOME_CAPTION => Some(crate::registry::captions::plx_poster_policy()),
         HomeRowKind::Poster => Some(policy),
     }
 }
@@ -5078,7 +5077,7 @@ impl<H: HomeLike> CardSource<H> for HomeCards<'_, '_, '_> {
                     crate::registry::captions::live_label(item.summary.clone(), None)
                 }
             }
-            HomeRowKind::Poster if plx_ui::plx_look::HOME_CAPTION => crate::registry::captions::plx_home_label(item),
+            HomeRowKind::Poster if plx_ui::plx_look::HOME_CAPTION => crate::registry::captions::plx_poster_label(item),
             HomeRowKind::Poster => crate::registry::captions::shelf_label(&self.home.caption_policy, item, false),
         }
     }

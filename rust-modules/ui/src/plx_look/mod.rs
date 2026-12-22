@@ -1,6 +1,17 @@
 //! **PlxTizen's look on LG** — the switches that turn Płyń's screens into the Samsung app's
 //! (plx-tizen `docs/LG-PLAN.md`). Every change our fork makes to an upstream screen reads one of
 //! these, so a merge from upstream shows our edits as one-line guards beside a name from here.
+//!
+//! This file is shared: Home, the rows, the menus, the themes. Each other module has its own file (one
+//! worker each, plx-tizen docs/LG-WORKERS.md).
+
+pub mod find;
+pub mod library;
+pub mod player;
+pub mod setup;
+pub mod social;
+pub mod themes;
+pub mod title;
 
 /// The clock at the top bar's right end. The Samsung app has none (LG-PLAN §2).
 pub const TOP_BAR_CLOCK: bool = false;
@@ -21,7 +32,11 @@ pub const HERO_DOTS_CENTRED: bool = true;
 /// Every Home row is a row of posters, Continue Watching and episode shelves included, and the first
 /// row no longer rests on the hero's page: Down opens the rows view (LG-PLAN §3.4, §3.5, §3.10).
 pub const HOME_POSTER_ROWS: bool = true;
-/// Under the focused Home poster, from its left edge: the title (an episode's show) with an amber ▶
+/// **Our poster row, for any screen:** `RowStyle::PLX_POSTERS` with `captions::plx_poster_label` and
+/// `captions::plx_poster_policy`, and `widgets::plx_new_episodes` for the count. The constants from here to
+/// `HOME_ROW_AIR` are its metrics.
+///
+/// Under the focused poster, from its left edge: the title (an episode's show) with an amber ▶
 /// once started, over `S1 · E3 · 23 min left`, the time left, or the year (LG-PLAN §3.5).
 pub const HOME_CAPTION: bool = true;
 /// The label's metrics, from the Samsung app's `.row-label` (style.css): its title box starts this far
@@ -37,13 +52,9 @@ pub const HOME_SUB_DROP: f32 = 7.0;
 pub const HOME_ROW_AIR: f32 = 127.0;
 /// The hero's two shades, from the foot and from the left (LG-PLAN §3.1), instead of the vignette.
 pub const HERO_SHADES: bool = true;
-/// The rows view stands on the Graphite gradient, not on the focused poster's colours (LG-PLAN §3.1).
+/// Every browsing page (Home's rows, a library, Search, the Watchlist, a person) stands on the theme's
+/// gradient, not on the focused poster's colours (LG-PLAN §3.1).
 pub const ROWS_ON_THEME: bool = true;
-/// Graphite `linear-gradient(160deg, #2e3138, #232529 55%, #1a1b1f)`, as the wash's four corners.
-/// ponytail: one theme; the other nine come with Settings → Theme.
-pub const GRAPHITE_TOP: [f32; 4] = [0.180, 0.192, 0.220, 1.0];
-pub const GRAPHITE_MID: [f32; 4] = [0.137, 0.145, 0.161, 1.0];
-pub const GRAPHITE_FOOT: [f32; 4] = [0.102, 0.106, 0.122, 1.0];
 /// The watched mark: a white disc with a black ✓ (LG-PLAN §3.6), instead of a bare tick on a veil.
 pub const WATCHED_DISC: bool = true;
 /// The Watchlist as Home's last row (LG-PLAN §3.4), in the slot upstream gives Live TV's recent channels.

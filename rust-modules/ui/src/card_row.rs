@@ -167,12 +167,23 @@ impl RowStyle {
     };
     /// PlxTizen fork: Home's posters (plx-tizen docs/LG-PLAN.md §3.5) — a 1.19 zoom, the label from
     /// the poster's left edge and clear of the zoom.
-    pub const PLX_HOME: RowStyle = RowStyle {
+    pub const PLX_POSTERS: RowStyle = RowStyle {
         focus_scale: 1.19,
         label_start: LabelStart::Leading,
         label_drop: Some(crate::plx_look::HOME_LABEL_DROP),
         under_tile: crate::plx_look::HOME_ROW_AIR,
         heading_rise: 15.0, // clear of the zoomed poster's top
+        ..RowStyle::HOME
+    };
+    /// PlxTizen fork: the small tile of our Search and person page (style.css `.stile`): 182x274, 205 apart, a
+    /// white ring and no zoom. Its two lines stand under EVERY tile: draw them with `plx_widgets::small_label`.
+    pub const PLX_SMALL: RowStyle = RowStyle {
+        w: 182.0,
+        h: 274.0,
+        gap: 23.0,
+        radius: 9.7,
+        focus_scale: 1.0,
+        rim: Some(Rim { width: 5.0, ink: [1.0; 4] }),
         ..RowStyle::HOME
     };
     /// **A shelf of Live TV channel plates** (the handoff's Recent channels, and the Channels shelf): 250 x 140 on HOME's pitch, so a
