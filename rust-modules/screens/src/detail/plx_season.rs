@@ -311,9 +311,8 @@ impl DetailScreen {
     pub(super) fn season_label(ctl: HeroCtl) -> String { Self::act_label(ctl).to_owned() }
 }
 
-/// **The one place "Hide spoilers" (Settings, worker D) reaches the title page's module.** The lead connects it: read
-/// `H::screen_inputs(cx)`'s `session.plx().hide_spoilers` here; off is the default.
-fn hide_spoilers<H: ContentLike>(_cx: &Cx<'_, H>) -> bool { false }
+/// Settings > Hide spoilers, the one place the title page's module reads it.
+fn hide_spoilers<H: ContentLike>(cx: &Cx<'_, H>) -> bool { H::screen_inputs(cx).session.plx().hide_spoilers }
 
 fn logo_band(lift: f32) -> Rect { Rect::new(X, HEAD_Y - lift, LOGO_W, HEAD_H) }
 

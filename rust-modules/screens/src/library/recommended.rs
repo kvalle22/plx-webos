@@ -239,6 +239,8 @@ pub struct RecommendedScreen {
     readout: Readout,
     live: bool,
     ground: plx_ui::widgets::PageGround,
+    /// Settings > Background: the focused title's art behind the rows.
+    focus_art: plx_ui::plx_look::backdrop::FocusArt,
     ground_seeded: bool,
     /// **The shelves' arrival** (`plx_ui::xfade`, the cross-fade the Library's `page_fade` and
     /// Search's results are on): a page opened before its first publication has nothing on screen
@@ -426,7 +428,7 @@ impl RecommendedScreen {
             scroll: Spring::at(0.0), scroll_target: 0.0, restore_scroll: None, viewports: Vec::new(),
             initial: !OURS, // ours keeps the focus on the pressed tab
             readout: Readout::Loading, live: true,
-            ground: plx_ui::widgets::PageGround::new(), ground_seeded: false, fade: Xfade::new(), sweep_down: true,
+            ground: plx_ui::widgets::PageGround::new(), focus_art: Default::default(), ground_seeded: false, fade: Xfade::new(), sweep_down: true,
             header_capsules: plx_ui::widgets::TabStrip::new(), header_pop: plx_ui::widgets::CtlPop::new(),
             header_row: plx_ui::page_header::SharedRow::new(),
             hold_hint: plx_ui::hold_hint::HoldHint::new(), pill_libraries: Vec::new(), wanted_kind: None,
@@ -1169,6 +1171,10 @@ impl RecommendedScreen {
                             .and_then(|shelf| shelf.items.first()).filter(|item| item.has_blur).map(|item| item.blur)).flatten());
                     self.ground_seeded |= colours.is_some();
                     self.ground.key(colours, plx_ui::widgets::PageGround::CARD_W, dt);
+                    if OURS {
+                        let item = self.focused_item(focused, cx).or_else(|| H::section_hubs(cx).shelves().first().and_then(|s| s.items.first()));
+                        self.focus_art.update(item.map(|m| (m.sid.raw(), m.art.as_str())), tick.ms, dt);
+                    }
                     self.header(cx).step(self.entry, focused, &mut self.header_capsules, &mut self.header_pop, dt);
                     // A row at exact rest is a fixed point of its tick, so a page of hundreds of
                     // them costs a lookup each, not a spring step.
@@ -1525,6 +1531,7 @@ impl RecommendedScreen {
             plx_gfx::gfx::frame_clear(plx_ui::theme::CLEAR_RGB.0, plx_ui::theme::CLEAR_RGB.1, plx_ui::theme::CLEAR_RGB.2);
         });
         plx_ui::profile::phase("rc.ground", || self.ground.draw(f.painter.alpha(f.page_alpha), Rect::FULL));
+        self.focus_art.draw(f.painter.alpha(f.page_alpha));
         let p = self.shelf_painter(f);
         let env = Env::inert();
         self.draw_title(f);
