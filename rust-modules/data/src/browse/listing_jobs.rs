@@ -63,7 +63,7 @@ impl Directory {
     }
 
     /// The slot of one of our reads among the adapter's `plx` ones.
-    fn plx(self) -> usize { match self { Self::Countries => 0, Self::Languages => 1, _ => 2 } }
+    pub(super) fn plx(self) -> usize { match self { Self::Countries => 0, Self::Languages => 1, _ => 2 } }
 
     pub(super) fn busy(self, adapter: &super::BrowseAdapter) -> bool {
         match self {

@@ -105,6 +105,7 @@ pub(super) fn directory_refusal_pending(browse: &TestBrowse, which: Directory, i
         Directory::Genres => browse.adapter.genres.take_refused(id),
         Directory::Letters => browse.adapter.letters.take_refused(id),
         Directory::Bands => browse.adapter.bands.take_refused(id),
+        _ => browse.adapter.plx[which.plx()].take_refused(id),
     }
 }
 

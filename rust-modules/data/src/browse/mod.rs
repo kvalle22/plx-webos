@@ -4168,7 +4168,7 @@ fn fetch_listing_page(
                     title: if sort.title.is_empty() { sort.key.clone() } else { sort.title.clone() },
                     default_desc: sort.default_direction == "desc",
                 }).collect())
-    });
+    }).map(|sorts: Vec<SortEntry>| if confirm_sort { sorts } else { plx_terms::with_date_added(sorts) });
     // **The order of the first page is ONE decision**, made against the menu it has just brought
     // back, and the page is re-asked in that order before anything is published — the unsorted
     // page never reaches the grid, so nothing reorders on screen:

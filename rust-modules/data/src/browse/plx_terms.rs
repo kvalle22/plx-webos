@@ -65,6 +65,14 @@ impl PlxTerms {
     }
 }
 
+/// A TV library lists only its episodes' Date Added, but orders its shows by their own as well.
+pub(super) fn with_date_added(mut sorts: Vec<SortEntry>) -> Vec<SortEntry> {
+    if !sorts.is_empty() && !sorts.iter().any(|sort| matches!(sort.key.as_str(), "addedAt" | "show.addedAt" | "movie.addedAt")) {
+        sorts.push(SortEntry { key: "addedAt".into(), desc_key: String::new(), title: "Date Added".into(), default_desc: true });
+    }
+    sorts
+}
+
 /// Alphabetical by the name shown (Plex's own order is by id or by count).
 fn by_title(mut list: Vec<GenreEntry>) -> Vec<GenreEntry> {
     list.sort_by_cached_key(|entry| entry.title.to_lowercase());

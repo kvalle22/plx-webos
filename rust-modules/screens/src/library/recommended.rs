@@ -1151,6 +1151,13 @@ impl RecommendedScreen {
                 if let Some(target) = self.wanted_kind.and_then(|kind| H::directory(cx).kind_address(kind)) {
                     self.store(target, LibraryWork::Commit { select: true, choice: false, query: None }, fx);
                 }
+                // The Collections page borrowed the library's one listing: give it back before the grid is opened.
+                if OURS && self.live && H::listing(cx).library_type() != plx_data::browse::LibraryType::Primary {
+                    if let Some(target) = self.address(cx) {
+                        self.store(target, LibraryWork::Commit { select: false, choice: false,
+                            query: Some(plx_data::stores::browse::QueryEdit::LibraryType(plx_data::browse::LibraryType::Primary)) }, fx);
+                    }
+                }
                 // The shelves dissolve in once the first publication is there (no swap is ever
                 // scheduled on this fader, so there is never a commit frame to apply).
                 self.fade.tick(tick.dt(), self.readout != Readout::Loading);
@@ -1180,7 +1187,9 @@ impl RecommendedScreen {
                 }
                 if let Some(target) = self.address(cx) {
                     self.send_hold(target, cx, fx);
-                    let at_head = self.scroll.pos.abs() < 1.0 && self.scroll.vel.abs() < 1.0 && self.scroll_target.abs() < 0.5;
+                    // ours: the head is the pills and the first row
+                    let head = if OURS { look::PILLS_BLOCK } else { 0.0 };
+                    let at_head = (self.scroll.pos - self.scroll_target).abs() < 1.0 && self.scroll.vel.abs() < 1.0 && self.scroll_target < head + 0.5;
                     fx.push(Fx::App(AppFx::Library(LibraryReq::PublishShelves { target, at_head, hidden_page: false })));
                 }
                 fx.push(Fx::App(AppFx::StoreWork(StoreWork::Browse)));
