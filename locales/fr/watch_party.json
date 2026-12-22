@@ -97,7 +97,7 @@
   "watch_party.ended_body_room": "La Watch Party est terminée. La lecture est en pause à {position}.",
   "watch_party.ended_ok": "OK",
   "watch_party.gone_title": "Le salon n’existe plus",
-  "watch_party.gone_body": "Le salon {code} a été fermé pendant que Plyn était en arrière-plan.",
+  "watch_party.gone_body": "Le salon {code} a été fermé pendant que PlxTizen était en arrière-plan.",
   "watch_party.gone_note": "Rejoindre ouvre un salon avec le même code, pour que les autres vous retrouvent.",
   "watch_party.rejoin": "Rejoindre"
 }

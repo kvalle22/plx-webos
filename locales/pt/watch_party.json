@@ -97,7 +97,7 @@
   "watch_party.ended_body_room": "A Watch Party terminou. A reprodução está em pausa em {position}.",
   "watch_party.ended_ok": "OK",
   "watch_party.gone_title": "A sala já não existe",
-  "watch_party.gone_body": "A sala {code} terminou enquanto o Plyn estava em segundo plano.",
+  "watch_party.gone_body": "A sala {code} terminou enquanto o PlxTizen estava em segundo plano.",
   "watch_party.gone_note": "Voltar a entrar abre uma sala com o mesmo código, para que os outros o encontrem.",
   "watch_party.rejoin": "Voltar a entrar"
 }

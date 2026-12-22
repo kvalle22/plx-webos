@@ -11,7 +11,7 @@
   "library_order.state_dropped": "{title} 现在在首页为{home}，在{kind}页面顶部为{header}。",
   "library_order.state_confirm": "再按一次 OK，即可将你收藏的媒体库恢复为你服务器列出的顺序。按其他任何键将保留你的顺序。",
   "library_order.state_reset_done": "你收藏的媒体库已恢复为你服务器列出的顺序。",
-  "library_order.state_unsaved": "无法保存此顺序；它将在 Plyn 重启前有效。",
+  "library_order.state_unsaved": "无法保存此顺序；它将在 PlxTizen 重启前有效。",
   "library_order.preview_caption": "{kind} · 媒体库顶部",
   "library_order.preview_more": "放不下的媒体库会收进 … 中。",
   "library_order.state_idle_livetv": "按 OK 将 {title} 上移或下移。首页会按此顺序显示你的最近频道。",

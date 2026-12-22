@@ -452,7 +452,7 @@
     "description": "Title of the question in the player when the room ended while the app was in the background."
   },
   "watch_party.gone_body": {
-    "value": "Room {code} ended while Plyn was in the background.",
+    "value": "Room {code} ended while PlxTizen was in the background.",
     "description": "Body of that question. {code} is the room code, like K7M-Q2X.",
     "args": {
       "code": "str"

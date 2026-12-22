@@ -96,7 +96,7 @@
   "watch_party.ended_body_room": "Die Watch Party ist beendet. Die Wiedergabe ist bei {position} pausiert.",
   "watch_party.ended_ok": "OK",
   "watch_party.gone_title": "Der Raum ist weg",
-  "watch_party.gone_body": "Der Raum {code} wurde beendet, während Plyn im Hintergrund war.",
+  "watch_party.gone_body": "Der Raum {code} wurde beendet, während PlxTizen im Hintergrund war.",
   "watch_party.gone_note": "Erneut beitreten öffnet einen Raum mit demselben Code, damit die anderen dich wiederfinden.",
   "watch_party.rejoin": "Erneut beitreten"
 }

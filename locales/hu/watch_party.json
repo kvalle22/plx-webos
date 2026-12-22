@@ -96,7 +96,7 @@
   "watch_party.ended_body_room": "A Watch Party véget ért. A lejátszás szünetel ennél: {position}.",
   "watch_party.ended_ok": "OK",
   "watch_party.gone_title": "A szoba megszűnt",
-  "watch_party.gone_body": "A(z) {code} szoba megszűnt, amíg a Plyn a háttérben volt.",
+  "watch_party.gone_body": "A(z) {code} szoba megszűnt, amíg a PlxTizen a háttérben volt.",
   "watch_party.gone_note": "Az újracsatlakozás ugyanazzal a kóddal nyit szobát, így a többiek újra megtalálják.",
   "watch_party.rejoin": "Újracsatlakozás"
 }

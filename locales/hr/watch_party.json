@@ -97,7 +97,7 @@
   "watch_party.ended_body_room": "Watch Party je završen. Reprodukcija je pauzirana na {position}.",
   "watch_party.ended_ok": "U redu",
   "watch_party.gone_title": "Soba više ne postoji",
-  "watch_party.gone_body": "Soba {code} završila je dok je Plyn bio u pozadini.",
+  "watch_party.gone_body": "Soba {code} završila je dok je PlxTizen bio u pozadini.",
   "watch_party.gone_note": "Ponovno pridruživanje otvara sobu s istim kodom, da vas ostali opet pronađu.",
   "watch_party.rejoin": "Pridruži se ponovno"
 }

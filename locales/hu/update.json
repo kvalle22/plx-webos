@@ -1,8 +1,8 @@
 {
-  "update.toast": "Elérhető a Plyn {version} verzió.",
+  "update.toast": "Elérhető a PlxTizen {version} verzió.",
   "update.row": "Frissítés elérhető",
   "update.panel.eyebrow": "FRISSÍTÉS ELÉRHETŐ",
-  "update.panel.versions": "Plyn {current} → {latest}",
-  "update.panel.body": "Nyissa meg a Homebrew Channelt a tévén a Plyn frissítéséhez, vagy olvassa be a QR-kódot a kiadás letöltéséhez.",
+  "update.panel.versions": "PlxTizen {current} → {latest}",
+  "update.panel.body": "Nyissa meg a Homebrew Channelt a tévén a PlxTizen frissítéséhez, vagy olvassa be a QR-kódot a kiadás letöltéséhez.",
   "update.panel.qr_caption": "Kiadási oldal"
 }

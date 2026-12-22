@@ -48,7 +48,7 @@
     "description": "Settings, account, onboarding or privacy UI: settings.update_check.title"
   },
   "settings.update_check.detail": {
-    "value": "Check every 12 hours for a newer release of Plyn. Never downloads or installs automatically.",
+    "value": "Check every 12 hours for a newer release of PlxTizen. Never downloads or installs automatically.",
     "description": "Settings, account, onboarding or privacy UI: settings.update_check.detail"
   },
   "settings.hud_end_time.title": {
@@ -100,7 +100,7 @@
     "description": "Value of settings.resolution.title: the native 1920x1080 size, the same on every TV"
   },
   "settings.about.title": {
-    "value": "About Plyn",
+    "value": "About PlxTizen",
     "description": "Settings, account, onboarding or privacy UI: settings.about.title"
   },
   "settings.about.detail": {
@@ -208,7 +208,7 @@
     "description": "Settings, account, onboarding or privacy UI: settings.language.title"
   },
   "settings.language.detail": {
-    "value": "Choose the language used by Plyn.",
+    "value": "Choose the language used by PlxTizen.",
     "description": "Settings, account, onboarding or privacy UI: settings.language.detail"
   },
   "settings.language.system": {
@@ -216,15 +216,15 @@
     "description": "Settings, account, onboarding or privacy UI: settings.language.system"
   },
   "settings.language.copy": {
-    "value": "Choose the app language for everyone on this television. Changes apply after restarting Plyn.",
+    "value": "Choose the app language for everyone on this television. Changes apply after restarting PlxTizen.",
     "description": "Settings, account, onboarding or privacy UI: settings.language.copy"
   },
   "settings.language.pending": {
-    "value": "Restart Plyn to apply this change.",
+    "value": "Restart PlxTizen to apply this change.",
     "description": "Settings, account, onboarding or privacy UI: settings.language.pending"
   },
   "settings.language.restart_hint": {
-    "value": "Hold {key} to close Plyn, then open it again.",
+    "value": "Hold {key} to close PlxTizen, then open it again.",
     "description": "Complete sentence under the Language page's explanation, telling people how to restart the app: holding the remote's BACK button closes it (many LG remotes have no EXIT button). {key} is the BACK button rendered as a keycap; keep exactly one occurrence. Must fit one line of the Settings narrative column at CAPTION size.",
     "args": {
       "key": "str"
@@ -259,11 +259,11 @@
     "description": "Settings, account, onboarding or privacy UI: settings.consent.product.title"
   },
   "settings.consent.crash.body": {
-    "value": "If Plyn crashes, or signing in fails, it can send technical details that help find and fix the problem. Reports may include the signal, code addresses, thread information and device compatibility details, or which sign-in step failed and how the connection answered, plus a random crash report identifier, created when you turn this on and deleted when you turn it off or sign out, so that repeated crashes under one crash report identifier are counted once rather than once each. Whether each app session ended normally is also sent. They never include titles, Plex accounts, searches, server names or addresses, tokens, subtitle text, or the product analytics identifier.",
+    "value": "If PlxTizen crashes, or signing in fails, it can send technical details that help find and fix the problem. Reports may include the signal, code addresses, thread information and device compatibility details, or which sign-in step failed and how the connection answered, plus a random crash report identifier, created when you turn this on and deleted when you turn it off or sign out, so that repeated crashes under one crash report identifier are counted once rather than once each. Whether each app session ended normally is also sent. They never include titles, Plex accounts, searches, server names or addresses, tokens, subtitle text, or the product analytics identifier.",
     "description": "Settings, account, onboarding or privacy UI: settings.consent.crash.body"
   },
   "settings.consent.product.body": {
-    "value": "Plyn can share which screens and features are used, how smoothly they respond, and broad sign-in and playback outcomes. Reports carry a random Analytics ID, created when you turn this on and deleted when you turn it off or sign out, and can include the app version, webOS version, television model and SoC, and whether a selected server is local, remote or relayed. They never include titles, Plex accounts, searches, server names or addresses, tokens, subtitle text, or exact viewing history.",
+    "value": "PlxTizen can share which screens and features are used, how smoothly they respond, and broad sign-in and playback outcomes. Reports carry a random Analytics ID, created when you turn this on and deleted when you turn it off or sign out, and can include the app version, webOS version, television model and SoC, and whether a selected server is local, remote or relayed. They never include titles, Plex accounts, searches, server names or addresses, tokens, subtitle text, or exact viewing history.",
     "description": "Settings, account, onboarding or privacy UI: settings.consent.product.body"
   },
   "settings.consent.crash.row": {
@@ -311,11 +311,11 @@
     "description": "Settings, account, onboarding or privacy UI: settings.consent.delete"
   },
   "settings.consent.delete_scope": {
-    "value": "This signs out and removes Plyn data stored on this television. It does not delete data already sent to Plex, your Plex Media Servers, Sentry or PostHog.",
+    "value": "This signs out and removes PlxTizen data stored on this television. It does not delete data already sent to Plex, your Plex Media Servers, Sentry or PostHog.",
     "description": "Settings, account, onboarding or privacy UI: settings.consent.delete_scope"
   },
   "settings.consent.settings_copy": {
-    "value": "Control optional reporting, review exactly what may be shared, and manage data stored by Plyn on this television.",
+    "value": "Control optional reporting, review exactly what may be shared, and manage data stored by PlxTizen on this television.",
     "description": "Settings, account, onboarding or privacy UI: settings.consent.settings_copy"
   },
   "settings.consent.reporting": {
@@ -339,7 +339,7 @@
     "description": "Settings, account, onboarding or privacy UI: settings.consent.preview_usage"
   },
   "settings.consent.preview_policy": {
-    "value": "The complete Plyn privacy policy for this build.",
+    "value": "The complete PlxTizen privacy policy for this build.",
     "description": "Settings, account, onboarding or privacy UI: settings.consent.preview_policy"
   },
   "settings.consent.preview_errors_id": {
@@ -351,7 +351,7 @@
     "description": "Settings, account, onboarding or privacy UI: settings.consent.preview_analytics_id"
   },
   "settings.consent.delete_detail": {
-    "value": "Sign out and remove Plyn data from this TV.",
+    "value": "Sign out and remove PlxTizen data from this TV.",
     "description": "Settings, account, onboarding or privacy UI: settings.consent.delete_detail"
   },
   "settings.consent.errors_subtitle": {
@@ -363,7 +363,7 @@
     "description": "Settings, account, onboarding or privacy UI: settings.consent.analytics_subtitle"
   },
   "settings.consent.policy_subtitle": {
-    "value": "How Plyn handles local data, Plex services and optional reporting.",
+    "value": "How PlxTizen handles local data, Plex services and optional reporting.",
     "description": "Settings, account, onboarding or privacy UI: settings.consent.policy_subtitle"
   },
   "settings.consent.crash_subtitle": {
@@ -906,7 +906,7 @@
     "description": "Settings, consent or sign-in UI: settings.audio.forced_subtitles"
   },
   "settings.playback.force_body": {
-    "value": "Bypasses playback compatibility checks and always uses original quality. Playback may have no sound, display incorrectly, freeze, or crash the app. Plyn will not automatically switch to compatible playback and may not recover gracefully.\n\nEnable this only if you understand these risks and know how to restart the app and return Direct Play to Auto.",
+    "value": "Bypasses playback compatibility checks and always uses original quality. Playback may have no sound, display incorrectly, freeze, or crash the app. PlxTizen will not automatically switch to compatible playback and may not recover gracefully.\n\nEnable this only if you understand these risks and know how to restart the app and return Direct Play to Auto.",
     "description": "Settings, consent or sign-in UI: settings.playback.force_body"
   },
   "settings.playback.force_note": {
@@ -1407,7 +1407,7 @@
     }
   },
   "settings.hud.newer_format": {
-    "value": "Made for a newer Plyn",
+    "value": "Made for a newer PlxTizen",
     "description": "Settings > Playback > Player HUD: a package in a format this app version cannot read yet."
   },
   "settings.hud.older_format": {
@@ -1708,7 +1708,7 @@
     }
   },
   "settings.hud.newer_detail": {
-    "value": "This HUD was made for a newer Plyn. Update the app to use it, or choose another HUD.",
+    "value": "This HUD was made for a newer PlxTizen. Update the app to use it, or choose another HUD.",
     "description": "Settings > Playback > Player HUD: beside a HUD made for a newer app while its row has focus."
   },
   "settings.hud.older_detail": {
@@ -1716,7 +1716,7 @@
     "description": "Settings > Playback > Player HUD: beside a HUD in a format this version no longer reads while its row has focus."
   },
   "settings.hud.app_range_detail": {
-    "value": "The author says this HUD doesn't run on this version of Plyn. Look for a version made for it, or choose another HUD.",
+    "value": "The author says this HUD doesn't run on this version of PlxTizen. Look for a version made for it, or choose another HUD.",
     "description": "Settings > Playback > Player HUD: beside a HUD that says it does not run on this app version while its row has focus."
   },
   "settings.hud.file_detail": {

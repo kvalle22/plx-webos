@@ -96,7 +96,7 @@
   "watch_party.ended_body_room": "De Watch Party is beëindigd. Het afspelen is gepauzeerd op {position}.",
   "watch_party.ended_ok": "OK",
   "watch_party.gone_title": "De kamer bestaat niet meer",
-  "watch_party.gone_body": "Kamer {code} is beëindigd terwijl Plyn op de achtergrond stond.",
+  "watch_party.gone_body": "Kamer {code} is beëindigd terwijl PlxTizen op de achtergrond stond.",
   "watch_party.gone_note": "Opnieuw deelnemen opent een kamer met dezelfde code, zodat de anderen je terugvinden.",
   "watch_party.rejoin": "Opnieuw deelnemen"
 }

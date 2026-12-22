@@ -93,7 +93,7 @@
   "watch_party.ended_body_room": "Watch Party 已结束。播放已暂停在 {position}。",
   "watch_party.ended_ok": "确定",
   "watch_party.gone_title": "房间已不存在",
-  "watch_party.gone_body": "Plyn 在后台运行期间，房间 {code} 已关闭。",
+  "watch_party.gone_body": "PlxTizen 在后台运行期间，房间 {code} 已关闭。",
   "watch_party.gone_note": "重新加入会使用相同的代码打开房间，以便其他人再次找到你。",
   "watch_party.rejoin": "重新加入"
 }
