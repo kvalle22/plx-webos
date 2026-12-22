@@ -1019,7 +1019,8 @@ impl RouteLayout {
             return Self {
                 narrative,
                 content: Rect::new(x, look::PAGE_Y, w, crate::consts::SCR_H - look::PAGE_Y),
-                action: Rect::new(narrative.x, foot - ACTION_H, copy_w, ACTION_H),
+                // a long label may use the air before the rows
+                action: Rect::new(narrative.x, foot - ACTION_H, copy_w + look::COLUMN_GAP - crate::widgets::CONTROL_GAP, ACTION_H),
             };
         }
         let top = SAFE.y + TOP_INSET;

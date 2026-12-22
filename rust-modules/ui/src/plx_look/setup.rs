@@ -70,10 +70,10 @@ pub const ERROR_INK: [f32; 4] = [1.0, 0.816, 0.816, 1.0];
 pub const KEY_INK: [f32; 4] = [0.067, 0.067, 0.067, 1.0];
 pub const AMBER: [f32; 4] = [0.898, 0.627, 0.051, 1.0];
 
-/// The title size for `title`: the column is 461 px, which holds about 11 letters at the full size.
+/// The title size for `title`: the column is 461 px, which holds about 10 letters at the full size.
 // ponytail: counts letters; measure the longest word if a language breaks one in the middle.
 pub fn title_size(title: &str) -> i32 {
-    if title.split_whitespace().any(|w| w.chars().count() > 11) { TITLE_SIZE_LONG } else { TITLE_SIZE }
+    if title.split_whitespace().any(|w| w.chars().count() > 10) { TITLE_SIZE_LONG } else { TITLE_SIZE }
 }
 
 /// Our own words, English and Spanish (`src/i18n-es.ts`), where Płyń's catalogs say something else.
