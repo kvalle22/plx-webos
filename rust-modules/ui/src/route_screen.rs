@@ -1105,6 +1105,11 @@ impl RouteLayout {
     /// the route title does, on the guide; the crumb hangs above both and moves neither.
     pub fn document(self) -> Rect {
         let top = self.narrative_top();
+        if look::PAGES {
+            // text stands where the rows' text does
+            let pad = crate::table::SIDE + look::ROW_PAD;
+            return Rect::new(self.content.x + pad, top, self.content.w - 2.0 * pad, (SAFE.y + SAFE.h - top).max(0.0));
+        }
         Rect::new(
             self.content.x,
             top,

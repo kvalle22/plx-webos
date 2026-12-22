@@ -58,7 +58,7 @@ use super::legal::CONTACT_EMAIL;
 /// chose — a consent prompt in front of any of them would quietly re-point the entire harness at
 /// a screen nobody wrote an assertion for.
 pub fn should_show(c: &Consent, automated: bool) -> bool {
-    consent::should_ask(c, automated)
+    plx_ui::plx_look::setup::REPORTS && consent::should_ask(c, automated)
 }
 
 /// Which document a preview page shows (the low nibble of `SettingsPage::Preview`).

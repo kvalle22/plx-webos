@@ -2132,7 +2132,8 @@ fn language_form(selected: plx_os::i18n::Preference, busy: bool) -> Form<LangId,
             Row::new(preference_name(language)).checked(language == selected).dim(busy),
         );
     }
-    let contribution = FormSection::new("").item(
+    // Płyń's translation guide: not this app's
+    let contribution = FormSection::new("").visible(!ROOT_ROWS).item(
         LangId::Contribute,
         RowKind::Nav(SettingsPage::Contribute),
         LangAction::Open,
@@ -2206,8 +2207,11 @@ impl LanguagePage {
         } else {
             plx_os::i18n::msg::settings_language_copy()
         };
-        TableScreen::new(Header::new(RouteLayout::screen(), Some(plx_os::i18n::msg::settings_title()),
-            plx_os::i18n::msg::settings_language_title(), copy).with_hint(restart_hint()),
+        let copy = if ROOT_ROWS && !self.state.busy && !self.state.failed { plx_ui::plx_look::setup::words::language_copy() } else { copy };
+        let header = Header::new(RouteLayout::screen(), Some(plx_os::i18n::msg::settings_title()),
+            plx_os::i18n::msg::settings_language_title(), copy);
+        // held Back goes Home here (`plx_look::HOLD_BACK_HOME_MS`), so the copy says how to close the app
+        TableScreen::new(if ROOT_ROWS { header } else { header.with_hint(restart_hint()) },
             &self.form.table, GroupId(0), self.entry).keyed(&self.form)
     }
 

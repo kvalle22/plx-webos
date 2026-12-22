@@ -13,6 +13,13 @@ pub const ROOT_ROWS: bool = true;
 pub const EDITIONS_ROW: bool = false;
 pub const FRIENDS_ROW: bool = false;
 
+/// Płyń's privacy questions, its sign-in reports and its update check (it would install stock Płyń). This build
+/// sends nothing: no for both questions is recorded without asking.
+pub const REPORTS: bool = false;
+pub const UPDATES: bool = false;
+/// Sign-in, "Who's watching?" and the PIN pad laid out like ours.
+pub const SIGN_IN: bool = true;
+
 /// The page: where the left column and the rows stand.
 pub const PAGE_X: f32 = 134.4;
 pub const PAGE_Y: f32 = 129.6;
@@ -56,6 +63,9 @@ pub const ROW_INK: [f32; 4] = [0.133, 0.133, 0.133, 1.0];
 pub const ROW_SUB_INK: [f32; 4] = [0.267, 0.267, 0.267, 1.0];
 pub const COPY_INK: [f32; 4] = [1.0, 1.0, 1.0, 0.85];
 pub const SUB: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
+/// The focused key of the PIN pad.
+pub const KEY_FILL: [f32; 4] = [0.945, 0.925, 0.914, 1.0];
+pub const KEY_INK: [f32; 4] = [0.067, 0.067, 0.067, 1.0];
 pub const AMBER: [f32; 4] = [0.898, 0.627, 0.051, 1.0];
 
 /// The title size for `title`: the column is 461 px, which holds about 11 letters at the full size.
@@ -136,6 +146,37 @@ pub mod words {
         light: "Light", "Suave";
         medium: "Medium", "Mediano";
         strong: "Strong", "Fuerte";
+        language_copy: "The app's language on this television. System follows the TV. A change shows the next time PlxTizen opens: press Back on Home and choose Exit.",
+            "El idioma de la app en este televisor. Sistema sigue al televisor. El cambio se ve la próxima vez que abras PlxTizen: pulsa Atrás en Inicio y elige Salir.";
+        continue_: "Continue", "Continuar";
+        sign_in: "Sign in to your Plex account", "Inicia sesión en tu cuenta de Plex";
+        visit_link: "Visit this link in a browser", "Visita este enlace en un navegador";
+        enter_code: "enter this code", "e ingresa este código";
+        or: "OR", "O";
+        scan_qr: "Use the camera on your mobile device to scan the QR code", "Usa la cámara de tu teléfono para escanear el código QR";
+        about_copy: "An unofficial Plex client for LG webOS TVs. Built on Płyń, GPL-3.", "Un cliente no oficial de Plex para televisores LG webOS. Basado en Płyń, GPL-3.";
+        source_title: "Source code", "Código fuente";
+        source_sub: "Where the source of PlxTizen and of Płyń is.", "Dónde está el código de PlxTizen y de Płyń.";
+        licence_note: "PlxTizen for LG is built on Płyń (Plyn), whose notice follows.", "PlxTizen para LG está basado en Płyń (Plyn), cuyo aviso sigue.";
+        privacy_body: "PlxTizen sends no crash reports, no usage statistics and no reports of any other kind, and it does not look for updates.\n\nPLEX\n\nIt talks to plex.tv to sign you in, find your servers and profiles, read your Watchlist and Plex's catalog, and keep the audio and subtitle language of your account. Plex's own privacy policy applies there: https://www.plex.tv/about/privacy-legal/\n\nYOUR SERVERS\n\nIt talks to the Plex Media Servers you use, to browse and play your titles and to keep your place in them.\n\nTHE PLAYER'S LOOK\n\nSettings \u{2192} LG playback \u{2192} Player HUD can download other looks for the player. It contacts the site they come from only when you open its gallery or install one.\n\nON THIS TELEVISION\n\nIt keeps your Plex sign-in, the servers and profiles it knows, your settings, your recent searches, temporary pictures and a short technical log. Signing out removes the sign-in and what belongs to it.",
+            "PlxTizen no envía informes de errores, ni estadísticas de uso, ni informes de ningún otro tipo, y no busca actualizaciones.\n\nPLEX\n\nSe comunica con plex.tv para iniciar tu sesión, encontrar tus servidores y perfiles, leer tu lista y el catálogo de Plex, y guardar el idioma de audio y subtítulos de tu cuenta. Ahí se aplica la política de privacidad de Plex: https://www.plex.tv/about/privacy-legal/\n\nTUS SERVIDORES\n\nSe comunica con los Plex Media Server que usas, para explorar y reproducir tus títulos y recordar por dónde vas.\n\nEL ASPECTO DEL REPRODUCTOR\n\nConfiguración \u{2192} Reproducción en LG \u{2192} HUD del reproductor puede descargar otros aspectos para el reproductor. Solo contacta con el sitio de donde vienen cuando abres su galería o instalas uno.\n\nEN ESTE TELEVISOR\n\nGuarda tu inicio de sesión de Plex, los servidores y perfiles que conoce, tus ajustes, tus búsquedas recientes, imágenes temporales y un breve registro técnico. Al cerrar sesión se borra el inicio de sesión y lo que depende de él.";
+        privacy_sub: "What PlxTizen keeps on this television and who it talks to.", "Qué guarda PlxTizen en este televisor y con quién se comunica.";
+        code_note: "The code refreshes on its own every 15 minutes.", "El código se renueva solo cada 15 minutos.";
+    }
+
+    pub fn about_body(version: &str, build: &str) -> String {
+        if es() {
+            format!("Versión {version}\nCompilación {build}\n\nPlxTizen para LG\ngithub.com/kvalle22/plx-webos\n\nBasado en Płyń (Plyn), de Gleb Linnik\n\u{a9} 2026 Gleb Linnik\ngithub.com/plyn-tv/plyn\n\nCódigo abierto con licencia GPL-3.0-or-later, sin garantía.\n\nPlxTizen es una aplicación independiente y no oficial. Plex, Inc., LG Electronics Inc. y los autores de Płyń no la producen, ni la respaldan, ni están afiliados a ella.")
+        } else {
+            format!("Version {version}\nBuild {build}\n\nPlxTizen for LG\ngithub.com/kvalle22/plx-webos\n\nBuilt on Płyń (Plyn) by Gleb Linnik\n\u{a9} 2026 Gleb Linnik\ngithub.com/plyn-tv/plyn\n\nOpen source under GPL-3.0-or-later, without warranty.\n\nPlxTizen is an independent, unofficial application. It is not produced by, endorsed by, or affiliated with Plex, Inc., LG Electronics Inc. or the authors of Płyń.")
+        }
+    }
+    pub fn source_body(build: &str) -> String {
+        if es() {
+            format!("PlxTizen para LG, compilación {build}:\n\nhttps://github.com/kvalle22/plx-webos\n\nPłyń (Plyn), la aplicación en la que se basa:\n\nhttps://github.com/plyn-tv/plyn\n\nAmbas tienen licencia GPL-3.0-or-later: puedes modificarlas y redistribuirlas con las mismas condiciones.")
+        } else {
+            format!("PlxTizen for LG, build {build}:\n\nhttps://github.com/kvalle22/plx-webos\n\nPłyń (Plyn), the app it is built on:\n\nhttps://github.com/plyn-tv/plyn\n\nBoth are licensed under GPL-3.0-or-later: you may modify and redistribute them under the same terms.")
+        }
     }
 
     pub fn remember_sub(name: &str) -> String {

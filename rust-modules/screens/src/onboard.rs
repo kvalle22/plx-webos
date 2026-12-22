@@ -24,6 +24,7 @@ use plx_ui::widgets::{CtlPop, Spinner, StatusKind, StatusOverlay};
 use plx_ui::{theme, Env, Painter, View};
 
 use super::family::{form_focus, palette, BAND_GROUP, TABLE_GROUP};
+use plx_ui::plx_look::setup::{self as look, words};
 use super::registry::{band_index, word, AppFx, DirectoryLike, LoopReq};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -361,6 +362,7 @@ impl OnboardScreen {
     }
 
     fn body_copy(&self, directory: DirectoryView<'_>) -> String {
+        if look::PAGES { return if self.settings { words::on_home_copy() } else { words::choose_libraries_copy() }.to_owned(); }
         let who: Vec<String> = directory.sources()
             .iter()
             .map(|(_, group)| group)
@@ -476,6 +478,8 @@ impl OnboardScreen {
 
     /// The band's one control: every mounting always offers its action (Retry, Start or Done).
     fn labels(&self, directory: DirectoryView<'_>) -> Vec<&'static CStr> {
+        // ours: a switch saves at once and Back leaves, so the Settings page has no button
+        if look::PAGES && self.settings && self.action_kind(directory) == ActionKind::Done { return Vec::new(); }
         vec![self.action_kind(directory).label()]
     }
 
@@ -848,7 +852,12 @@ impl<H: DirectoryLike> Screen<H> for OnboardScreen {
         Header::new(
             layout,
             Some(self.parent()),
-            if self.settings { plx_os::i18n::msg::settings_libraries_title() } else { plx_os::i18n::msg::settings_onboard_title() },
+            match (look::PAGES, self.settings) {
+                (true, true) => words::on_home(),
+                (true, false) => words::choose_libraries(),
+                (false, true) => plx_os::i18n::msg::settings_libraries_title(),
+                (false, false) => plx_os::i18n::msg::settings_onboard_title(),
+            },
             &body,
         )
         .paint(narrative, f.measure);
