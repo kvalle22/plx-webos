@@ -1241,6 +1241,9 @@ impl WatchlistScreen {
         let (want, target) = self.with_regions(|regions| {
             (regions.first_seat(), regions.first_seat().map(FocusTarget::FirstInGroupAnimated).or_else(|| regions.unseat()))
         });
+        // PlxTizen: an empty list has nothing to focus, so the arrival stays on the tabs.
+        let nothing = WATCHLIST_PLAIN && matches!(self.page.list, ListState::Ready { .. } | ListState::Unavailable);
+        let target = target.or(nothing.then_some(FocusTarget::ContainerGroup(plx_ui::containers::tabs::STRIP)));
         // The first tile is where the arrival ends: nothing lands above it to follow.
         self.seat = (want != Some(GRID_GROUP)).then_some(want);
         if let Some(target) = target {
@@ -1714,7 +1717,9 @@ impl<H: ContentLike> Screen<H> for WatchlistScreen {
         self.ground.draw(p, Rect::FULL);
         if WATCHLIST_PLAIN {
             if let ListState::Ready { total } = self.page.list {
-                find::draw_count(p, &find::words::titles(total.max(self.page.tiles.len())), f.measure);
+                // a Remove's old count stands until the grid moves
+                let shown = match self.page.count() { Some(Count::All(n)) => n, _ => total };
+                find::draw_count(p, &find::words::titles(shown), f.measure);
             }
             #[cfg(feature = "devtriggers")]
             if self.page.dev_blocked { header::draw_dev_blocked(p, 0.0); }

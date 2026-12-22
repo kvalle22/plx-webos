@@ -5035,7 +5035,10 @@ mod plx_tests {
     fn a_filmography_is_one_card_a_title_newest_first_split_by_kind() {
         let _serial = plx_base::testlock::serial();
         let mut owner = PersonState::default();
-        owner.install_for_test(Vec::new(), Vec::new());
+        let keys = plx_plex::plex::ClientKeys::default();
+        owner.open_for_test(&PersonAdapter::default(), ServerId::UNSET, "1", "", "P", &PersonInput { keys: &keys, session: None,
+            visible_generation: 0, profile_scope: 0, owner_epoch: 0, profile_generation: 0, tenure: 0, profile_key: "",
+            controlled: false, profile_refused: false, credits_refused: false, dev_bio: None, dev_credits: None });
         let credit = |hex: char, kind: &str, released: &str| Credit { item: Some(CreditItem { kind: kind.into(), title: hex.to_string(),
             rating_key: hex.to_string().repeat(24), released: released.into(), year: 2020, ..Default::default() }), ..Default::default() };
         let group = |credits| CreditGroup { credits, ..Default::default() };
