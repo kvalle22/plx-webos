@@ -1316,7 +1316,9 @@ pub(crate) fn library_navigation(
         }
         LibraryReq::Account => chip_activate(pages),
         LibraryReq::BackToHome { kind } => {
-            bridge::nav_tab(pages, rig, HomeTab::Home, Some(crate::app::chrome::Pill::Section(*kind)), Some(ret));
+            // PlxTizen fork: Back from a tab lands on the Home tab (LG-PLAN 3.11).
+            let pill = if plx_ui::plx_look::library::ROWS_FIRST { crate::app::chrome::Pill::Home } else { crate::app::chrome::Pill::Section(*kind) };
+            bridge::nav_tab(pages, rig, HomeTab::Home, Some(pill), Some(ret));
         }
         LibraryReq::Tab(HomeTab::Home) => bridge::nav_home_pill(pages, rig, Some(ret)),
         LibraryReq::Tab(tab) => bridge::nav_tab(pages, rig, *tab, None, Some(ret)),

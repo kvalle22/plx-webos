@@ -69,6 +69,10 @@ pub const EXIT_QUESTION: bool = true;
 /// Back held this long goes Home from anywhere (LG-PLAN §3.10).
 pub const HOLD_BACK_HOME_MS: u32 = 3_000;
 
+/// A focused pill or tab: its fill and the ink on it (style.css `.lib-pill.focused`).
+pub const FOCUS_FILL: [f32; 4] = [0.945, 0.925, 0.914, 1.0];
+pub const FOCUS_INK: [f32; 4] = [0.067, 0.067, 0.067, 1.0];
+
 /// Our own words, where Płyń's locales have none: English, and Spanish as the Samsung app has it.
 pub mod words {
     fn es() -> bool { plx_os::i18n::current().language() == plx_os::i18n::Language::Es }

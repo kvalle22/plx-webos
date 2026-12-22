@@ -1,5 +1,5 @@
 //! PlxTizen fork: the small pieces several of our screens draw (plx-tizen docs/LG-WORKERS.md, Foundation).
-use crate::{theme, Painter, Rect};
+use crate::{icons::Svg, theme, Painter, Rect};
 use plx_machine::machine::Measure;
 
 /// The pill of the grid's bar, the person page's switch and the seasons (style.css `.lib-pill`): `Label · value ⌄`.
@@ -12,33 +12,62 @@ pub struct Pill<'a> {
 }
 
 pub const PILL_H: f32 = 54.0;
-const PILL_SIZE: i32 = 28;
-const PILL_PAD: f32 = 26.0;
-const PILL_ICON: f32 = 28.0;
-const PILL_ICON_GAP: f32 = 8.0;
+const PILL_ICON: f32 = 24.0;
+const PILL_ICON_GAP: f32 = 10.8;
+
+/// A pill's type and the room around it. A bar too long for the screen steps down (`.tight`, `.tighter`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct PillSize {
+    pub text: i32,
+    /// Inside the pill, before the words and after them.
+    pub left: f32,
+    pub right: f32,
+    /// Between two pills.
+    pub gap: f32,
+}
+pub const PILL_SIZES: [PillSize; 3] = [
+    PillSize { text: 28, left: 25.9, right: 19.4, gap: 26.9 },
+    PillSize { text: 24, left: 19.4, right: 15.1, gap: 17.3 },
+    PillSize { text: 21, left: 15.1, right: 11.9, gap: 11.5 },
+];
 
 impl Pill<'_> {
     fn lead(&self) -> String { if self.value.is_some() { format!("{} \u{b7} ", self.label) } else { self.label.to_owned() } }
 
-    pub fn width(&self, measure: &dyn Measure) -> f32 {
-        let run = |s: &str, bold| measure.fit_line_measured(s, f32::INFINITY, PILL_SIZE, bold).1;
+    pub fn width(&self, measure: &dyn Measure) -> f32 { self.width_at(PILL_SIZES[0], None, measure) }
+
+    /// [`Self::width`] at another size, with a glyph (`mark`) before the words.
+    pub fn width_at(&self, size: PillSize, mark: Option<Svg<'_>>, measure: &dyn Measure) -> f32 {
+        let run = |s: &str, bold| measure.fit_line_measured(s, f32::INFINITY, size.text, bold).1;
+        let glyph = PILL_ICON_GAP + PILL_ICON;
         run(&self.lead(), false) + self.value.map_or(0.0, |v| run(v, true))
-            + self.icon.map_or(0.0, |_| PILL_ICON_GAP + PILL_ICON) + 2.0 * PILL_PAD
+            + self.icon.map_or(0.0, |_| glyph) + mark.map_or(0.0, |_| glyph) + size.left + size.right
     }
 
     /// `on`: the chosen one of a set while the focus is elsewhere.
     pub fn draw(&self, p: Painter, x: f32, y: f32, focused: bool, on: bool, measure: &dyn Measure) -> Rect {
-        let r = Rect::new(x, y, self.width(measure), PILL_H);
-        let (ground, ink) = if focused { ([0.925, 0.922, 0.941, 1.0], [0.133, 0.133, 0.133, 1.0]) }
-            else { ([1.0, 1.0, 1.0, if on { 0.24 } else { 0.10 }], [1.0, 1.0, 1.0, if on { 1.0 } else { 0.82 }]) };
+        self.draw_at(p, x, y, PILL_SIZES[0], None, focused, on, measure)
+    }
+
+    /// [`Self::draw`] at another size, with a glyph (`mark`) before the words.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_at(&self, p: Painter, x: f32, y: f32, size: PillSize, mark: Option<Svg<'_>>, focused: bool, on: bool, measure: &dyn Measure) -> Rect {
+        let r = Rect::new(x, y, self.width_at(size, mark, measure), PILL_H);
+        let (ground, ink, strong) = if focused { (crate::plx_look::FOCUS_FILL, crate::plx_look::FOCUS_INK, crate::plx_look::FOCUS_INK) }
+            else { ([1.0, 1.0, 1.0, if on { 0.24 } else { 0.07 }], [1.0, 1.0, 1.0, if on { 1.0 } else { 0.82 }], [1.0; 4]) };
         p.rrect(r, PILL_H * 0.5, PILL_H * 0.5, ground);
-        let y = plx_gfx::text::text_vcenter_y(PILL_SIZE, 0, r.cy());
-        let (lead, w) = measure.fit_line_measured(&self.lead(), f32::INFINITY, PILL_SIZE, false);
-        p.text(lead.as_ptr(), r.x + PILL_PAD, y, PILL_SIZE, ink, 0, 0);
-        let mut at = r.x + PILL_PAD + w;
+        let y = plx_gfx::text::text_vcenter_y(size.text, 0, r.cy());
+        let mut at = r.x + size.left;
+        if let Some(mark) = mark {
+            crate::icons::draw_svg(p, mark, Rect::new(at, r.cy() - PILL_ICON * 0.5, PILL_ICON, PILL_ICON), ink);
+            at += PILL_ICON + PILL_ICON_GAP;
+        }
+        let (lead, w) = measure.fit_line_measured(&self.lead(), f32::INFINITY, size.text, false);
+        p.text(lead.as_ptr(), at, y, size.text, ink, 0, 0);
+        at += w;
         if let Some(v) = self.value {
-            let (run, w) = measure.fit_line_measured(v, f32::INFINITY, PILL_SIZE, true);
-            p.text(run.as_ptr(), at, y, PILL_SIZE, ink, 0, 1);
+            let (run, w) = measure.fit_line_measured(v, f32::INFINITY, size.text, true);
+            p.text(run.as_ptr(), at, y, size.text, strong, 0, 1);
             at += w;
         }
         if let Some(icon) = self.icon {

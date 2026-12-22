@@ -3073,7 +3073,9 @@ where
                 if let PageMemory::Home(memory) = &ret.memory { page.restore(memory); }
                 Box::new(page)
             }
-            AppArg::Library => {
+            // PlxTizen fork: the tab opens on our rows, the grid is the page behind their pill.
+            AppArg::Library | AppArg::LibraryRecommended { .. }
+                if matches!(arg, AppArg::Library) != plx_ui::plx_look::library::ROWS_FIRST => {
                 let kind = self.library_kind.or_else(|| H::directory(cx).current().map(|i| H::directory(cx).sections()[i].kind))
                     .unwrap_or(plx_data::stores::browse::SecKind::Movie);
                 let mut page = crate::library::LibraryScreen::new(entry, id, kind);
@@ -3081,7 +3083,7 @@ where
                 Box::new(page)
             }
             // The server's hubs for the library, on their own screen.
-            AppArg::LibraryRecommended { .. } => {
+            AppArg::Library | AppArg::LibraryRecommended { .. } => {
                 let kind = self.library_kind.or_else(|| H::directory(cx).current().map(|i| H::directory(cx).sections()[i].kind))
                     .unwrap_or(plx_data::stores::browse::SecKind::Movie);
                 let mut page = crate::library::RecommendedScreen::new(entry, id, kind);
