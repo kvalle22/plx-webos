@@ -70,6 +70,17 @@ pub struct CatalogRecord {
     /// `originallyAvailableAt` as `YYYY-MM-DD`.
     pub release_date: Option<String>,
     pub status: CatalogStatus,
+    /// PlxTizen fork: the rest of our title page.
+    pub more: CatalogPage,
+}
+
+/// PlxTizen fork: what our page shows of the record besides Płyń's fields.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CatalogPage {
+    pub content_rating: String,
+    pub duration_ms: i64,
+    pub ratings: Vec<crate::metadata::Rating>,
+    pub facts: plx_plex::plex::watchlist::CatalogMore,
 }
 
 /// Where the page's fetch stands.
@@ -118,6 +129,14 @@ pub fn record_of(item: &CatalogItem, today: Option<&str>) -> CatalogRecord {
         art_url: w.thumb.clone().unwrap_or_default(),
         release_date,
         status,
+        more: CatalogPage {
+            content_rating: item.content_rating.clone().unwrap_or_default(),
+            duration_ms: item.duration_ms.unwrap_or_default(),
+            ratings: item.more.ratings.iter().filter(|r| r.1 > 0.0).filter_map(|(image, value, critic)| Some(crate::metadata::Rating {
+                art: crate::metadata::RatingArt::from_image(image)?, value: *value, critic: *critic,
+            })).collect(),
+            facts: item.more.clone(),
+        },
     }
 }
 

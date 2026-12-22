@@ -13,6 +13,9 @@ mod episodes;
 mod extras;
 mod failed;
 mod hero;
+mod plx; // PlxTizen fork: our hero
+mod plx_season; // PlxTizen fork: the seasons page
+mod plx_sections; // PlxTizen fork: the sections under the hero
 pub use hero::{face as hero_face, HeroCtl};
 mod related;
 mod season;
@@ -44,10 +47,11 @@ use plx_ui::frame::Budget;
 use plx_ui::hero_logo::{HeroLogo, LogoRung};
 use plx_ui::label::HAlign;
 use plx_machine::machine::{
-    Canon, Cx, Edge, Effects, EntryId, FocusKey, Fx, GroupId, Handled, InputKind, Key,
+    Canon, Cx, Edge, Effects, EntryId, FocusKey, Fx, GroupId, Handled, Host, InputKind, Key,
     Leave, LogicalState, Machine, Tick,
 };
 use plx_machine::present::{PresentEvent, Provenance};
+use plx_ui::plx_look::title as look; // PlxTizen fork
 use plx_ui::text_lift::{lifted, TextLift, TEXT_LIFT_SCALE, TOP_CENTRE};
 use plx_ui::screen::{
     Activate, At, AxisMask, By, Dir, DrawFrame, EdgeRule, ElemKind, Enter, FocusSource, Focusable,
@@ -332,6 +336,15 @@ pub struct DetailScreen {
     tabs: TabStrip,
     season_pop: CtlPop<1>,
     ctl_pop: CtlPop<{ hero::MAX_CTLS }>,
+    /// PlxTizen fork: the hero button the focus was last on; Down from the links and Back from below return to it.
+    hero_button: hero::HeroCtl,
+    /// PlxTizen fork: the season posters, their rows, and the seasons page ([`plx_season`]).
+    seasons: Shelf,
+    season_items: Vec<plx_data::pms::PmsMovie>,
+    season_mode: plx_season::Mode,
+    season_scroll: Spring,
+    season_now: u32,
+    entered: bool,
     disc_unfurl: [Spring; hero::DISCS],
     /// The bookmark disc: what the app last said of the title's membership, the flip toward its
     /// face ([`plx_appkit::watchlist_disc::flip_frame`]) and a pending press, all the shared
@@ -616,6 +629,13 @@ impl DetailScreen {
             tabs: TabStrip::new(),
             season_pop: CtlPop::new(),
             ctl_pop: CtlPop::new(),
+            hero_button: hero::HeroCtl::Play,
+            seasons: Shelf::new(entry, *cards::Which::Season.style()),
+            season_items: Vec::new(),
+            season_mode: plx_season::Mode::default(),
+            season_scroll: Spring::at(0.0),
+            season_now: 0,
+            entered: false,
             disc_unfurl: [Spring::at(0.0); hero::DISCS],
             watchlist: plx_appkit::watchlist_disc::Disc::new(plx_data::catalog::Membership::Unknown),
             watchlist_hex: None,
@@ -655,6 +675,7 @@ impl DetailScreen {
         // and `reveal_focus` holds off while the return waits, so the page would run to the top
         // and back once the re-read lands. A rebuilt body starts at 0 anyway.
         let scroll_target = self.scroll_target;
+        self.entered = true; // what comes back is a place on the page, not a request to open a season
         self.restore(&memory.spot, meta);
         self.scroll_target = scroll_target;
         if let Some(newer_restore) = newer_restore {
@@ -696,6 +717,7 @@ impl DetailScreen {
         let pending_key = self.pending_season.and_then(season::elem).and_then(|local| self.engine_key(local));
         let mut identities = Vec::new();
         if let Some(d) = self.detail(meta) {
+            self.season_items = plx_sections::season_items(d);
             for (i, season) in d.seasons.iter().enumerate() {
                 if let Some(local) = season::elem(i) {
                     identities.push((local, DetailIdentity::Season { sid: d.sid, show: d.rk.clone(), rk: season.rk.clone() }));
@@ -826,6 +848,14 @@ impl DetailScreen {
 
     pub fn restore_episode(&mut self, spot: &Spot, episode: Option<&str>, meta: plx_data::metadata::MetadataView<'_>) {
         self.sync_keys(meta);
+        if look::SEASONS && spot.section == 2 {
+            self.season_mode.open = true;
+            self.season_mode.own_page = spot.ep_text;
+        } else if look::SEASONS && !self.entered && spot.section == 0 && spot.season.is_some() {
+            self.season_mode.open = true;
+            self.season_mode.own_page = true;
+            self.season_mode.to_list = true;
+        }
         self.return_pending = false;
         self.restore_intent = Some(RestoreIntent {
             spot: spot.clone(),
@@ -851,7 +881,7 @@ impl DetailScreen {
                 (
                     l.section(),
                     col,
-                    matches!(l, Located::Episode(_, episodes::Row::Text)),
+                    matches!(l, Located::Episode(_, episodes::Row::Text)) || look::SEASONS && l.section() == 2 && self.season_mode.own_page,
                 )
             })
             .unwrap_or((0, 0, false));
@@ -885,6 +915,11 @@ impl DetailScreen {
         }
         let d = self.detail(meta)?;
         let set = self.hero_set(meta);
+        if look::HERO {
+            let rows = plx::more(set, self.watchlist.membership() == plx_data::catalog::Membership::On);
+            return (!rows.is_empty()).then(|| (d.play_rk().to_string(),
+                crate::registry::ItemMenuKind::HeroOverflow { rows, opener, page: d.rk.clone(), delete: None }));
+        }
         let (moved, n) = hero::overflow_ctls(set);
         let mut rows: Vec<_> = moved[..n]
             .iter()
@@ -892,8 +927,7 @@ impl DetailScreen {
                 hero::HeroCtl::GoToShow => hero::go_to_show_target(d).is_some(),
                 hero::HeroCtl::Restart | hero::HeroCtl::Version | hero::HeroCtl::AudioSubtitles => true,
                 // Never moved into the menu (`hero::overflow_ctls`): they keep their own disc or pill.
-                hero::HeroCtl::Play | hero::HeroCtl::Trailer | hero::HeroCtl::Alt | hero::HeroCtl::Watchlist
-                | hero::HeroCtl::MarkWatched | hero::HeroCtl::MarkUnwatched | hero::HeroCtl::More => false,
+                _ => false,
             })
             .copied()
             .collect();
@@ -970,7 +1004,15 @@ impl DetailScreen {
         let meta = H::metadata(f.cx);
         let measure = f.cx.measure;
         let Some(d) = self.detail(meta) else { return };
+        if self.season_mode.open { return }
         match focus.and_then(|k| self.locate(k.elem, meta)) {
+            Some(Located::Season(_)) if look::SECTIONS => self.seasons.redraw_focused(
+                f,
+                f.painter,
+                &self.cards(cards::Which::Season, d),
+                self.shelf_frame(1, d, self.section_top(1, d, measure) - self.scroll.pos + plx_sections::HEAD),
+                focus,
+            ),
             Some(Located::Season(i)) => season::draw(
                 f.painter
                     .translate(0.0, self.section_top(1, d, measure) - self.scroll.pos),
@@ -1002,21 +1044,22 @@ impl DetailScreen {
                 if hero_vis > 0.01 {
                     let chain = self.hero_chain(measure, meta);
                     let p = f.painter.translate(0.0, -self.scroll.pos).alpha(hero_vis).alpha(self.preview_chrome);
-                    self.draw_buttons(p, f.cx, chain.btn_y, f.nav_page_alpha, ButtonPass::Lift(ctl.elem()));
+                    if look::HERO { self.plx_draw_hero(p, f.cx, d, Some(ctl.elem()), None) }
+                    else { self.draw_buttons(p, f.cx, chain.btn_y, f.nav_page_alpha, ButtonPass::Lift(ctl.elem())) }
                 }
             }
             Some(Located::Related(_)) => self.related.redraw_focused(
                 f,
                 f.painter,
                 &self.cards(cards::Which::Related, d),
-                self.shelf_frame(3, d, self.section_top(3, d, measure) - self.scroll.pos + related::LABEL_H),
+                self.shelf_frame(3, d, self.section_top(3, d, measure) - self.scroll.pos + head(related::LABEL_H)),
                 focus,
             ),
             Some(Located::Extras(_)) => self.extras.redraw_focused(
                 f,
                 f.painter,
                 &self.cards(cards::Which::Extras, d),
-                self.shelf_frame(6, d, self.section_top(6, d, measure) - self.scroll.pos + extras::LABEL_H),
+                self.shelf_frame(6, d, self.section_top(6, d, measure) - self.scroll.pos + head(extras::LABEL_H)),
                 focus,
             ),
             Some(Located::Collection(_)) => self.collection.redraw_focused(
@@ -1032,7 +1075,7 @@ impl DetailScreen {
 
     /// Shelf `which`'s cards over the published item `d` and the page's key projections.
     fn cards<'a>(&'a self, which: cards::Which, d: &'a Detail) -> cards::Cards<'a> {
-        Self::cards_of(&self.key_by_local, &self.local_by_key, which, d, self.caption_policy)
+        Self::cards_of(&self.key_by_local, &self.local_by_key, which, d, self.caption_policy).with_seasons(&self.season_items)
     }
 
     /// [`cards`](Self::cards) without borrowing the whole screen, for a call that also borrows a
@@ -1075,6 +1118,12 @@ impl DetailScreen {
         d: Option<&Detail>,
         measure: &dyn plx_machine::machine::Measure,
     ) -> plx_ui::detail_layout::HeroChain {
+        if look::HERO {
+            let rows = d.map_or_else(|| plx_appkit::plx_hero::rows(look::HERO_FOOT - look::ACTIVITY_H, 0, false, false),
+                |d| plx::hero(d, true).rows(measure));
+            return plx_ui::detail_layout::HeroChain { meta_y: rows.line, ratings_y: rows.scores, syn_y: rows.summary.y,
+                facts_y: rows.facts, btn_y: rows.buttons };
+        }
         let (lead, synopsis) = hero_blurb(d, self.selected());
         let synopsis_h = plx_ui::hero_synopsis(&synopsis, &lead)
             .with_measure(measure)
@@ -1126,6 +1175,7 @@ impl DetailScreen {
         d: &Detail,
         measure: &dyn plx_machine::machine::Measure,
     ) -> f32 {
+        if look::SECTIONS { return plx_sections::block_h(section) }
         match section {
             1 => season::ROW_H,
             2 => episodes::block_h(d, measure),
@@ -1143,6 +1193,7 @@ impl DetailScreen {
     /// this, each section reserved a fixed band whether or not it drew a label, which is what the
     /// owner saw as the gap between Extras and Related refusing to close.
     fn band_open(&self, section: i32) -> f32 {
+        if look::SECTIONS { return 0.0 }
         // Cast is deliberately absent: it prints a name under every headshot, so its band is
         // occupied whether or not it holds focus (`cast::block_h`).
         let Some(shelf) = self.shelf_of(section).filter(|_| section != section::SectionId::Cast.raw()) else { return 0.0 };
@@ -1172,6 +1223,7 @@ impl DetailScreen {
     /// hero read as a hole: 18px of collapsed band plus 64 of region gap, 42px looser than the same
     /// two objects anywhere else in the app.
     fn section_gap(section: i32, next: Option<i32>) -> f32 {
+        if look::SECTIONS { return plx_sections::GAP }
         match section {
             1 if next == Some(2) => TAB_EP_GAP,
             3 | 4 | 6 | 7 => plx_ui::consts::UNDER_LABEL_AIR,
@@ -1186,7 +1238,7 @@ impl DetailScreen {
         stamp: LayoutStamp,
     ) -> LayoutCache {
         let chain = self.compute_hero_chain(Some(d), measure);
-        let content_top = chain.btn_y + hero::CD + theme::space::XL;
+        let content_top = if look::HERO { look::SECTIONS_TOP } else { chain.btn_y + hero::CD + theme::space::XL };
         let (sections, n) = self.sections(Some(d));
         let live = &sections[..n];
         let mut top = [0.0f32; section::SLOTS];
@@ -1220,13 +1272,20 @@ impl DetailScreen {
         if let Some(d) = self.detail(meta) {
             self.ensure_layout(d, measure).content_top
         } else {
-            self.compute_hero_chain(None, measure).btn_y + hero::CD + theme::space::XL
+            if look::HERO { look::SECTIONS_TOP } else { self.compute_hero_chain(None, measure).btn_y + hero::CD + theme::space::XL }
         }
     }
 
     fn sections(&self, d: Option<&Detail>) -> ([i32; section::SLOTS], usize) {
         let mut out = [0; section::SLOTS];
         let mut n = 1;
+        if let (true, Some(d)) = (look::SECTIONS, d) {
+            for id in plx_sections::order(d) {
+                out[n] = id.raw();
+                n += 1;
+            }
+            return (out, n);
+        }
         if let Some(d) = d {
             if d.is_show && !d.seasons.is_empty() {
                 out[n] = section::SectionId::Season.raw();
@@ -1273,6 +1332,7 @@ impl DetailScreen {
             s if s == Id::Cast.raw() => Some(&self.cast),
             s if s == Id::Extras.raw() => Some(&self.extras),
             s if s == Id::Collections.raw() => Some(&self.collection),
+            s if s == Id::Season.raw() && look::SECTIONS => Some(&self.seasons),
             _ => None,
         }
     }
@@ -1495,7 +1555,7 @@ impl DetailScreen {
                 let index = Self::episode_to_seat(d, intent)?;
                 episodes::elem(
                     index,
-                    if intent.spot.ep_text {
+                    if intent.spot.ep_text && !look::SEASONS {
                         episodes::Row::Text
                     } else {
                         episodes::Row::Still
@@ -1582,6 +1642,9 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
             });
             return;
         }
+        if let (true, Some(d)) = (self.season_mode.open, self.detail(meta)) {
+            return self.season_groups(d, meta.season_loading(), out);
+        }
         let set = self.hero_set(meta);
         let widths = hero::hero_widths(
             cx.measure,
@@ -1596,8 +1659,12 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
         // The extent spans the row's stops, which are placed by DRAWN index: with no driver the
         // head (Play) is not one, so neither its index nor its place is the extent's.
         let (hero_first, hero_last) = hero::stop_span(set, stops).unwrap_or((0, 0));
-        let hero_first = hero::hero_btn_rect_at(set, hero_first, hero_y, widths);
-        let hero_last = hero::hero_btn_rect_at(set, hero_last, hero_y, widths);
+        let (hero_first, hero_last) = if look::HERO {
+            let row = Rect::new(plx_ui::consts::MARGIN_X, hero_y, look::TEXT_W, hero::CD);
+            (row, row)
+        } else {
+            (hero::hero_btn_rect_at(set, hero_first, hero_y, widths), hero::hero_btn_rect_at(set, hero_last, hero_y, widths))
+        };
         out.push(GroupSpec {
             id: hero::HERO_GROUP,
             kind: GroupKind::Row { wrap: false },
@@ -1634,7 +1701,7 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
                         plx_ui::consts::MARGIN_X,
                         top,
                         plx_ui::consts::SCR_W - 2.0 * plx_ui::consts::MARGIN_X,
-                        season::ROW_H,
+                        if look::SECTIONS { self.block_h(1, d, measure) } else { season::ROW_H },
                     ),
                     len: d.seasons.len(),
                     elem: ElemKind::Card,
@@ -1725,7 +1792,7 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
                         plx_ui::consts::SCR_W - 2.0 * plx_ui::consts::MARGIN_X,
                         self.block_h(4, d, measure),
                     ),
-                    len: d.credits_len(),
+                    len: self.cards(cards::Which::Cast, d).count(),
                     elem: ElemKind::Card,
                 }),
                 5 => {
@@ -1747,7 +1814,7 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
                             plx_ui::consts::SCR_W - 2.0 * plx_ui::consts::MARGIN_X,
                             plx_ui::consts::SCR_H - plx_ui::detail_layout::TOP_MARGIN,
                         ),
-                        len: 1 + usize::from(tracks),
+                        len: if look::SECTIONS { 1 } else { 1 + usize::from(tracks) },
                         elem: ElemKind::Control,
                     });
                 }
@@ -1768,7 +1835,13 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
         let Some(located) = self.locate(key.elem, meta).filter(|l| self.valid(*l, meta, stops)) else {
             return Step::Edge;
         };
+        if let (true, Some(d)) = (self.season_mode.open, self.detail(meta)) {
+            return self.season_step(d, located, dir).and_then(|local| self.engine_key(local))
+                .map_or(Step::Edge, |elem| Step::Move(FocusKey { entry: key.entry, elem }));
+        }
         let moved = match located {
+            Located::About(_) if look::SECTIONS => None,
+            Located::Hero(ctl) if look::HERO => plx::step(self.hero_set(meta), ctl, dir, stops, self.hero_button).map(hero::HeroCtl::elem),
             Located::Hero(ctl) => {
                 let set = self.hero_set(meta);
                 let Some(i) = hero::index_of(set, ctl) else {
@@ -1839,6 +1912,10 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
         let measure = cx.measure;
         let located = self.locate(*key, meta).filter(|l| self.valid(*l, meta, self.stops(cx)))?;
         let d = self.detail(meta);
+        if let (true, Some(d)) = (self.season_mode.open, d) {
+            let (rect, i) = self.season_place(d, located, self.plx_focus(cx), at, measure)?;
+            return Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(i as u32) });
+        }
         let vertical = if at == At::Drawn {
             self.scroll.pos
         } else {
@@ -1848,6 +1925,11 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
             Located::Retry => {
                 let rect = failed::retry_rect(measure);
                 (rect, rect, Some(0))
+            }
+            Located::Hero(ctl) if look::HERO => {
+                let r = self.plx_rect(ctl, cx, meta)?;
+                let r = Rect::new(r.x, r.y - vertical, r.w, r.h);
+                (r, r, hero::index_of(self.hero_set(meta), ctl).map(|i| i as u32))
             }
             Located::Hero(ctl) => {
                 let set = self.hero_set(meta);
@@ -1866,6 +1948,11 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
                     base.scaled(plx_ui::widgets::CTRL_FOCUS_SCALE),
                     Some(i as u32),
                 )
+            }
+            Located::Season(_) if look::SECTIONS => {
+                let d = d?;
+                let top = self.section_top_at(1, d, measure, at) - vertical;
+                return self.seasons.place(cx, &self.cards(cards::Which::Season, d), key, self.shelf_frame(1, d, top + plx_sections::HEAD), at);
             }
             Located::Season(i) => {
                 let base = self.season_metrics.rect(
@@ -1906,13 +1993,13 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
             Located::Related(_) => {
                 let d = d?;
                 let top = self.section_top_at(3, d, measure, at) - vertical;
-                let frame = self.shelf_frame(3, d, top + related::LABEL_H);
+                let frame = self.shelf_frame(3, d, top + head(related::LABEL_H));
                 return self.related.place(cx, &self.cards(cards::Which::Related, d), key, frame, at);
             }
             Located::Extras(_) => {
                 let d = d?;
                 let top = self.section_top_at(6, d, measure, at) - vertical;
-                let frame = self.shelf_frame(6, d, top + extras::LABEL_H);
+                let frame = self.shelf_frame(6, d, top + head(extras::LABEL_H));
                 return self.extras.place(cx, &self.cards(cards::Which::Extras, d), key, frame, at);
             }
             Located::Collection(_) => {
@@ -1933,13 +2020,15 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
             Located::Cast(_) => {
                 let d = d?;
                 let top = self.section_top_at(4, d, measure, at) - vertical;
-                let frame = self.shelf_frame(4, d, top + cast::LABEL_H);
+                let frame = self.shelf_frame(4, d, top + head(cast::LABEL_H));
                 return self.cast.place(cx, &self.cards(cards::Which::Cast, d), key, frame, at);
             }
             Located::About(i) => {
                 let d = d?;
                 let top = self.section_top_at(5, d, measure, at) - vertical;
-                let base = if i == 0 {
+                let base = if look::SECTIONS {
+                    self.plx_about_rect(d, top, i == 1, measure)
+                } else if i == 0 {
                     self.about_rows.card_rect(d, top, measure)
                 } else {
                     self.about_rows.languages_rect(top, measure)
@@ -2026,6 +2115,11 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
                 }
             }
         }
+        if let (true, Some(d)) = (self.season_mode.open, self.detail(meta)) {
+            let elem = self.restore_focus(cx).filter(|_| self.restore_intent.as_ref().is_some_and(|i| i.spot.section == 2))
+                .or_else(|| self.season_reconcile(d, self.locate(want.elem, meta), meta.season_loading()));
+            return elem.map_or(want, |elem| FocusKey { entry: want.entry, elem });
+        }
         let stops = self.stops(cx);
         if let Some(elem) = self.restore_focus(cx) {
             return FocusKey {
@@ -2078,10 +2172,14 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
         let meta = H::metadata(cx);
         let d = self.detail(meta);
         let from_i = from.index.unwrap_or(0) as usize;
+        if let Some(elem) = d.filter(|_| self.season_mode.open).and_then(|d| self.season_group_seat(d, group)) {
+            return FocusKey { entry: self.entry, elem };
+        }
         let (set, stops) = (self.hero_set(meta), self.stops(cx));
         // The row's stop a press UP into it seats on, and where a section's key that cannot be
         // resolved falls back to: the default stop, else (a row of writes only) its first stop.
-        let first_stop = hero::default_stop(set, stops).unwrap_or_else(|| hero::first_stop(set, stops)).elem();
+        let first_stop = if look::HERO && self.valid(Located::Hero(self.hero_button), meta, stops) { self.hero_button }
+            else { hero::default_stop(set, stops).unwrap_or_else(|| hero::first_stop(set, stops)) }.elem();
         let elem = if group == failed::RETRY_GROUP {
             return FocusKey { entry: self.entry, elem: failed::RETRY_ELEM };
         } else if group == hero::HERO_GROUP {
@@ -2093,6 +2191,11 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
                 first_stop
             } else {
                 return FocusKey { entry: self.entry, elem: self.default_elem(cx) };
+            }
+        } else if group == season::SEASON_GROUP && look::SECTIONS {
+            match d.and_then(|d| self.seasons.seat::<H, _>(&self.cards(cards::Which::Season, d), from)) {
+                Some(key) => return key,
+                None => season::SEASON_ELEM_RANGE_START,
             }
         } else if group == season::SEASON_GROUP {
             // Land on the SELECTED season, not whichever tab happens to be geometrically nearest
@@ -2145,6 +2248,8 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
                 Some(key) => return key,
                 None => cast::CAST_ELEM_RANGE_START,
             }
+        } else if look::SECTIONS && self.tracks_available(meta) {
+            about::LANGUAGES_ELEM
         } else {
             about::CARD_ELEM
         };
@@ -2178,6 +2283,12 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
             Located::Retry => A11y::new(named("status").name("retry"), A11yRole::Button),
             Located::Hero(ctl) => {
                 let a = A11y::new(named("hero").name(ctl.a11y_name()), A11yRole::Button);
+                let a = match self.plx_label(ctl, meta).filter(|_| look::HERO) { Some(label) => a.with_label(label), None => a };
+                if let (true, Some(d)) = (self.season_mode.open, d) {
+                    // a season's button: its words, and the season it writes to
+                    let season = d.seasons.get(d.cur_season).map_or("", |s| s.rk.as_str());
+                    return Some(with_subject(a.with_label(Self::season_label(ctl)), season));
+                }
                 match d.and_then(|d| hero_control_subject(ctl, d, self.selected())) {
                     Some(rk) => with_subject(a, rk),
                     None => a,
@@ -2222,6 +2333,14 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
         }
         if g == hero::HERO_GROUP {
             let (ctls, n) = hero::visible_ctls(self.hero_set(meta), self.stops(cx));
+            if self.season_mode.open && self.detail(meta).is_some() {
+                out.extend([hero::HeroCtl::Shuffle, hero::HeroCtl::MarkWatched, hero::HeroCtl::MarkUnwatched].iter()
+                    .filter(|c| self.valid(Located::Hero(**c), meta, self.stops(cx))).map(|c| c.elem()));
+                return;
+            }
+            let set = self.hero_set(meta);
+            out.extend([hero::HeroCtl::Summary, hero::HeroCtl::GoToShow, hero::HeroCtl::GoToSeason].iter()
+                .filter(|c| look::HERO && plx::above(set, **c)).map(|c| c.elem()));
             out.extend(ctls[..n].iter().map(|ctl| ctl.elem()));
             return;
         }
@@ -2301,14 +2420,20 @@ impl DetailScreen {
             return located == Located::Retry;
         }
         let d = self.detail(meta);
+        if let (true, Some(d)) = (self.season_mode.open, d) {
+            return self.season_valid(d, located, meta.season_loading()) && !matches!(located, Located::Hero(c) if !hero::focusable(c, stops));
+        }
         match located {
             Located::Retry => false,
+            Located::Episode(..) | Located::Collection(_) | Located::CollectionHeading if look::SECTIONS => false,
+            Located::About(0) if look::SECTIONS => d.is_some() && !self.tracks_available(meta),
             // A control other than Play is never valid while full-trailer mode has narrowed the
             // row to its anchor, and a control that plays is never valid while no driver is
             // composed — `hero::focusable` is the same predicate `reconcile` and
             // `hero::visible_ctls` gate on.
             Located::Hero(c) => {
-                hero::focusable(c, stops) && hero::index_of(self.hero_set(meta), c).is_some()
+                let set = self.hero_set(meta);
+                hero::focusable(c, stops) && (hero::index_of(set, c).is_some() || look::HERO && plx::above(set, c))
             }
             Located::Season(i) => d.is_some_and(|d| i < d.seasons.len()),
             Located::Episode(i, _) => d.is_some_and(|d| d.episodes.get(i).is_some()),
@@ -2316,7 +2441,7 @@ impl DetailScreen {
             Located::Extras(i) => d.is_some_and(|d| i < extras::len(d)),
             Located::Collection(i) => d.is_some_and(|d| i < collection::len(d)),
             Located::CollectionHeading => d.is_some_and(|d| collection::len(d) > 0),
-            Located::Cast(i) => d.is_some_and(|d| i < d.credits_len()),
+            Located::Cast(i) => d.is_some_and(|d| i < self.cards(cards::Which::Cast, d).count()),
             Located::About(0) => d.is_some(),
             Located::About(1) => d.is_some() && self.tracks_available(meta),
             Located::About(_) => false,
@@ -2328,7 +2453,7 @@ impl DetailScreen {
 /// series keeps the whole-show action; a season addresses its own number under its parent show.
 fn hero_mark_scope(d: &Detail) -> plx_data::viewstate::Scope {
     use plx_data::viewstate::Scope;
-    if d.resume_episode().is_some() {
+    if d.resume_episode().is_some() && !look::HERO {
         Scope::Leaf
     } else if d.is_show {
         Scope::Show
@@ -2358,7 +2483,8 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Machine<H> for
         // Settings changes the setting while it covers the page, and a returning page raises no
         // damage of its own: the first event after it is where the page learns, and repaints.
         let inputs = H::screen_inputs(cx);
-        let captions_changed = crate::registry::moved(&mut self.caption_policy, crate::registry::captions::policy_for(inputs));
+        let captions_changed = crate::registry::moved(&mut self.caption_policy,
+            if look::SECTIONS { crate::registry::captions::NOTHING_UNDER_STILLS } else { crate::registry::captions::policy_for(inputs) });
         let deletion_changed = crate::registry::moved(&mut self.delete_allowed,
             inputs.deletable.iter().any(|(sid, _)| *sid == self.sid));
         if captions_changed || deletion_changed {
@@ -2394,6 +2520,7 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Machine<H> for
                     )));
                 }
             }
+            self.seasons.on(ev, cx, &Self::cards_of(&self.key_by_local, &self.local_by_key, cards::Which::Season, d, self.caption_policy).with_seasons(&self.season_items), fx);
             self.collection.on(ev, cx, &Self::cards_of(&self.key_by_local, &self.local_by_key, cards::Which::Collection, d, self.caption_policy), fx);
             self.extras.on(ev, cx, &Self::cards_of(&self.key_by_local, &self.local_by_key, cards::Which::Extras, d, self.caption_policy), fx);
             self.cast.on(ev, cx, &Self::cards_of(&self.key_by_local, &self.local_by_key, cards::Which::Cast, d, self.caption_policy), fx);
@@ -2413,6 +2540,7 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Machine<H> for
                 Handled::Yes
             }
             ScreenEvent::Enter(kind) => {
+                self.entered = true;
                 let refresh = self.refresh;
                 let request_status = meta.detail_request_status(self.sid, &self.rk);
                 // Deferred is newer than every request that could already occupy this address:
@@ -2506,8 +2634,15 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Machine<H> for
                     self.reveal_focus(Some(*to), cx.measure, meta);
                 }
                 if let Some(located) = self.locate(to.elem, meta) {
+                    if let Located::Hero(ctl) = located {
+                        if to.entry == self.entry && hero::index_of(self.hero_set(meta), ctl).is_some() { self.hero_button = ctl; }
+                    }
+                    if let (true, Some(d)) = (self.season_mode.open, self.detail(meta)) {
+                        if matches!(by, By::Dir | By::Pointer | By::Script) { self.season_mode.to_list = false }
+                        self.season_focused(d, located, cx.measure);
+                    }
                     if let Located::Season(i) = located {
-                        if matches!(by, By::Dir | By::Pointer | By::Script) {
+                        if matches!(by, By::Dir | By::Pointer | By::Script) && (self.season_mode.open || !look::SECTIONS) {
                             self.pending_season = Some(i);
                             self.season_settle = 0.0;
                         }
@@ -2538,7 +2673,7 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Machine<H> for
                     .filter(|k| k.entry == self.entry)
                     .and_then(|k| self.locate(k.elem, meta))
                     .is_some_and(|located| {
-                        matches!(
+                        !(look::SECTIONS && matches!(located, Located::Season(_))) && matches!(
                             located,
                             Located::Season(_)
                                 | Located::Episode(_, episodes::Row::Still)
@@ -2592,6 +2727,18 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Machine<H> for
                 if matches!(input.kind, InputKind::Key { key: Key::Up | Key::Down | Key::Left | Key::Right, edge: Edge::Down, .. }) {
                     self.restore_intent = None;
                     self.return_pending = false;
+                }
+                // Left / Right in the list of episodes turn to the season beside it, on the episode it was left on.
+                if let (true, &InputKind::Key { key: key @ (Key::Left | Key::Right), edge: Edge::Down, .. }) = (self.season_mode.open, &input.kind) {
+                    let row = cx.focus.current.filter(|k| k.entry == self.entry).and_then(|k| self.locate(k.elem, meta));
+                    if let (Some(d), Some(Located::Episode(..))) = (self.detail(meta), row) {
+                        let to = if key == Key::Right { d.cur_season + 1 } else { d.cur_season.wrapping_sub(1) };
+                        if to < d.seasons.len() {
+                            self.switch_season(to, d, fx);
+                            fx.invalidate(Provenance::Input);
+                        }
+                        return Handled::Yes;
+                    }
                 }
                 // A click brings the page to what it clicked, the way a key's move does.
                 if let InputKind::Click { hit: Some(hit), .. } = input.kind {
@@ -2666,6 +2813,17 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Machine<H> for
                         return Handled::Yes;
                     }
                     if self.collapse_background_preview(fx) {
+                        return Handled::Yes;
+                    }
+                    if self.season_mode.open && !self.season_mode.own_page && self.detail(meta).is_some() {
+                        // back to the title page, on the season that is open
+                        self.season_mode.open = false;
+                        self.restore(&Spot { section: 1, ..Default::default() }, meta);
+                        fx.invalidate(Provenance::Input);
+                        return Handled::Yes;
+                    }
+                    if look::HERO && !self.season_mode.open && self.back_to_hero(cx, meta) {
+                        fx.invalidate(Provenance::Input);
                         return Handled::Yes;
                     }
                     self.content(fx, ContentReq::Back);
@@ -2749,7 +2907,8 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Machine<H> for
                 // uses, against the same list the row's buttons and … menu are built from.
                 let set = self.hero_set(H::metadata(cx));
                 let (actions, n) = hero::actions(set);
-                if actions[..n].contains(ctl) || (*ctl == hero::HeroCtl::Trailer && set.play_trailer) {
+                let ours = look::HERO && [false, true].iter().any(|on| plx::more(set, *on).contains(ctl));
+                if actions[..n].contains(ctl) || (*ctl == hero::HeroCtl::Trailer && set.play_trailer) || ours {
                     self.activate_hero(*ctl, Some(*anchor), cx, fx, H::metadata(cx));
                 }
                 Handled::Yes
@@ -2921,7 +3080,17 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Screen<H> for 
             return;
         }
         let d = self.detail(meta);
-        self.draw_backdrop(p, d, f.measure, preview, meta);
+        if let (true, Some(d)) = (self.season_mode.open, d) {
+            self.draw_season_page(f, d, meta.season_loading());
+            self.record_stops(f);
+            return;
+        }
+        if look::HERO {
+            let (sid, path) = self.plx_art(d);
+            plx_appkit::plx_hero::draw_backdrop(p, sid.raw(), path, self.plx_scrolled());
+        } else {
+            self.draw_backdrop(p, d, f.measure, preview, meta);
+        }
         let hero_vis = hero_alpha(self.scroll.pos, HERO_FADE);
         if hero_vis > 0.01 {
             // A hero control a surface lifts (the `…` a menu grew out of, the disc a panel did) is
@@ -2933,10 +3102,15 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Screen<H> for 
                 .filter(|k| matches!(self.locate(k.elem, meta), Some(Located::Hero(_))))
                 .filter(|k| f.leaves_out(self.entry, k.elem))
                 .map(|k| k.elem);
-            self.draw_hero(p.translate(0.0, -self.scroll.pos).alpha(hero_vis), f, d, nav_page_alpha, lifted);
+            let page = p.translate(0.0, -self.scroll.pos).alpha(hero_vis);
+            match d {
+                Some(d) if look::HERO => self.plx_draw_hero(page, f, d, None, lifted),
+                None if look::HERO => {} // our page waits for its title: nothing of the hero is known yet
+                _ => self.draw_hero(page, f, d, nav_page_alpha, lifted),
+            }
         }
         if let Some(d) = d {
-            self.draw_compact_title(p, d, hero_vis, f.measure);
+            if look::HERO { self.plx_draw_top(p, d, self.plx_scrolled(), f.measure) } else { self.draw_compact_title(p, d, hero_vis, f.measure) }
             let focus = f
                 .focus
                 .current
@@ -2955,7 +3129,17 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Screen<H> for 
                 if top > plx_ui::consts::SCR_H || top + self.block_h(section, d, measure) < 0.0 {
                     continue;
                 }
+                // a section is gone by the time it reaches the small logo (our mask, `.detail2.scrolled .dt-scroll`)
+                let below_hero = if look::SECTIONS {
+                    let foot = top + self.block_h(section, d, measure);
+                    if foot <= 108.0 { continue }
+                    below_hero.alpha(((foot - 108.0) / 240.0).min(1.0))
+                } else { below_hero };
                 match section {
+                    1 if look::SECTIONS => {
+                        plx_sections::draw_title(below_hero, top, look::words::seasons(), f.measure);
+                        self.seasons.draw(f, below_hero, &self.cards(cards::Which::Season, d), self.shelf_frame(1, d, top + plx_sections::HEAD));
+                    }
                     1 => season::draw(
                         below_hero.translate(0.0, top),
                         &self.season_metrics,
@@ -3002,12 +3186,13 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Screen<H> for 
                         }
                     }
                     6 => {
-                        extras::draw_heading(below_hero, top, self.extras.heading_lift());
+                        if look::SECTIONS { plx_sections::draw_title(below_hero, top, look::words::extras(), f.measure) }
+                        else { extras::draw_heading(below_hero, top, self.extras.heading_lift()) }
                         self.extras.draw(
                             f,
                             below_hero,
                             &self.cards(cards::Which::Extras, d),
-                            self.shelf_frame(6, d, top + extras::LABEL_H),
+                            self.shelf_frame(6, d, top + head(extras::LABEL_H)),
                         );
                     }
                     7 => {
@@ -3027,22 +3212,24 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Screen<H> for 
                         );
                     }
                     3 => {
-                        related::draw_heading(below_hero, top, self.related.heading_lift());
+                        if look::SECTIONS { plx_sections::draw_title(below_hero, top, plx_os::i18n::msg::browse_detail_related(), f.measure) }
+                        else { related::draw_heading(below_hero, top, self.related.heading_lift()) }
                         self.related.draw(
                             f,
                             below_hero,
                             &self.cards(cards::Which::Related, d),
-                            self.shelf_frame(3, d, top + related::LABEL_H),
+                            self.shelf_frame(3, d, top + head(related::LABEL_H)),
                         );
                     }
                     4 => {
-                        let row_y = top + cast::LABEL_H;
-                        cast::draw_heading(
+                        let row_y = top + head(cast::LABEL_H);
+                        if look::SECTIONS { plx_sections::draw_title(below_hero, top, plx_os::i18n::msg::browse_detail_cast(), f.measure) }
+                        else { cast::draw_heading(
                             below_hero,
                             top,
                             self.cast.heading_lift(),
                             matches!(focus, Some(Located::Cast(_))),
-                        );
+                        ) }
                         self.cast.draw(
                             f,
                             below_hero,
@@ -3050,6 +3237,7 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Screen<H> for 
                             self.shelf_frame(4, d, row_y),
                         );
                     }
+                    5 if look::SECTIONS => self.plx_draw_about(below_hero, d, top, self.tracks_available(meta), focus == Some(Located::About(1)), f.measure),
                     5 => self.about_rows.draw(
                         below_hero,
                         d,
@@ -3601,11 +3789,20 @@ impl DetailScreen {
         // hover and click both go away together. A control that plays, with no driver composed, is
         // not `valid()` either, so `place` below yields it no rect and it registers no stop:
         // hovering a disabled pill never parks focus on it, nor does a click reach it.
-        if !self.stops(f.cx).full_trailer && !self.failed(meta) {
+        let seasons = self.season_mode.open && self.detail(meta).is_some();
+        if let (true, Some(d)) = (seasons, self.detail(meta)) { elems = self.season_stops(d) }
+        if !self.stops(f.cx).full_trailer && !self.failed(meta) && !seasons {
             let (controls, n) = hero::hero_ctls(set);
             elems.extend(controls[..n].iter().map(|c| (c.elem(), Activate::Press)));
+            if look::HERO && self.detail(meta).is_some() {
+                elems.extend([hero::HeroCtl::Summary, hero::HeroCtl::GoToShow, hero::HeroCtl::GoToSeason].iter()
+                    .filter(|c| plx::above(set, **c)).map(|c| (c.elem(), Activate::Press)));
+            }
         }
-        if let Some(d) = self.detail(meta) {
+        if look::SECTIONS && !seasons && self.detail(meta).is_some() {
+            elems.extend([about::CARD_ELEM, about::LANGUAGES_ELEM].map(|e| (e, Activate::Press)));
+        }
+        if let Some(d) = self.detail(meta).filter(|_| !look::SECTIONS) {
             // Only the tabs on the axis register a stop, as the strip paints only those, so the
             // loop costs what the visible tabs cost and a long season list adds nothing per frame.
             elems.extend(
@@ -3972,7 +4169,7 @@ impl LogicalState for DetailScreen {
 
 impl DetailScreen {
     fn reveal_focus(&mut self, focus: Option<FocusKey<u32>>, measure: &dyn plx_machine::machine::Measure, meta: plx_data::metadata::MetadataView<'_>) {
-        if self.return_waiting(meta) { return; }
+        if self.return_waiting(meta) || self.season_mode.open { return; }
         let Some(located) = focus.filter(|key| key.entry == self.entry).and_then(|key| self.locate(key.elem, meta)) else { return };
         let Some(detail) = self.detail(meta) else { return };
         self.scroll_target = self.reveal_target(located.section(), detail, measure);
@@ -4001,6 +4198,7 @@ impl DetailScreen {
                 cards::Which::Collection => &mut self.collection,
                 cards::Which::Extras => &mut self.extras,
                 cards::Which::Cast => &mut self.cast,
+                cards::Which::Season => &mut self.seasons,
             };
             shelf.glide(dx, len);
         } else if sec == SectionId::Episode.raw() {
@@ -4039,7 +4237,8 @@ impl DetailScreen {
                 && at > 0 && sections[at - 1] == section::SectionId::Season.raw() => sections[at - 1],
             _ => section,
         };
-        (self.section_top_settled(anchor, d, measure) - plx_ui::detail_layout::TOP_MARGIN).max(0.0)
+        let rest = if look::SECTIONS { look::SECTION_AT } else { plx_ui::detail_layout::TOP_MARGIN };
+        (self.section_top_settled(anchor, d, measure) - rest).max(0.0)
     }
 
     fn return_waiting(&self, meta: plx_data::metadata::MetadataView<'_>) -> bool {
@@ -4138,9 +4337,6 @@ impl DetailScreen {
     /// when it changes, and again once a second while a page in it is still missing.
     fn want_episodes<H: ContentLike>(&mut self, d: &Detail, target: f32, focus: Option<usize>, now: u32, fx: &mut Effects<'_, H>) {
         let len = d.episodes.len();
-        if len <= plx_data::metadata::EPISODE_PAGE {
-            return;
-        }
         let pos = self.episode_scroll.pos;
         let (from, to) = if target >= pos { (pos, target) } else { (target, pos) };
         let (mut lo, mut hi) = (episodes::visible(from, len, 0).start, episodes::visible(to, len, 0).end);
@@ -4148,6 +4344,15 @@ impl DetailScreen {
             hi = (hi + plx_data::metadata::EPISODE_PAGE).min(len);
         } else if target < pos - 1.0 {
             lo = lo.saturating_sub(plx_data::metadata::EPISODE_PAGE);
+        }
+        self.ask_episodes(d, lo, hi, focus, now, fx);
+    }
+
+    /// Ask the store for the episodes `lo..hi` of a season too long for one page, once per change and again while one is missing.
+    fn ask_episodes<H: ContentLike>(&mut self, d: &Detail, lo: usize, hi: usize, focus: Option<usize>, now: u32, fx: &mut Effects<'_, H>) {
+        let len = d.episodes.len();
+        if len <= plx_data::metadata::EPISODE_PAGE {
+            return;
         }
         let restore = self
             .restore_intent
@@ -4289,7 +4494,10 @@ impl DetailScreen {
         self.about_card_lift.step(focused == Some(Located::About(0)), dt);
         self.about_lang_lift.step(focused == Some(Located::About(1)), dt);
 
-        if let Some(d) = d {
+        if let (true, Some(d)) = (self.season_mode.open, d) {
+            self.season_tick(d, focused, meta.season_loading(), t.ms, dt, fx);
+        }
+        if let Some(d) = d.filter(|_| !look::SECTIONS) {
             self.seat_strips(d, focused, meta.season_loading(), t.ms);
             let mut strip_target = self.episode_scroll.pos;
             if let Some(i) = match focused {
@@ -4390,7 +4598,7 @@ impl DetailScreen {
         if moving || meta.season_loading() {
             fx.note(PresentEvent::Motion);
         }
-        if H::native_preview_available(cx) {
+        if H::native_preview_available(cx) && !look::HERO {
             self.preview_tick_with_allow(t.ms, dt, focused, plx_media::player::duration_ns(H::session(cx)),
                 plx_media::route::is_preview(H::session(cx)) && H::transport_paused(cx),
                 H::screen_inputs(cx).allow_preview, fx, meta);
@@ -4802,7 +5010,8 @@ impl DetailScreen {
         // `a_movie_trailer_disc_plays_the_extra_from_the_start` et al., which explicitly assert
         // `!hero_set().trailer` and then drive `ELEM_TRAILER` directly to prove `activate_hero`'s
         // handling stays correct even though the disc itself is never shown.)
-        hero::HeroSet {
+        let set = hero::HeroSet {
+            audio: false, subtitles: false, summary: false, go_season: false, more: false,
             delete: self.delete_allowed && self.detail(meta).and_then(hero_delete_subject).is_some(),
             play_trailer: self.detail(meta).and_then(hero::trailer_play).is_some(),
             version: self.detail(meta).is_some_and(|d| hero_versions(d).len() >= 2),
@@ -4813,6 +5022,10 @@ impl DetailScreen {
             alt: self.alt_available(meta),
             mark,
             watchlist: self.detail(meta).is_some_and(|d| plx_plex::plex::catalog_hex_of_guid(&d.guid).is_some()),
+        };
+        match self.detail(meta) {
+            Some(d) if look::HERO => self.plx_set(d, set),
+            _ => set,
         }
     }
 
@@ -4870,7 +5083,15 @@ impl DetailScreen {
         }
         let local = self.locate(elem, meta).and_then(Located::local_key).unwrap_or(elem);
         match self.locate(elem, meta) {
+            Some(Located::Hero(ctl)) if self.season_mode.open => {
+                if let Some(d) = self.detail(meta) { self.season_press(d, ctl, fx, meta) }
+            }
             Some(Located::Hero(ctl)) => self.activate_hero(ctl, None, cx, fx, meta),
+            Some(Located::Season(i)) if look::SEASONS => {
+                let Some(d) = self.detail(meta) else { return };
+                if self.season_mode.open { self.switch_season(i, d, fx) } else { self.open_season(i, d, fx) }
+            }
+            Some(Located::About(0)) if look::SECTIONS => {}
             Some(Located::Season(i)) => {
                 // A direct press skips the dwell entirely — pre-loading `season_settle` past the
                 // threshold fires on the very NEXT `tick` rather than after a full `SETTLE_S`.
@@ -5026,6 +5247,26 @@ impl DetailScreen {
                     from_home: false,
                 })));
             }
+            hero::HeroCtl::Shuffle => {}
+            hero::HeroCtl::Summary => self.content(fx, ContentReq::Panel(ContentPanel::About)),
+            hero::HeroCtl::GoToSeason => {
+                let Some(d) = self.detail(meta) else { return };
+                let Some((show_rk, season)) = hero::go_to_show_target(d) else { return };
+                fx.push(Fx::App(AppFx::ItemMenu(crate::registry::ItemMenuReq {
+                    act: crate::registry::ItemMenuAction::GoToShow(show_rk.to_string(), season as i32),
+                    sid: d.sid,
+                    item: None,
+                    season: None,
+                    loaded_episode: false,
+                    from_home: false,
+                })));
+            }
+            hero::HeroCtl::Audio | hero::HeroCtl::Subtitles => {
+                if let Some(r) = self.plx_rect(ctl, cx, meta) {
+                    let anchor = [r.x, r.y - self.scroll.pos, r.w, r.h].map(f32::to_bits);
+                    self.content(fx, ContentReq::Panel(ContentPanel::PreplayTracks { anchor, opener: (self.entry, ctl.elem()) }));
+                }
+            }
             hero::HeroCtl::Alt | hero::HeroCtl::Version | hero::HeroCtl::AudioSubtitles => {
                 let set = self.hero_set(meta);
                 // A control moved into the … menu has no disc: the menu's own rect is its anchor.
@@ -5059,7 +5300,7 @@ impl DetailScreen {
             // `WatchlistRemove`), identity captured here. The app queues it on the Watchlist store,
             // which flips the face at once through the intent ledger and reverts it if plex.tv
             // refuses. An item with no `plex://movie|show` guid (an episode) presses nothing.
-            hero::HeroCtl::Watchlist => {
+            hero::HeroCtl::Watchlist | hero::HeroCtl::Unlist => {
                 if let Some(d) = self.detail(meta) {
                     if let Some(act) = hero::press(&d.guid, self.watchlist.membership()).filter(|_| self.watchlist_hex.is_some()) {
                         self.watchlist.press();
@@ -5089,7 +5330,7 @@ impl DetailScreen {
                             } else {
                                 plx_data::viewstate::Write::Unwatched
                             },
-                            guid: if d.resume_episode().is_some() { String::new() } else { d.guid.clone() },
+                            guid: if d.resume_episode().is_some() && !look::HERO { String::new() } else { d.guid.clone() },
                         }),
                     )));
                 }
@@ -5128,6 +5369,9 @@ impl DetailScreen {
         meta: plx_data::metadata::MetadataView<'_>,
     ) -> bool {
         let Some(d) = self.detail(meta) else { return false };
+        if d.is_show && look::HERO {
+            return self.play_episode_value(plx::next_episode(d), d, from_start, version, fx);
+        }
         if d.is_show {
             let i = d.resume_episode().and_then(|ep| d.episodes.position(&ep.rk));
             match i {
@@ -5240,11 +5484,24 @@ impl DetailScreen {
         true
     }
 
+    /// Our two-step Back: below the hero, the first one brings the focus up to the buttons (the restore's own path moves
+    /// it). `false`: the page is there already, and Back leaves it.
+    fn back_to_hero<H: Host<Elem = u32> + crate::registry::MetadataLike>(&mut self, cx: &Cx<'_, H>, meta: plx_data::metadata::MetadataView<'_>) -> bool {
+        let below = cx.focus.current.filter(|k| k.entry == self.entry).and_then(|k| self.locate(k.elem, meta)).is_some_and(|l| l.section() > 0);
+        if !below { return false }
+        let col = hero::index_of(self.hero_set(meta), self.hero_button).unwrap_or(0) as i32;
+        self.restore(&Spot { col, ..Default::default() }, meta);
+        true
+    }
+
     fn content<H: ContentLike>(&self, fx: &mut Effects<'_, H>, req: ContentReq) {
         fx.push(Fx::App(AppFx::Content(req)));
     }
 
 }
+
+/// From a section's top to its cards: ours, or Płyń's `own`.
+fn head(own: f32) -> f32 { if look::SECTIONS { plx_sections::HEAD } else { own } }
 
 /// **The ratingKey a hero control acts on**: the accessibility `subject` of each control that plays a
 /// title or writes to one, so the harness's guard can make a press name the title it is about (the rule is
@@ -5264,10 +5521,13 @@ pub(crate) fn hero_control_subject<'a>(
 ) -> Option<&'a str> {
     use hero::HeroCtl;
     match ctl {
+        HeroCtl::Play if look::HERO && d.is_show => plx::next_episode(d).map(|ep| ep.rk.as_str()),
         HeroCtl::Play | HeroCtl::Restart => Some(if d.is_show { d.play_rk() } else { selected.map_or(d.play_rk(), |m| m.rk.as_str()) }),
+        HeroCtl::MarkWatched | HeroCtl::MarkUnwatched if look::HERO => Some(d.rk.as_str()),
         HeroCtl::MarkWatched | HeroCtl::MarkUnwatched => Some(d.resume_episode().map_or(d.rk.as_str(), |ep| ep.rk.as_str())),
-        HeroCtl::Watchlist | HeroCtl::Trailer => Some(d.rk.as_str()),
-        HeroCtl::GoToShow | HeroCtl::Alt | HeroCtl::Version | HeroCtl::AudioSubtitles | HeroCtl::More => None,
+        HeroCtl::Watchlist | HeroCtl::Unlist | HeroCtl::Trailer => Some(d.rk.as_str()),
+        HeroCtl::GoToShow | HeroCtl::Alt | HeroCtl::Version | HeroCtl::AudioSubtitles | HeroCtl::More
+        | HeroCtl::Summary | HeroCtl::GoToSeason | HeroCtl::Audio | HeroCtl::Subtitles | HeroCtl::Shuffle => None,
     }
 }
 

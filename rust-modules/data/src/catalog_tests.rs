@@ -46,6 +46,7 @@ fn item(title: &str, date: Option<&str>) -> CatalogItem {
         content_rating: None,
         duration_ms: None,
         cover_art: None,
+        more: Default::default(),
     }
 }
 

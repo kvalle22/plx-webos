@@ -25,11 +25,11 @@
 
 use std::borrow::Cow;
 
-use plx_appkit::preplay_tracks::PickerState;
+use plx_appkit::preplay_tracks::{PickRow, PickerState};
 use plx_data::metadata::PreplayTracks;
 use plx_data::stores::{StoreCmd, StoreId};
 use plx_machine::machine::{
-    Canon, Cx, Effects, EntryId, FocusKey, Fx, GroupId, Handled, InstanceId, LogicalState, Machine, NavOp,
+    Canon, Cx, Edge, Effects, EntryId, FocusKey, Fx, GroupId, Handled, InputKind, InstanceId, Key, LogicalState, Machine, NavOp,
 };
 use plx_plex::plex::ServerId;
 use plx_ui::a11y::{A11y, A11yPath};
@@ -128,14 +128,22 @@ pub struct PreplayPanelScreen {
     arg: PreplayArg,
     /// The tracks, the choice and the menu that shows them, on the host [`host_of`] names.
     picker: PickerState,
+    /// PlxTizen fork: opened by our Audio or Subtitles button, so straight on that list; a pick closes it.
+    one_list: bool,
 }
 
 impl PreplayPanelScreen {
     /// `tracks` is what the item offers, read by the registry's mount from [`Source`]; a page that
     /// cannot say gets an empty set, which lists its two rows with nothing behind them.
     pub fn new(entry: EntryId, arg: PreplayArg, tracks: PreplayTracks) -> Self {
-        let picker = PickerState::new(tracks, host_of(&arg));
-        Self { entry, arg, picker }
+        let mut picker = PickerState::new(tracks, host_of(&arg));
+        let list = arg.opener.filter(|_| plx_ui::plx_look::title::HERO).and_then(|(_, elem)| match crate::registry::HeroCtl::of_elem(elem) {
+            Some(crate::registry::HeroCtl::Audio) => Some(PickRow::OpenAudio),
+            Some(crate::registry::HeroCtl::Subtitles) => Some(PickRow::OpenSubtitles),
+            _ => None,
+        });
+        if let Some(row) = list { picker.step(plx_ui::menu::Event::Enter(row)); }
+        Self { entry, arg, picker, one_list: list.is_some() }
     }
 
     pub fn picker(&self) -> &PickerState {
@@ -155,6 +163,16 @@ impl PreplayPanelScreen {
             Out::Picked(()) => {
                 if let Some(sel) = elem.and_then(|key| self.picker.pick(key)) {
                     commit_pick(fx, self.picker.tracks().clone(), sel, self.arg.source);
+                    if self.one_list {
+                        // picked: OK on Play goes with it (detail.ts `focusPlay`)
+                        self.dismiss(fx);
+                        fx.push(Fx::Deliver(
+                            plx_machine::machine::MachineId::Instance(self.arg.host),
+                            plx_machine::machine::Delivery::Screen(ScreenEvent::App(crate::registry::AppMsg::DetailRestore {
+                                spot: Default::default(), episode: None,
+                            })),
+                        ));
+                    }
                 }
             }
         }
@@ -190,6 +208,12 @@ impl<H: AppLike<Memory = PageMemory>> Machine<H> for PreplayPanelScreen {
     fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
         // all of it the menu's (`Menu::on_screen`): BACK and LEFT pop a page, RIGHT enters a drill-in row; at the
         // root LEFT is inert and BACK closes; however the surface was dismissed the glass runs its morph back
+        if let (true, ScreenEvent::Input(input)) = (self.one_list && self.picker.depth() == 1, ev) {
+            if let InputKind::Key { key: Key::Back | Key::Left, edge: Edge::Down, .. } = input.kind {
+                self.dismiss(fx);
+                return Handled::Yes;
+            }
+        }
         match self.picker.on_screen(ev, cx, self.entry, fx) {
             Some(glued) => {
                 self.run(glued.out, glued.elem, fx);

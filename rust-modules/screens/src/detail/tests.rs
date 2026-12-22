@@ -201,6 +201,13 @@ pub(super) fn bare_held(sid: ServerId, rk: &str) -> DetailScreen {
         cast: plx_ui::cards::Shelf::new(EntryId(7), plx_ui::cards::RowStyle::CAST),
         tabs: TabStrip::new(),
         season_pop: CtlPop::new(),
+        hero_button: hero::HeroCtl::Play,
+        seasons: plx_ui::cards::Shelf::new(EntryId(7), *super::cards::Which::Season.style()),
+        season_items: Vec::new(),
+        season_mode: Default::default(),
+        season_scroll: plx_ui::Spring::at(0.0),
+        season_now: 0,
+        entered: false,
         ctl_pop: CtlPop::new(),
         disc_unfurl: [Spring::at(0.0); hero::DISCS],
         watchlist: plx_appkit::watchlist_disc::Disc::new(plx_data::catalog::Membership::Unknown), watchlist_hex: None,
@@ -1430,7 +1437,7 @@ fn hero_focus_stays_in_place_when_also_available_lands() {
         restart: true,
         trailer: false,
         alt: false,
-        mark: PosterMark::None,
+        mark: PosterMark::None, ..Default::default()
     };
     let after = hero::HeroSet {
         watchlist: true,
@@ -1602,7 +1609,7 @@ fn a_pointer_lands_on_the_capsule_the_unfurl_drew() {
         restart: true,
         trailer: false,
         alt: false,
-        mark: PosterMark::InProgress,
+        mark: PosterMark::InProgress, ..Default::default()
     };
     let index = hero::watch_index(set).unwrap();
     assert_eq!(hero::ctl_at(set, index - 1), Some(hero::HeroCtl::Watchlist));

@@ -35,6 +35,8 @@ pub mod skip_policy;
 pub mod skip_pill; // the Skip Intro / Skip Credits pill — a `ControlSlot` occupant of the player HUD's control row
 pub mod source_list; // the Sources ROW MODEL, shared by the Library panel and that route
 pub mod timing_capsule; // the on-video Subtitle Timing capsule (plan `subtitle-menu-capsule` §4)
+pub mod plx_hero; // PlxTizen fork: our title page's hero, shared by the detail and the catalog pages
+pub mod plx_marks; // PlxTizen fork: the score marks it draws
 pub mod preplay_tracks; // Audio & Subtitles before playback (#1532): rows, picks, commit
 pub mod track_menu;
 pub mod track_rows; // the one place an item's tracks become menu rows: the player's Tracks menu and Detail's Audio & Subtitles pages
