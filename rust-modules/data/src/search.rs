@@ -138,6 +138,12 @@ pub const KINDS: [Kind; 5] = [
 const TITLES_ONLY: bool = true;
 const SERVER_ORDER: bool = true;
 const MORE_ON_PLEX: bool = true;
+/// PlxTizen fork: only the libraries switched on in Settings, Home screen (Samsung's `visibleHubs`; the user, 2026-12-22:
+/// Movies and Películas hold the same films). Against the "never filter" of the module doc, on purpose.
+const CHOSEN_LIBRARIES: bool = true;
+/// How deep a row whose hits are all hidden is read on for one that isn't.
+/// ponytail: a cap, so a title past it in hidden libraries' hits is missed; ask the server per library if that shows.
+const HIDDEN_DEPTHS: usize = 120;
 
 /// How many shelves there are — the index space every per-source projection is keyed by.
 const NKIND: usize = KINDS.len();
@@ -1576,10 +1582,20 @@ fn rebuild(state: &mut SearchState) {
     let sources = live_sources(state, &live);
     let los: [usize; NKIND] = std::array::from_fn(|k| state.wins[k].lo);
     let epochs: [u32; NKIND] = std::array::from_fn(|k| state.wins[k].committed);
-    let mut shelves = merge_refs(&sources, &favs(state), &los, &epochs);
+    let favs = favs(state);
+    let mut shelves = merge_refs(&sources, &favs, &los, &epochs);
+    // the kinds with hits, none of them in a chosen library, and more to read
+    let mut hidden = Vec::new();
+    if CHOSEN_LIBRARIES {
+        shelves.retain_mut(|s| {
+            s.items.retain(|it| it.is_fav(&favs));
+            if s.items.is_empty() && s.window.after && s.window.start < HIDDEN_DEPTHS { hidden.push(s.kind); }
+            !s.items.is_empty()
+        });
+    }
     if TITLES_ONLY { shelves.retain(|s| !matches!(s.kind, Kind::Person | Kind::Collection)); }
     // With no server's answer the search failed, and says so.
-    if sources.iter().any(|s| s.status == Status::Answered) { shelves.extend(more_shelf(&sources, &state.more)); }
+    if sources.iter().any(|s| s.status == Status::Answered) { shelves.extend(more_shelf(&sources, &state.more, &favs)); }
     let items: usize = shelves.iter().map(|s| s.items.len()).sum();
     plx_base::eventlog::log(&format!(
         "search: q[{}ch] shelves={} items={}",
@@ -1588,6 +1604,11 @@ fn rebuild(state: &mut SearchState) {
         items
     ));
     state.shelves = Some(Arc::new(shelves));
+    // No card is there to ask for the next window, so ask here (a slide that commits at once rebuilds again).
+    for kind in hidden.into_iter().filter(|k| !TITLES_ONLY || !matches!(k, Kind::Person | Kind::Collection)) {
+        let lo = KINDS.iter().position(|k| *k == kind).map_or(0, |k| state.wins[k].lo);
+        page(state, kind, false, (lo, 0));
+    }
 }
 
 /// PlxTizen fork: take the catalogue's answer, and ask for it once the query has settled. One try: a search
@@ -1613,10 +1634,11 @@ fn pump_more(state: &mut SearchState, adapter: &Arc<SearchAdapter>, input: &Sear
     changed
 }
 
-/// PlxTizen fork: the "More on Plex" row, less what the servers answered with (by catalog id).
-fn more_shelf(sources: &[&Source], more: &[Item]) -> Option<Shelf> {
+/// PlxTizen fork: the "More on Plex" row, less what the chosen libraries answered with (by catalog id).
+fn more_shelf(sources: &[&Source], more: &[Item], favs: &[(ServerId, i64, bool)]) -> Option<Shelf> {
     let guid = |it: &Item| if let Item::Media(m) = it { m.guid } else { None };
-    let here: std::collections::HashSet<_> = sources.iter().flat_map(|s| s.items.iter()).flatten().filter_map(guid).collect();
+    let here: std::collections::HashSet<_> = sources.iter().flat_map(|s| s.items.iter()).flatten()
+        .filter(|it| !CHOSEN_LIBRARIES || it.is_fav(favs)).filter_map(guid).collect();
     let items: Vec<Item> = more.iter().filter(|it| guid(it).is_none_or(|g| !here.contains(&g))).cloned().collect();
     (!items.is_empty()).then(|| Shelf { kind: Kind::Catalogue, items, window: Window::default(), epoch: 0 })
 }
@@ -1941,7 +1963,18 @@ struct LiveIo {
 impl tail::Io for LiveIo {
     fn listing(&mut self, kind: plx_plex::plex::SearchKind, req: plx_plex::plex::PageReq)
         -> Option<plx_plex::plex::MediaContainer> {
-        self.client.search_typed(&self.q, kind, req)
+        let mut mc = self.client.search_typed(&self.q, kind, req)?;
+        // PlxTizen fork: unlike `/hubs/search`, this listing never says which library a row is in (measured 2026-12-22),
+        // so ask for its titles whole. No answer leaves them unknown, which shows them.
+        let ids: Vec<String> = mc.search_result.iter().filter_map(|r| r.metadata.as_ref())
+            .filter(|m| CHOSEN_LIBRARIES && m.library_section_id == 0).map(|m| m.rating_key.clone()).collect();
+        if let Some(full) = (!ids.is_empty()).then(|| self.client.metadata_many(&ids.iter().map(String::as_str).collect::<Vec<_>>())).flatten() {
+            let of: std::collections::HashMap<&str, i64> = full.metadata.iter().map(|m| (m.rating_key.as_str(), m.library_section_id)).collect();
+            for m in mc.search_result.iter_mut().filter_map(|r| r.metadata.as_mut()) {
+                if let Some(sec) = of.get(m.rating_key.as_str()) { m.library_section_id = *sec; }
+            }
+        }
+        Some(mc)
     }
     fn hubs(&mut self, limit: usize) -> Option<Projection> {
         let mc = self.client.search(&self.q, limit as i64, 0)?;
@@ -2421,8 +2454,26 @@ mod plx_tests {
         let kinds: Vec<Kind> = merge_refs(&[&source], &[], &[0; NKIND], &[0; NKIND]).iter().map(|s| s.kind).collect();
         assert_eq!(kinds, [Kind::Show, Kind::Movie]);
         let more = [card("plex://show/x", 2, 1), card("plex://movie/y", 3, 0)];
-        let row = more_shelf(&[&source], &more).unwrap();
+        let row = more_shelf(&[&source], &more, &[]).unwrap();
         assert_eq!((row.kind, row.items.len(), row.items[0].title()), (Kind::Catalogue, 1, ""));
-        assert!(more_shelf(&[&source], &more[..1]).is_none());
+        assert!(more_shelf(&[&source], &more[..1], &[]).is_none());
+    }
+
+    #[test]
+    fn a_library_switched_off_is_not_searched() {
+        let sid = ServerId::from_raw(0);
+        let card = |sec: i64| Item::Media(PmsMovie { sid, sec, rk: sec.to_string(), title: format!("in {sec}"),
+            guid: Some([1; 12]), ..Default::default() });
+        let show = |cards: Vec<Item>, more: Vec<Item>| {
+            let mut state = SearchState { live: Arc::new(vec![0]), favs: vec![(sid, 1, true), (sid, 9, false)], more, ..Default::default() };
+            let mut items = Projection::default();
+            items[0].extend(cards);
+            record_for_test(&mut state, 0, Some(items));
+            rebuild(&mut state);
+            state.shelves().iter().map(|s| (s.kind, s.items.iter().map(|i| i.title().to_owned()).collect::<Vec<_>>())).collect::<Vec<_>>()
+        };
+        assert_eq!(show(vec![card(9), card(1)], vec![card(0)]), [(Kind::Movie, vec!["in 1".to_owned()])]);
+        assert_eq!(show(vec![card(9)], vec![card(0)]), [(Kind::Catalogue, vec!["in 0".to_owned()])],
+            "a film only in a hidden library is one of Plex's");
     }
 }

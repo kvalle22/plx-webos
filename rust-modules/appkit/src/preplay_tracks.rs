@@ -234,7 +234,7 @@ fn adapt(page: TrackPageOf) -> Page<PickRow, (), PickPage> {
         },
         action: (),
     });
-    Page::new(form, page.title).initial(page.initial.as_ref().and_then(pick_row))
+    Page::new(form.untitled(&page.title), page.title).initial(page.initial.as_ref().and_then(pick_row))
 }
 
 /// What a focused row means when OK lands on it.

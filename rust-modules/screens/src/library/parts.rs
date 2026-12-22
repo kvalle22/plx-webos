@@ -47,7 +47,7 @@ pub(super) fn caption_policy() -> CaptionPolicy { crate::registry::captions::pol
 /// legacy band ([`captions::still_label`](crate::registry::captions::still_label)).
 pub(super) fn grid_label(item: &plx_data::pms::PmsMovie, policy: &CaptionPolicy) -> ui_cards::TileLabel {
     if item.kind == 3 { return crate::registry::captions::still_label(item, ""); }
-    if OURS && item.kind != plx_data::pms::KIND_COLLECTION { return crate::registry::captions::plx_grid_label(item); }
+    if OURS { return crate::registry::captions::plx_grid_label(item); }
     crate::registry::captions::label(policy, &tile_facts::caption_facts(item), None)
 }
 

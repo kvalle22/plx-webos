@@ -292,6 +292,11 @@ impl<Id, A, Dest> Form<Id, A, Dest> {
         self.sections.push(s);
         self
     }
+    /// PlxTizen fork: drop the first section's heading when it only repeats `title`, which the page's band already says.
+    pub fn untitled(mut self, title: &str) -> Self {
+        if let Some(head) = self.sections.first_mut().map(|s| &mut s.head).filter(|h| h.header == title) { head.header.clear(); }
+        self
+    }
     /// **Say that the row `is` now stands for the row `was`**: a row can change shape under a viewer while a page
     /// above it is open (a language that dropped to one track is a direct row now, and the reverse), and the page
     /// above remembers the row it was opened from by its identity. A pop that lands on this form seats the cursor on

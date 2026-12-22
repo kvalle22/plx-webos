@@ -247,12 +247,17 @@ pub fn plx_poster_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
     TileLabel { started, title_face: Some(face), ..TileLabel::from_lines([Some(title.clone()), Some(sub).filter(|s| !s.is_empty())]) }
 }
 
-/// PlxTizen fork: the label under a grid's focused poster (`RowStyle::PLX_GRID`): the title over the year, centred.
+/// PlxTizen fork: the label under a grid's focused poster (`RowStyle::PLX_GRID`): the title over the year (a collection:
+/// over its size, "24 films"), centred.
 pub fn plx_grid_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
     let face = plx_ui::cards::LabelFace { size: 29, bold: false, ink: plx_ui::theme::TEXT_PRIMARY,
         width: plx_ui::cards::RowStyle::PLX_GRID.w, offset_x: 0.0, offset_y: 0.0 };
-    let sub = (item.year > 0).then(|| item.year.to_string());
-    TileLabel { title_face: Some(face), within_tile: true, ..TileLabel::from_lines([Some(item.title.clone()), sub]) }
+    let lines = if item.kind == plx_data::pms::KIND_COLLECTION {
+        label(&CaptionPolicy::same(true, DetailParts::MOVIE_DEFAULT), &crate::registry::tile_facts::caption_facts(item), None)
+    } else {
+        TileLabel::from_lines([Some(item.title.clone()), (item.year > 0).then(|| item.year.to_string())])
+    };
+    TileLabel { title_face: Some(face), within_tile: true, ..lines }
 }
 
 /// **A landscape STILL's focused block** (an episode's 16:9 art): NOT a poster and so off the Under
@@ -297,6 +302,14 @@ mod tests {
     fn lines(l: &TileLabel) -> [Option<String>; 2] {
         let text = |c: &Option<std::ffi::CString>| c.as_ref().map(|c| c.to_string_lossy().into_owned());
         [text(&l.title), text(&l.caption)]
+    }
+
+    /// PlxTizen fork: a collection in the grid says its name over its size.
+    #[test]
+    fn a_grid_collection_is_its_name_over_its_size() {
+        let item = plx_data::pms::PmsMovie { kind: plx_data::pms::KIND_COLLECTION, title: "Christmas".into(),
+            subtype: Some("movie".into()), child_count: 24, ..Default::default() };
+        assert_eq!(lines(&plx_grid_label(&item)), [Some("Christmas".into()), Some("24 films".into())]);
     }
 
     /// A Live TV tile's label: the title over the airing's words, or the title alone when there are none.
