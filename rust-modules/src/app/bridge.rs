@@ -314,7 +314,7 @@ impl HomeLike for AppHost {
     fn home_wall(cx: &Cx<'_, Self>) -> Option<plx_ui::fmt::Wall> { cx.views.wall }
     fn hubs<'a>(cx: &Cx<'a, Self>) -> plx_data::pms::HubsView<'a> {
         if plx_ui::plx_look::HOME_WATCHLIST_ROW {
-            if !cx.views.inputs.backends.feed { return cx.views.hubs; }
+            if !cx.views.inputs.backends.feed || !cx.views.inputs.session.plx().watchlist { return cx.views.hubs; }
             let (tiles, revision) = cx.views.home_watchlist;
             return cx.views.hubs.with_last_shelf("home.watchlist", plx_os::i18n::msg::watchlist_page_title(), tiles, revision);
         }
@@ -1023,7 +1023,9 @@ impl BridgeRetained {
             consent, super::adapters::consent::ConsentAdapter::live(),
             super::adapters::stores::StoreRunner::live(),
             super::adapters::companion::CompanionOwner::live(plx_base::paths::flavour()),
-            super::adapters::update::UpdateDriver::live())
+            // PlxTizen: Płyń's updater installs stock Płyń
+            if plx_ui::plx_look::setup::UPDATES { super::adapters::update::UpdateDriver::live() }
+            else { super::adapters::update::UpdateDriver::disabled() })
     }
 
     /// The same bridge over a measure that needs no fonts — the ONLY constructor a host test may

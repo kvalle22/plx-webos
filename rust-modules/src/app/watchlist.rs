@@ -461,7 +461,7 @@ impl Bridge<'_> {
     pub(crate) fn watchlist_face(
         &self, hex: Option<[u8; 12]>, kind: plx_data::watchlist::model::Kind, from_episode: bool,
     ) -> Option<plx_screens::item_menu::watchlist::Face> {
-        let hex = hex?;
+        let hex = hex.filter(|_| plx_ui::plx_look::watchlist())?;
         let view = self.stores.watchlist.view();
         if matches!(view.status(), Status::NoAccount | Status::Failed(_)) {
             return None;

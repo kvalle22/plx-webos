@@ -5,6 +5,7 @@
 //! This file is shared: Home, the rows, the menus, the themes. Each other module has its own file (one
 //! worker each, plx-tizen docs/LG-WORKERS.md).
 
+pub mod backdrop;
 pub mod find;
 pub mod library;
 pub mod player;
@@ -68,6 +69,12 @@ pub const AVATAR_MENU: bool = true;
 pub const EXIT_QUESTION: bool = true;
 /// Back held this long goes Home from anywhere (LG-PLAN §3.10).
 pub const HOLD_BACK_HOME_MS: u32 = 3_000;
+
+/// Settings > Watchlist: the tab, Home's row and the options-bar button. The application sets it from the stored
+/// choice, like [`themes::set`]; a screen reads `inputs.session.plx().watchlist`.
+static WATCHLIST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub fn set_watchlist(on: bool) { WATCHLIST.store(on, std::sync::atomic::Ordering::Relaxed); }
+pub fn watchlist() -> bool { WATCHLIST.load(std::sync::atomic::Ordering::Relaxed) }
 
 /// Our own words, where Płyń's locales have none: English, and Spanish as the Samsung app has it.
 pub mod words {

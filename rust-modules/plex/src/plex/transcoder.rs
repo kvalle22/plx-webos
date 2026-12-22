@@ -478,11 +478,19 @@ impl Client {
         } else {
             src_path
         };
+        // PlxTizen's blurred backdrops (`plx_ui::plx_look::backdrop`): `<art>#blur=25`. An art path has no fragment.
+        let (src_path, blur) = match src_path.split_once("#blur=") {
+            Some((art, blur)) => (art, blur.parse::<i64>().ok()),
+            None => (src_path, None),
+        };
         let mut q = QueryBuilder::new("/photo/:/transcode")
             .int("width", w)
             .int("height", h)
             .int("minSize", 1)
             .str("url", src_path);
+        if let Some(blur) = blur.filter(|b| *b > 0) {
+            q = q.int("blur", blur);
+        }
         if png {
             q = q.str("format", "png");
         }
@@ -876,6 +884,15 @@ mod tests {
             "tok",
             "cid",
         )
+    }
+
+    #[test]
+    fn a_blur_mark_on_the_art_is_the_transcoders_own() {
+        let c = a_client();
+        let blurred = c.image_transcode_path("/library/metadata/1/art/2#blur=25", 1280, 720, false);
+        assert!(blurred.contains("blur=25") && !blurred.contains('#') && !blurred.contains("%23"), "{blurred}");
+        assert_eq!(c.image_transcode_path("/library/metadata/1/art/2#blur=0", 1280, 720, false),
+            c.image_transcode_path("/library/metadata/1/art/2", 1280, 720, false));
     }
 
     /// plex.tv draws a pictureless profile's letter avatar at 80x80 unless told a size, and the

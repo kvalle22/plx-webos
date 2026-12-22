@@ -28,7 +28,7 @@ fn strip_keys(directory: DirectoryView<'_>, live_tv: bool) -> Vec<u32> {
         SecKind::Show => widgets::TAB_KEY_SHOWS,
     }));
     if live_tv && plx_ui::plx_look::LIVE_TV_TAB { keys.push(widgets::TAB_KEY_LIVETV); }
-    keys.push(widgets::TAB_KEY_WATCHLIST);
+    if plx_ui::plx_look::watchlist() { keys.push(widgets::TAB_KEY_WATCHLIST); }
     keys.push(widgets::TAB_KEY_SEARCH);
     keys
 }
@@ -150,7 +150,8 @@ impl ChromeSnapshot {
     pub(crate) fn refresh_with_profile(&mut self, measure: &dyn Measure, directory: DirectoryView<'_>, live_tv: bool,
         captured: Option<(&plx_plex::plex::session::CurrentProfile, &plx_plex::plex::session::Session)>) {
         let generation = directory.tabs_gen();
-        let strip_changed = self.tabs_generation != Some(generation) || self.live_tv != live_tv;
+        let strip_changed = self.tabs_generation != Some(generation) || self.live_tv != live_tv
+            || self.keys.contains(&widgets::TAB_KEY_WATCHLIST) != plx_ui::plx_look::watchlist();
         if strip_changed {
             self.keys = strip_keys(directory, live_tv);
             self.faces = self.keys.iter().map(|&key| match key {

@@ -802,6 +802,10 @@ pub struct HomeScreen {
     /// operation sequence that measurably diverges the hash. `tick`'s own comment explains why
     /// the timer deliberately reports no `Motion` while it counts.
     hero_auto: f32,
+    /// Settings > Hero rotation (`session::PlxPrefs`): the countdown's length, 0 never turns.
+    hero_secs: u8,
+    /// Settings > Background: the focused title's art behind the rows.
+    focus_art: plx_ui::plx_look::backdrop::FocusArt,
     /// The countdown above counts only while the page stands at the hero and no shelf holds focus
     /// ([`HomeScreen::row_holds_focus`]); `HomeCmd::PinHero` holds the billboard: the countdown above stops for the life of the page.
     /// A screenshot pin only, never set by the product, and not logical state (no replay sets it).
@@ -889,6 +893,8 @@ impl HomeScreen {
             hero_slide: Spring::at(1.0),
             hero_dir: 1.0,
             hero_auto: HERO_AUTO_S,
+            hero_secs: HERO_AUTO_S as u8,
+            focus_art: Default::default(),
             hero_pinned: false,
             covered: false,
             snap_target: 0.0,
@@ -1663,7 +1669,7 @@ impl HomeScreen {
     /// holding focus, and a press standing on a hero control ([`Self::hero_press_armed`]) all end
     /// here, so "what restarts the carousel's clock" has one spelling.
     fn restart_hero_countdown(&mut self) {
-        self.hero_auto = HERO_AUTO_S;
+        self.hero_auto = f32::from(self.hero_secs);
     }
 
     /// Turn the billboard one page (`dir` is +1 or -1). **Every writer of the shown title that a person
@@ -2109,11 +2115,13 @@ impl HomeScreen {
             self.tint.arrived();
         }
         self.tint.step(dt);
+        let hero_secs = H::screen_inputs(cx).session.plx().hero_seconds;
+        if super::registry::moved(&mut self.hero_secs, hero_secs) { self.restart_hero_countdown(); }
         if self.covered {
             // Compact surfaces keep ticking their host page, unlike Sheet/Alert/Opaque surfaces.
             // Cover/Uncover is the shared modal lifecycle across BOTH policies, so retain the
             // countdown here and restart it exactly once when the last surface is dismissed.
-        } else if self.hero_pinned {
+        } else if self.hero_pinned || self.hero_secs == 0 {
             // Held by `HomeCmd::PinHero`: no countdown, no flip.
         } else if self.snap.pos < 0.05 && !self.row_holds_focus(cx.focus.current) && view.hero_count() > 1 {
             // Spelled as an assignment, not `-= dt`: bit-for-bit identical arithmetic to the
@@ -2215,6 +2223,7 @@ impl HomeScreen {
             dt,
             t.ms,
         );
+        self.focus_art.update(grid_item.map(|m| (m.sid.raw(), m.art.as_str())), t.ms, dt);
         self.prefetch(view);
         let hint = self.hint_input(cx, snap_moving);
         if let Some(event) = self.hold_hint.step(hint, t.ms, dt, &mut |ev| fx.note(ev), cx.hold_hint, cx.modal) {
@@ -2571,6 +2580,7 @@ impl HomeScreen {
         plx_ui::profile::phase("hm.backdrop", || {
             self.backdrop.draw(p, &env, slide, shade, self.dive_rests())
         });
+        if env.sp > 0.01 { self.focus_art.draw(p.alpha(env.sp)); }
         if env.hero_a > 0.01 {
             plx_ui::profile::phase("hm.hero", || {
                 self.draw_hero(
@@ -3068,7 +3078,7 @@ impl LogicalState for HomeScreen {
             // `elem_at` is derived from `rows`, which the census already covers via its elems.
             // `item_index` / `group_index` are caches of `items` / `groups`, which are covered.
             rows: _, elem_at: _, item_index: _, group_index: _, projected_generation: _, projected_extra: _, projection_epoch: _, cw_cards: _, cw_offset: _, carousel_anchor: _, rebound: _, ghost_cards: _, restored_scroll: _, restore_reveal: _, hold: _, since_prune: _, #[cfg(test)] cost: _, carousel: _,
-            outgoing: _, hero_flip_cd: _, hero_slide: _, hero_dir: _, hero_auto: _, hero_pinned: _, covered: _,
+            outgoing: _, hero_flip_cd: _, hero_slide: _, hero_dir: _, hero_auto: _, hero_secs: _, focus_art: _, hero_pinned: _, covered: _,
             snap_target: _,
             // Whether the tick pulls the scroll to the focused shelf. What it decides is
             // `grid.scroll_target`, encoded below, and it is a hand-off from the pointer's events

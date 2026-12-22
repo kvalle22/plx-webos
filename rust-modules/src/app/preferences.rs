@@ -56,6 +56,13 @@ fn choose_setting(choice: Choice, reply: Sender<bool>) {
     }
 }
 
+/// PlxTizen's settings the drawing reads by itself: the theme and the rows' background.
+pub(super) fn show(plx: &plx_plex::plex::session::PlxPrefs) {
+    plx_ui::plx_look::themes::set(&plx.theme);
+    plx_ui::plx_look::backdrop::set(plx.background);
+    plx_ui::plx_look::set_watchlist(plx.watchlist);
+}
+
 pub(super) fn execute(command: PreferenceCmd) {
     match command {
         // These commands need the Bridge's admitted, profile-scoped feature publication.
@@ -121,7 +128,7 @@ pub(super) fn execute(command: PreferenceCmd) {
             // the theme shows at once; the write lands behind it
             let mut next = plx_plex::plex::session::peek().plx().clone();
             change(&mut next, value);
-            plx_ui::plx_look::themes::set(&next.theme);
+            show(&next);
             let _ = plx_base::storage_worker::submit_retained(move || {
                 let _ = reply.send(plx_plex::plex::session::set_plx(|plx| change(plx, value)));
                 plx_machine::present::wake_from_worker();
