@@ -205,7 +205,7 @@ struct Header {
 
 fn header(top: f32) -> Header {
     let rule = HeadRule { gap_above: GAP_PATH_RULE, h: widgets::HAIRLINE_H, gap_below: GAP_RULE_BODY };
-    let head = AlertHead::ruled(top, theme::alert::TITLE_LEAD, Some(PATH_H), rule);
+    let head = AlertHead::ruled(top, theme::alert::TITLE_LEAD, (!plx_ui::plx_look::title::TRACKS_NO_PATH).then_some(PATH_H), rule);
     let (Some(rule), Some(body)) = (head.rule, head.body) else {
         unreachable!("a ruled head has its rule and its body marker")
     };
@@ -1086,7 +1086,7 @@ impl TracksPanelScreen {
         }
         // the server's own path for the part. One line, ellipsised, micro, tertiary — it is the
         // panel's subject, not its content, and it can be arbitrarily long.
-        if let Some(path) = hd.head.sub.filter(|_| !d.file.is_empty()) {
+        if let Some(path) = hd.head.sub.filter(|_| !d.file.is_empty() && !plx_ui::plx_look::title::TRACKS_NO_PATH) {
             if let Ok(cs) = CString::new(plx_gfx::text::elide_by(&d.file, cw, false, |t| {
                 measure.width_str(t, theme::size::MICRO, false)
             })) {

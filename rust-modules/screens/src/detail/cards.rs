@@ -24,6 +24,8 @@ pub(super) enum Which {
     Collection,
     Extras,
     Cast,
+    /// PlxTizen fork: a show's seasons as posters (`super::plx_sections`).
+    Season,
 }
 
 impl Which {
@@ -34,15 +36,18 @@ impl Which {
             Which::Collection => "collection",
             Which::Extras => "extras",
             Which::Cast => "cast",
+            Which::Season => "season",
         }
     }
 
     /// The shelf's tile style, the one its group, its placement and its draw all read.
     pub(super) const fn style(self) -> &'static RowStyle {
+        if plx_ui::plx_look::title::SECTIONS { return super::plx_sections::style(self) }
         match self {
             Which::Related | Which::Collection => &RowStyle::HOME,
             Which::Extras => &RowStyle::EPISODE,
             Which::Cast => &RowStyle::CAST,
+            Which::Season => &RowStyle::HOME,
         }
     }
 }
@@ -54,6 +59,7 @@ pub(super) struct Cards<'a> {
     policy: plx_ui::caption_policy::CaptionPolicy,
     which: Which,
     d: &'a Detail,
+    seasons: &'a [PmsMovie],
     key_by_local: &'a HashMap<u32, u32>,
     local_by_key: &'a HashMap<u32, u32>,
     len: usize,
@@ -91,12 +97,14 @@ impl<'a> Cards<'a> {
         key_by_local: &'a HashMap<u32, u32>,
         local_by_key: &'a HashMap<u32, u32>,
     ) -> Self {
-        let mut cards = Self { policy, which, d, key_by_local, local_by_key, len: 0, row_y: 0.0, entry: EntryId(0), press: PressRead::default() };
+        let mut cards = Self { policy, which, d, seasons: &[], key_by_local, local_by_key, len: 0, row_y: 0.0, entry: EntryId(0), press: PressRead::default() };
         let n = match which {
             Which::Related => d.related.len(),
             Which::Collection => collection::len(d),
             Which::Extras => extras::len(d),
+            Which::Cast if plx_ui::plx_look::title::SECTIONS => super::plx_sections::cast_len(d),
             Which::Cast => d.credits_len(),
+            Which::Season => d.seasons.len(),
         };
         // The projections are rebuilt on every landing (`StoreChanged` -> `sync_keys`), but the app
         // pumps the Metadata store and then draws in the same loop turn, one frame before that
@@ -106,6 +114,12 @@ impl<'a> Cards<'a> {
         let keyed = |i: usize| cards.local(i).is_some_and(|local| key_by_local.contains_key(&local));
         cards.len = if n == 0 || keyed(n - 1) { n } else { (0..n).take_while(|&i| keyed(i)).count() };
         cards
+    }
+
+    /// PlxTizen fork: the seasons as rows, which a [`Which::Season`] shelf draws.
+    pub(super) fn with_seasons(mut self, seasons: &'a [PmsMovie]) -> Self {
+        self.seasons = seasons;
+        self
     }
 
     /// Where the shelf's tiles are drawn (`row_y`, in the painter's space) and the frame's press,
@@ -123,6 +137,7 @@ impl<'a> Cards<'a> {
             Which::Collection => collection::elem(i),
             Which::Extras => extras::elem(i),
             Which::Cast => cast::elem(i),
+            Which::Season => super::season::elem(i),
         }
     }
 
@@ -132,6 +147,7 @@ impl<'a> Cards<'a> {
             Which::Collection => collection::locate(local),
             Which::Extras => extras::locate(local),
             Which::Cast => cast::locate(local),
+            Which::Season => super::season::locate(local),
         }
     }
 
@@ -139,6 +155,7 @@ impl<'a> Cards<'a> {
         match self.which {
             Which::Related => &self.d.related,
             Which::Collection => collection::members(self.d),
+            Which::Season => self.seasons,
             Which::Extras | Which::Cast => &[],
         }
     }
@@ -178,13 +195,14 @@ impl<H: Host<Elem = u32>> CardSource<H> for Cards<'_> {
 
     fn art(&self, i: usize) -> Art<'_> {
         match self.which {
-            Which::Related | Which::Collection => Art::Poster(self.movies().get(i).map(tile_facts::of)),
+            Which::Related | Which::Collection | Which::Season => Art::Poster(self.movies().get(i).map(tile_facts::of)),
             Which::Extras => extras::art(self.d, i),
             Which::Cast => cast::art(self.d, i),
         }
     }
 
     fn label(&self, i: usize) -> TileLabel {
+        if plx_ui::plx_look::title::SECTIONS { return TileLabel::default() } // the words stand under every card (`overlay`)
         match self.which {
             // a poster: the one Under posters builder (a missing index is the nameless tile)
             Which::Related | Which::Collection => match self.movies().get(i) {
@@ -193,7 +211,7 @@ impl<H: Host<Elem = u32>> CardSource<H> for Cards<'_> {
             },
             Which::Extras => extras::label(self.d, i),
             // the names are drawn under every headshot (`overlay`), not as the focused block
-            Which::Cast => TileLabel::default(),
+            Which::Cast | Which::Season => TileLabel::default(),
         }
     }
 
@@ -209,6 +227,7 @@ impl<H: Host<Elem = u32>> CardSource<H> for Cards<'_> {
     fn progress(&self, i: usize) -> Option<f32> {
         match self.which {
             Which::Related | Which::Collection => self.movies().get(i).and_then(|m| m.resume_frac()),
+            Which::Season => super::plx_sections::season_progress(self.d, i),
             Which::Extras | Which::Cast => None,
         }
     }
@@ -217,7 +236,7 @@ impl<H: Host<Elem = u32>> CardSource<H> for Cards<'_> {
     /// headshot (`overlay`), so theirs is the credit's name.
     fn a11y_title(&self, i: usize) -> Option<Cow<'_, str>> {
         let title = match self.which {
-            Which::Related | Which::Collection => self.movies().get(i).map(|m| m.title.as_str()),
+            Which::Related | Which::Collection | Which::Season => self.movies().get(i).map(|m| m.title.as_str()),
             Which::Extras => self.d.extras.get(i).map(|e| e.title.as_str()),
             Which::Cast => self.d.credit(i).map(|c| c.tag.as_str()),
         };
@@ -228,7 +247,7 @@ impl<H: Host<Elem = u32>> CardSource<H> for Cards<'_> {
     /// none (a person is not a ratingKey), and neither has a card whose key the server left empty.
     fn subject(&self, i: usize) -> Option<Cow<'_, str>> {
         let rk = match self.which {
-            Which::Related | Which::Collection => self.movies().get(i)?.rk.as_str(),
+            Which::Related | Which::Collection | Which::Season => self.movies().get(i)?.rk.as_str(),
             Which::Extras => self.d.extras.get(i)?.rk.as_str(),
             Which::Cast => return None,
         };
@@ -236,6 +255,9 @@ impl<H: Host<Elem = u32>> CardSource<H> for Cards<'_> {
     }
 
     fn overlay(&self, p: Painter, i: usize, tile: &Tile, measure: &dyn Measure) {
+        if plx_ui::plx_look::title::SECTIONS {
+            return super::plx_sections::draw_under(p, self.which, self.d, i, tile, measure);
+        }
         if self.which != Which::Cast {
             return;
         }

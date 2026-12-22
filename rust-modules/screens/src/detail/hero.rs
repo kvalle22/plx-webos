@@ -54,6 +54,13 @@ pub const ELEM_GO_TO_SHOW: u32 = 8;
 pub const ELEM_MORE: u32 = 9;
 /// The Audio & Subtitles disc: opens the picker for the tracks the page's Play starts with (#1532).
 pub const ELEM_AUDIO_SUBTITLES: u32 = 10;
+// PlxTizen fork: our hero's own controls (`super::plx`)
+pub const ELEM_SUMMARY: u32 = 20; // clear of `failed::RETRY_ELEM`
+pub const ELEM_GO_TO_SEASON: u32 = 21;
+pub const ELEM_AUDIO: u32 = 22;
+pub const ELEM_SUBTITLES: u32 = 23;
+pub const ELEM_UNLIST: u32 = 24;
+pub const ELEM_SHUFFLE: u32 = 25;
 
 /// The hero's one focus group. Local to this screen — nothing outside `screens::detail` ever names
 /// it — so, like `screens::profiles`'s `ROSTER_GROUP`/`FOOTER_GROUP`, any small integer would do;
@@ -115,7 +122,12 @@ pub fn face(ctl: HeroCtl) -> Option<(plx_ui::icons::Icon, &'static CStr)> {
         HeroCtl::Version => Some((VERSION_ICON, select_version_label())),
         HeroCtl::GoToShow => Some((GO_TO_SHOW_ICON, go_to_show_label())),
         HeroCtl::AudioSubtitles => Some((Icon::Audio, audio_subtitles_label())),
-        HeroCtl::Play | HeroCtl::Alt | HeroCtl::More | HeroCtl::Watchlist | HeroCtl::MarkWatched | HeroCtl::MarkUnwatched => None,
+        // PlxTizen fork: rows of our ⋯ bar
+        HeroCtl::Watchlist if plx_ui::plx_look::title::HERO => Some((Icon::Bookmark, plx_os::i18n::msg::watchlist_action_add_c())),
+        HeroCtl::Unlist => Some((Icon::BookmarkFill, plx_os::i18n::msg::watchlist_action_remove_c())),
+        HeroCtl::Alt if plx_ui::plx_look::title::HERO => Some((Icon::Collection, alt_label())),
+        HeroCtl::Play | HeroCtl::Alt | HeroCtl::More | HeroCtl::Watchlist | HeroCtl::MarkWatched | HeroCtl::MarkUnwatched
+        | HeroCtl::Summary | HeroCtl::GoToSeason | HeroCtl::Audio | HeroCtl::Subtitles | HeroCtl::Shuffle => None,
     }
 }
 
@@ -151,6 +163,18 @@ pub enum HeroCtl {
     AudioSubtitles,
     /// The remaining item actions, through the shared item menu.
     More,
+    /// PlxTizen fork: the summary, which opens the About sheet.
+    Summary,
+    /// PlxTizen fork: an episode's link to its season.
+    GoToSeason,
+    /// PlxTizen fork: the audio track Play starts with; opens the list.
+    Audio,
+    /// PlxTizen fork: the subtitles Play starts with; opens the list.
+    Subtitles,
+    /// PlxTizen fork: ⋯'s Remove from Watchlist (its Add is [`HeroCtl::Watchlist`]).
+    Unlist,
+    /// PlxTizen fork: a season's Shuffle (`super::plx_season`).
+    Shuffle,
 }
 
 impl HeroCtl {
@@ -168,6 +192,12 @@ impl HeroCtl {
             HeroCtl::Version => ELEM_VERSION,
             HeroCtl::AudioSubtitles => ELEM_AUDIO_SUBTITLES,
             HeroCtl::More => ELEM_MORE,
+            HeroCtl::Summary => ELEM_SUMMARY,
+            HeroCtl::GoToSeason => ELEM_GO_TO_SEASON,
+            HeroCtl::Audio => ELEM_AUDIO,
+            HeroCtl::Subtitles => ELEM_SUBTITLES,
+            HeroCtl::Unlist => ELEM_UNLIST,
+            HeroCtl::Shuffle => ELEM_SHUFFLE,
         }
     }
     /// The inverse of [`elem`](Self::elem) — `None` for any `u32` outside the ten identities
@@ -186,6 +216,12 @@ impl HeroCtl {
             ELEM_VERSION => Some(HeroCtl::Version),
             ELEM_AUDIO_SUBTITLES => Some(HeroCtl::AudioSubtitles),
             ELEM_MORE => Some(HeroCtl::More),
+            ELEM_SUMMARY => Some(HeroCtl::Summary),
+            ELEM_GO_TO_SEASON => Some(HeroCtl::GoToSeason),
+            ELEM_AUDIO => Some(HeroCtl::Audio),
+            ELEM_SUBTITLES => Some(HeroCtl::Subtitles),
+            ELEM_UNLIST => Some(HeroCtl::Unlist),
+            ELEM_SHUFFLE => Some(HeroCtl::Shuffle),
             _ => None,
         }
     }
@@ -198,7 +234,7 @@ impl HeroCtl {
     /// none of them, so none owns a focus stop there. The Play Version disc is not one: it only
     /// opens the list, whose own rows are disabled in that state (`versions_panel`).
     pub const fn starts_playback(self) -> bool {
-        matches!(self, HeroCtl::Play | HeroCtl::Restart | HeroCtl::Trailer)
+        matches!(self, HeroCtl::Play | HeroCtl::Restart | HeroCtl::Trailer | HeroCtl::Shuffle)
     }
     /// Does pressing this control WRITE to the household's account? The bookmark disc adds or
     /// removes the title on the plex.tv Watchlist, and the watched toggle in either face marks it
@@ -210,7 +246,7 @@ impl HeroCtl {
     /// own seat, which every frame moves to `DetailScreen::default_elem` until the viewer acts at it
     /// (`DetailScreen::provisional` lists the acts).
     pub const fn writes_account(self) -> bool {
-        matches!(self, HeroCtl::Watchlist | HeroCtl::MarkWatched | HeroCtl::MarkUnwatched)
+        matches!(self, HeroCtl::Watchlist | HeroCtl::Unlist | HeroCtl::MarkWatched | HeroCtl::MarkUnwatched)
     }
     /// **The control's accessibility word** (`detail.hero.<word>`): one static word per variant, never
     /// derived from the label, which changes with the item (Play wears "Resume" mid-title: both are
@@ -228,12 +264,18 @@ impl HeroCtl {
             HeroCtl::Version => "version",
             HeroCtl::AudioSubtitles => "audio_subtitles",
             HeroCtl::More => "more",
+            HeroCtl::Summary => "summary",
+            HeroCtl::GoToSeason => "go_to_season",
+            HeroCtl::Audio => "audio",
+            HeroCtl::Subtitles => "subtitles",
+            HeroCtl::Unlist => "unlist",
+            HeroCtl::Shuffle => "shuffle",
         }
     }
     /// The inverse of [`a11y_name`](Self::a11y_name): the control a word names, whether the row
     /// shows it or not (the caller checks that).
     pub fn of_a11y_name(word: &str) -> Option<Self> {
-        const ALL: [HeroCtl; 11] = [
+        const ALL: [HeroCtl; 17] = [
             HeroCtl::Play,
             HeroCtl::Restart,
             HeroCtl::Trailer,
@@ -245,6 +287,12 @@ impl HeroCtl {
             HeroCtl::Version,
             HeroCtl::AudioSubtitles,
             HeroCtl::More,
+            HeroCtl::Summary,
+            HeroCtl::GoToSeason,
+            HeroCtl::Audio,
+            HeroCtl::Subtitles,
+            HeroCtl::Unlist,
+            HeroCtl::Shuffle,
         ];
         ALL.into_iter().find(|ctl| ctl.a11y_name() == word)
     }
@@ -276,6 +324,12 @@ pub struct HeroSet {
     pub trailer: bool,
     pub alt: bool,
     pub mark: PosterMark,
+    // PlxTizen fork (`super::plx`): what our hero has besides
+    pub audio: bool,
+    pub subtitles: bool,
+    pub summary: bool,
+    pub go_season: bool,
+    pub more: bool,
 }
 
 /// How many round buttons follow Play/Resume. A page with more actions than this shows
@@ -351,6 +405,7 @@ pub fn overflow_ctls(set: HeroSet) -> ([HeroCtl; MAX_ACTIONS], usize) {
 /// the disc positions intact as its result lands. The hidden Trailer (never set by the page today)
 /// sits after the round buttons and does not count.
 pub fn hero_ctls(set: HeroSet) -> ([HeroCtl; MAX_CTLS], usize) {
+    if plx_ui::plx_look::title::HERO { return super::plx::row(set) }
     let mut v = [HeroCtl::Play; MAX_CTLS];
     let mut n = 1;
     let (all, count) = actions(set);
@@ -596,6 +651,7 @@ pub const fn disc_slot(ctl: HeroCtl) -> Option<usize> {
         HeroCtl::GoToShow => Some(4),
         HeroCtl::AudioSubtitles => Some(5),
         HeroCtl::Play | HeroCtl::Alt | HeroCtl::Watchlist | HeroCtl::More => None,
+        HeroCtl::Summary | HeroCtl::GoToSeason | HeroCtl::Audio | HeroCtl::Subtitles | HeroCtl::Unlist | HeroCtl::Shuffle => None,
     }
 }
 
@@ -661,7 +717,7 @@ fn control_widths(set: HeroSet, cw: HeroWidths) -> ([f32; MAX_CTLS], usize) {
             HeroCtl::Alt => cw.alt,
             // no verb to unfurl: a circle at every instant
             HeroCtl::Watchlist | HeroCtl::More => CD,
-            disc => cw.disc[disc_slot(*disc).expect("every other control is a disc")],
+            disc => disc_slot(*disc).map_or(CD, |slot| cw.disc[slot]),
         };
     }
     (widths, n)
@@ -1228,6 +1284,7 @@ mod tests {
             trailer,
             alt,
             mark,
+            ..Default::default()
         }
     }
 
@@ -1715,6 +1772,7 @@ mod tests {
             trailer: false,
             alt: false,
             mark: PosterMark::Watched,
+            ..Default::default()
         };
         let (controls, n) = hero_ctls(set);
         assert_eq!(
@@ -1736,6 +1794,7 @@ mod tests {
             trailer: false,
             alt: false,
             mark: PosterMark::None,
+            ..Default::default()
         };
         let with = HeroSet {
             watchlist: true,
@@ -1764,6 +1823,7 @@ mod tests {
                     trailer,
                     alt,
                     mark: PosterMark::InProgress,
+                    ..Default::default()
                 };
                 let (controls, n) = hero_ctls(set);
                 assert!(controls[..n].iter().all(|ctl| matches!(
@@ -1902,6 +1962,7 @@ mod tests {
             trailer: false,
             alt: false,
             mark: PosterMark::None,
+            ..Default::default()
         };
         let wide = HeroSet {
             delete: false,
@@ -1914,6 +1975,7 @@ mod tests {
             trailer: false,
             alt: true,
             mark: PosterMark::None,
+            ..Default::default()
         };
         assert_eq!(ctl_at(compact, 1), Some(HeroCtl::Watchlist));
         assert_eq!(ctl_at(compact, 2), Some(HeroCtl::MarkWatched));
@@ -1936,6 +1998,7 @@ mod tests {
             trailer: false,
             alt: true,
             mark: PosterMark::None,
+            ..Default::default()
         };
         let widths = HeroWidths {
             pill: 210.0,
@@ -2024,6 +2087,7 @@ mod tests {
             trailer: false, // previews replaced the Trailer disc
             alt: true,
             mark: PosterMark::InProgress,
+            ..Default::default()
         };
         for language in SHIPPED {
             let _guard = language_on_this_thread_for_test(language);
@@ -2059,6 +2123,7 @@ mod tests {
             trailer: true,
             alt: true,
             mark: PosterMark::Watched,
+            ..Default::default()
         };
         let caps = disc_caps(&measure, wide, [1.0; DISCS], true);
         let (_, n) = hero_ctls(wide);
@@ -2088,6 +2153,7 @@ mod tests {
             trailer: true,
             alt: false,
             mark: PosterMark::Watched,
+            ..Default::default()
         };
         let caps = disc_caps(&measure, roomy, [1.0; DISCS], false);
         assert!(caps[1] > CD, "Trailer unfurls when the row has room");
@@ -2120,6 +2186,7 @@ mod tests {
             trailer: true,
             alt: true,
             mark: PosterMark::Watched,
+            ..Default::default()
         };
         assert_eq!(disc_caps(&HugeMeasure, set, [1.0; DISCS], true), [CD; DISCS]);
     }
@@ -2165,6 +2232,7 @@ mod tests {
             trailer: true,
             alt: true,
             mark: PosterMark::InProgress,
+            ..Default::default()
         };
         let (_, n) = hero_ctls(set);
         let last = hero_btn_rect_at(
@@ -2464,7 +2532,7 @@ mod tests {
             for version in [false, true] {
               for tracks in [false, true] {
                 for mark in [PosterMark::None, PosterMark::InProgress, PosterMark::Watched] {
-                    let set = HeroSet { delete: false, play_trailer: false, watchlist: false, version, tracks, restart, trailer: false, alt: false, mark, go_show: true };
+                    let set = HeroSet { delete: false, play_trailer: false, watchlist: false, version, tracks, restart, trailer: false, alt: false, mark, go_show: true, ..Default::default() };
                     for language in SHIPPED {
                         let _guard = language_on_this_thread_for_test(language);
                         let mut unfurl = [0.0; DISCS];
@@ -2493,7 +2561,7 @@ mod tests {
                 if restart && version {
                     continue;
                 }
-                let set = HeroSet { delete: false, play_trailer: false, watchlist: false, version, tracks: true, restart, trailer: false, alt: false, mark: PosterMark::None, go_show: false };
+                let set = HeroSet { delete: false, play_trailer: false, watchlist: false, version, tracks: true, restart, trailer: false, alt: false, mark: PosterMark::None, go_show: false, ..Default::default() };
                 for language in SHIPPED {
                     let _guard = language_on_this_thread_for_test(language);
                     let mut unfurl = [0.0; DISCS];
