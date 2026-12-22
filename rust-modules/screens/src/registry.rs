@@ -1682,6 +1682,8 @@ impl<H: AppLike<Memory = PageMemory> + ScreenInputsLike> ContentLike for H {}
 /// A host publishing the Person model borrowed from its concrete store owner for this frame.
 pub trait PersonLike: AppLike + ScreenInputsLike + Sized {
     fn person<'a>(cx: &Cx<'a, Self>) -> plx_data::person::PersonView<'a>;
+    /// PlxTizen fork: the local calendar date (year, month, day), for an age.
+    fn today(_cx: &Cx<'_, Self>) -> Option<[i32; 3]> { None }
 }
 
 pub trait CollectionLike: AppLike + ScreenInputsLike + Sized {

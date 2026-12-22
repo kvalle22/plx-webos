@@ -415,18 +415,21 @@ pub struct Geom {
     /// The grid shows a sort value under every poster ([`card_row::SortValue`]): a collapsed row
     /// keeps [`card_row::SORT_VALUE_ROW_GAP`] under its posters instead of 40 px.
     pub value_line: bool,
+    /// PlxTizen fork: a style's own air under each row ([`RowStyle::under_tile`]), 0 for the standard one.
+    pub air: f32,
 }
 
 impl Geom {
     #[cfg(test)]
-    pub const DEFAULT: Self = Self { cols: COLS, left: MARGIN_X, w: CARD_W, h: CARD_H, gap: GAP, value_line: false };
+    pub const DEFAULT: Self = Self { cols: COLS, left: MARGIN_X, w: CARD_W, h: CARD_H, gap: GAP, value_line: false, air: 0.0 };
 
     pub const fn of(cols: usize, left: f32, style: &RowStyle) -> Self {
-        Self { cols, left, w: style.w, h: style.h, gap: style.gap, value_line: false }
+        Self { cols, left, w: style.w, h: style.h, gap: style.gap, value_line: false, air: style.under_tile }
     }
 
     /// A COLLAPSED row's pitch.
     pub fn pitch(&self) -> f32 {
+        if self.air > 0.0 { return self.h + self.air; }
         self.h + if self.value_line { card_row::SORT_VALUE_ROW_GAP }
             else { LABEL_BAND_COLLAPSED + UNDER_LABEL_AIR }
     }

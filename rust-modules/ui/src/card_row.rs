@@ -109,9 +109,15 @@ impl RowStyle {
     /// The furthest a row of `n` cells scrolls: the content past the viewport, 0 for a row that
     /// fits whole.
     pub fn max_scroll(&self, n: usize) -> f32 {
-        let viewport = SCR_W - 2.0 * self.margin_x;
-        (n as f32 * (self.w + self.gap) - self.gap - viewport).max(0.0)
+        (n as f32 * (self.w + self.gap) - self.gap - self.viewport()).max(0.0)
     }
+
+    /// PlxTizen fork: is this our small tile ([`RowStyle::PLX_SMALL`], whatever its left edge)?
+    fn plx_small(&self) -> bool { self.w == Self::PLX_SMALL.w }
+
+    /// The width a row scrolls in. A small-tile row may start far from the left edge (the person page's
+    /// right column); it still ends at the screen's own margin.
+    fn viewport(&self) -> f32 { SCR_W - self.margin_x - if self.plx_small() { MARGIN_X } else { self.margin_x } }
 
     /// This style with its adopted seat growing from rest ([`RowStyle::seat_grows`]).
     pub const fn with_growing_seat(self) -> RowStyle {
@@ -175,15 +181,16 @@ impl RowStyle {
         heading_rise: 15.0, // clear of the zoomed poster's top
         ..RowStyle::HOME
     };
-    /// PlxTizen fork: the small tile of our Search and person page (style.css `.stile`): 182x274, 205 apart, a
-    /// white ring and no zoom. Its two lines stand under EVERY tile: draw them with `plx_widgets::small_label`.
+    /// PlxTizen fork: the small tile of our Search and person page (style.css `.stile`): 182x274, 205 apart, 1.07
+    /// under focus. Its white ring and the two lines under EVERY tile are the source's `overlay`:
+    /// `plx_widgets::small_tile`. A row of them keeps the focused tile first until its end is on screen.
     pub const PLX_SMALL: RowStyle = RowStyle {
         w: 182.0,
         h: 274.0,
         gap: 23.0,
         radius: 9.7,
-        focus_scale: 1.0,
-        rim: Some(Rim { width: 5.0, ink: [1.0; 4] }),
+        focus_scale: 1.07,
+        under_tile: 67.0,
         ..RowStyle::HOME
     };
     /// **A shelf of Live TV channel plates** (the handoff's Recent channels, and the Channels shelf): 250 x 140 on HOME's pitch, so a
@@ -556,7 +563,7 @@ impl CardRow {
     /// The scroll offset [`scroll_into_view`] wants for `focused` — what `update` steers the
     /// spring to and `settle_lag` measures the live offset against.
     fn scroll_target(&self, focused: usize, n: usize, sty: &RowStyle) -> f32 {
-        let vw = SCR_W - 2.0 * sty.margin_x;
+        let vw = sty.viewport();
         row_scroll(self.scroll_x.pos, focused, n, sty, vw)
     }
     /// Cell `i`'s live focus-pop scale. Cells inside the spring array own a spring each; every cell
@@ -760,9 +767,9 @@ pub fn scroll_into_view(cur: f32, fc: usize, n: usize, w: f32, gap: f32, vw: f32
 }
 
 /// Where a row of style `sty` scrolls for focused card `fc`: [`scroll_into_view`], but PlxTizen's Home
-/// keeps the focused poster in the first slot until the row's end is on screen (LG-PLAN §3.5).
+/// (and our small tiles) keeps the focused poster in the first slot until the row's end is on screen (LG-PLAN §3.5).
 pub fn row_scroll(cur: f32, fc: usize, n: usize, sty: &RowStyle, vw: f32) -> f32 {
-    if sty.label_drop != Some(crate::plx_look::HOME_LABEL_DROP) {
+    if sty.label_drop != Some(crate::plx_look::HOME_LABEL_DROP) && !sty.plx_small() {
         return scroll_into_view(cur, fc, n, sty.w, sty.gap, vw);
     }
     let slot = sty.w + sty.gap;
@@ -859,7 +866,7 @@ pub fn heading_clearance(focused: Option<usize>, sty: &RowStyle, scroll: f32) ->
 #[inline]
 pub fn heading_lift_of(sty: &RowStyle, live: f32) -> f32 {
     // PlxTizen's Home: the heading always stands clear of the zoom, so it never moves.
-    if sty.label_drop == Some(crate::plx_look::HOME_LABEL_DROP) { return sty.heading_rise }
+    if sty.label_drop == Some(crate::plx_look::HOME_LABEL_DROP) || sty.plx_small() { return sty.heading_rise }
     live.max(sty.heading_rise)
 }
 // ---- the shelf HEADING, shared by every screen that draws a shelf --------------------------
