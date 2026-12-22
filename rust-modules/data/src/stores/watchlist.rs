@@ -1280,6 +1280,33 @@ impl WatchlistView<'_> {
         self.store.state.resolved.get(&(sid, rk.to_owned())).copied()
     }
 
+    /// PlxTizen fork: Home's Watchlist row, the list's own order (newest first) whatever the page's
+    /// options say. A title on no server keeps its catalog guid as `rk` and draws through
+    /// [`Self::art_server`]; a press opens its catalog page.
+    /// ponytail: one shelf window of titles, the Watchlist tab has the rest.
+    pub fn home_tiles(&self) -> Vec<Arc<crate::pms::PmsMovie>> {
+        let s = &self.store.state;
+        let art = self.art_server();
+        s.rows.iter().enumerate().filter(|(_, row)| s.members.contains(&row.hex)).filter_map(|(i, row)| {
+            let copy = self.store.copy_of(i);
+            let facts = copy.and_then(|c| s.facts.get(&(c.server_id, c.rating_key)).copied()).unwrap_or_default();
+            Some(Arc::new(crate::pms::PmsMovie {
+                sid: copy.map(|c| c.server_id).or(art)?,
+                rk: copy.map_or_else(|| row.guid.clone(), |c| c.rating_key.to_string()),
+                title: row.title.clone(),
+                year: row.year.unwrap_or(0),
+                thumb: row.thumb.clone(),
+                kind: match row.kind { Kind::Movie => crate::pms::KIND_MOVIE, Kind::Show => crate::pms::KIND_SHOW },
+                guid: Some(row.hex),
+                resume_ms: facts.resume_ms,
+                dur_ns: facts.dur_ms.saturating_mul(1_000_000),
+                watched: facts.watched,
+                unwatched: !facts.watched && facts.resume_ms <= 0,
+                ..Default::default()
+            }))
+        }).take(crate::pms::MAX_SHELF_ITEMS).collect()
+    }
+
     /// Is this catalog id on the watchlist, intents in flight included?
     pub fn is_member(&self, hex: &[u8; 12]) -> bool {
         self.store.state.members.contains(hex)

@@ -58,6 +58,10 @@ const WINDOW_AHEAD: usize = 36;
 pub(crate) struct Feed {
     /// The mounted page the rest was sent to; a new instance is sent everything again.
     instance: Option<InstanceId>,
+    /// PlxTizen fork: Home's Watchlist row, the store generation it was built from, and its revision.
+    home_tiles: Vec<std::sync::Arc<plx_data::pms::PmsMovie>>,
+    home_from: Option<u32>,
+    home_revision: u32,
     /// The store generation the rows were built from.
     generation: Option<u32>,
     list: Option<ListState>,
@@ -135,7 +139,33 @@ fn matched_facts(facts: plx_data::stores::watchlist::TileFacts, listing: plx_ple
     }
 }
 
+impl Feed {
+    pub(crate) fn home(&self) -> (&[std::sync::Arc<plx_data::pms::PmsMovie>], u32) { (&self.home_tiles, self.home_revision) }
+
+    /// A feed for another page instance: everything from nothing but what outlives the page.
+    fn renewed(&mut self, instance: Option<InstanceId>) -> Self {
+        Feed { instance, reread_at: self.reread_at, home_tiles: std::mem::take(&mut self.home_tiles),
+            home_from: self.home_from, home_revision: self.home_revision, ..Feed::default() }
+    }
+}
+
 impl Bridge<'_> {
+    /// PlxTizen fork: keep Home's Watchlist row on what the store holds; the list is read for Home
+    /// once, when nobody has read it.
+    fn home_watchlist_feed(&mut self, d: &mut Dispatcher<AppHost>) {
+        if !plx_ui::plx_look::HOME_WATCHLIST_ROW || d.top_arg() != Some(&AppArg::Home) { return; }
+        self.watchlist_open_if_idle();
+        let store = &self.stores.watchlist;
+        let feed = &mut self.retained.watchlist;
+        if feed.home_from == Some(store.gen()) { return; }
+        feed.home_from = Some(store.gen());
+        let tiles = store.view().home_tiles();
+        if tiles == feed.home_tiles { return; }
+        feed.home_tiles = tiles;
+        feed.home_revision = feed.home_revision.wrapping_add(1);
+        note_feed_landing(d, StoreId::Watchlist);
+    }
+
     /// The page mounted on the stack, if any: its instance and the screen itself.
     fn watchlist_page<'a>(d: &'a mut Dispatcher<AppHost>) -> Option<(InstanceId, &'a mut WatchlistScreen)> {
         let id = d.nav.tabs.stack.entries.iter().find(|e| e.arg == AppArg::Watchlist)?.id;
@@ -148,6 +178,7 @@ impl Bridge<'_> {
     /// Once a frame, route-unconditional: open the store for a page that just mounted, hand the
     /// page what changed, keep the hold window on the focus, and spend an owed re-read.
     pub(crate) fn watchlist_feed(&mut self, d: &mut Dispatcher<AppHost>) {
+        self.home_watchlist_feed(d);
         let store = &mut self.stores.watchlist;
         let feed = &mut self.retained.watchlist;
         let now = crate::app::clock::now();
@@ -163,13 +194,13 @@ impl Bridge<'_> {
         let Some((instance, screen)) = Self::watchlist_page(d) else {
             // Popped: the next page starts from nothing, and the store's hold window is empty.
             if feed.instance.take().is_some() {
-                *feed = Feed { reread_at: feed.reread_at, ..Feed::default() };
+                *feed = feed.renewed(None);
                 store.run(WatchlistCmd::Window { wanted: 0..0 });
             }
             return;
         };
         if feed.instance != Some(instance) {
-            *feed = Feed { instance: Some(instance), reread_at: feed.reread_at, ..Feed::default() };
+            *feed = feed.renewed(Some(instance));
             store.run_with_input(WatchlistCmd::Open, &Self::watchlist_input());
         }
         // The window follows the focus (the page's own cursor, a reserved cell past the loaded

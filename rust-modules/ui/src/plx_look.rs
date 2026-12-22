@@ -46,3 +46,5 @@ pub const GRAPHITE_MID: [f32; 4] = [0.137, 0.145, 0.161, 1.0];
 pub const GRAPHITE_FOOT: [f32; 4] = [0.102, 0.106, 0.122, 1.0];
 /// The watched mark: a white disc with a black ✓ (LG-PLAN §3.6), instead of a bare tick on a veil.
 pub const WATCHED_DISC: bool = true;
+/// The Watchlist as Home's last row (LG-PLAN §3.4), in the slot upstream gives Live TV's recent channels.
+pub const HOME_WATCHLIST_ROW: bool = true;

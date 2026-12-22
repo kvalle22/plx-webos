@@ -216,7 +216,9 @@ fn typed_search_path(query: &str, kind: SearchKind, req: PageReq) -> String {
 }
 
 fn home_hubs_path(count: i64) -> String {
-    QueryBuilder::new("/hubs").int("count", count).int("excludeContinueWatching", 1).build()
+    // PlxTizen fork: no `excludeContinueWatching=1`. PMS drops `home.popular` ("Popular in Your Libraries") with
+    // the deck, and the projection skips `home.continue` / `home.ondeck` itself.
+    QueryBuilder::new("/hubs").int("count", count).build()
 }
 
 fn library_hubs_path(section_key: i64, count: i64) -> String {
@@ -332,7 +334,7 @@ mod tests {
         use super::super::paging::paged_path;
         let req = PageReq { start: 32, size: 16 };
         assert_eq!(paged_path(&home_hubs_path(12), req),
-            "/hubs?count=12&excludeContinueWatching=1&X-Plex-Container-Start=32&X-Plex-Container-Size=16");
+            "/hubs?count=12&X-Plex-Container-Start=32&X-Plex-Container-Size=16");
         assert_eq!(paged_path(&library_hubs_path(3, 12), req),
             "/hubs/sections/3?count=12&X-Plex-Container-Start=32&X-Plex-Container-Size=16");
     }

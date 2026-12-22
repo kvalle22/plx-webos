@@ -201,6 +201,56 @@ pub struct PmsMovie {
     /// to caption a library grid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort_info: Option<SortInfo>,
+    /// PlxTizen fork: how many new episodes this Recently Added tile stands for ([`tidy_recent`]);
+    /// 0 on every other row. Not recorded.
+    #[serde(skip)]
+    pub new_episodes: u32,
+}
+
+/// PlxTizen fork: the fewest new episodes a tile is badged with (plx-tizen `newepisodes.ts` NEW_MIN).
+const NEW_MIN: u32 = 3;
+/// ...and how long before a season tile's own date an episode still counts as new, in seconds.
+const NEW_WINDOW: i64 = 86_400;
+
+/// PlxTizen fork: a Recently Added row says how many new episodes a tile stands for. Three or more
+/// loose episodes of one show become one show tile where the first stood; a season tile asks the
+/// server (`count(season, since)`; no answer, no badge).
+/// ponytail: grouped within the window held, so a run split over two pages can leave loose episodes.
+fn tidy_recent(shelf: &mut Shelf, count: &mut dyn FnMut(&str, i64) -> Option<u32>) {
+    if !plx_plex::plex::hub_title::is_recently_added_hub(&shelf.hub_id) { return; }
+    // A show tile made on an earlier page takes the later page's episodes of that show with it.
+    let mut shows: std::collections::HashMap<String, (u32, bool)> = Default::default();
+    for m in &shelf.items {
+        if m.kind == KIND_EPISODE && !m.show_rk.is_empty() { shows.entry(m.show_rk.clone()).or_default().0 += 1; }
+        if m.kind == KIND_SHOW && m.new_episodes > 0 {
+            let show = shows.entry(m.rk.clone()).or_default();
+            *show = (show.0 + m.new_episodes, true);
+        }
+    }
+    let paired = shelf.positions.len() == shelf.items.len();
+    let positions = std::mem::take(&mut shelf.positions);
+    let mut placed = std::collections::HashSet::new();
+    for (i, mut m) in std::mem::take(&mut shelf.items).into_iter().enumerate() {
+        let show = if m.kind == KIND_EPISODE { &m.show_rk } else { &m.rk };
+        let group = shows.get(show).filter(|(n, made)| *n >= NEW_MIN && (m.kind == KIND_EPISODE || (*made && m.kind == KIND_SHOW))).map(|g| g.0);
+        if let Some(n) = group {
+            if !placed.insert(show.clone()) { continue; }
+            m = if m.kind == KIND_SHOW {
+                Arc::new(PmsMovie { new_episodes: n, ..(*m).clone() })
+            } else {
+                Arc::new(PmsMovie { sid: m.sid, sec: m.sec, rk: m.show_rk.clone(), kind: KIND_SHOW, new_episodes: n,
+                    title: if m.show_title.is_empty() { m.title.clone() } else { m.show_title.clone() },
+                    thumb: m.thumb.clone(), art: m.art.clone(), rating: m.rating.clone(), guid: m.show_guid, unwatched: true,
+                    blur: m.blur, has_blur: m.has_blur, ..Default::default() })
+            };
+        } else if m.kind == KIND_SEASON && m.new_episodes == 0 && m.leaf_count.is_some_and(|n| n >= NEW_MIN) {
+            let new = m.added_at.and_then(|at| count(&m.rk, at - NEW_WINDOW)).filter(|n| *n >= NEW_MIN);
+            if let Some(n) = new { Arc::make_mut(&mut m).new_episodes = n; }
+        }
+        shelf.items.push(m);
+        if paired { shelf.positions.push(positions[i]); }
+    }
+    if !paired { shelf.positions = positions; }
 }
 
 // Remote derive keeps the field rules in one place while allowing non-inlined trait entry
@@ -967,6 +1017,14 @@ impl<'a> HubsView<'a> {
             self.extra = Some(ExtraShelf { at, id, title, items, revision });
         }
         self
+    }
+
+    /// PlxTizen fork: [`Self::with_shelf`] as the page's LAST row, wherever Live TV would stand.
+    pub fn with_last_shelf(self, id: &'a str, title: &'a str, items: &'a [Arc<PmsMovie>], revision: u32) -> Self {
+        let last = self.data.hubs.len();
+        let mut view = self.with_shelf(id, title, items, revision);
+        if let Some(extra) = &mut view.extra { extra.at = last; }
+        view
     }
 
     /// Generation of the underlying `HubsStore` catalog (`state.catalog_gen`), excluding any
@@ -3044,7 +3102,7 @@ pub(crate) fn movie_bytes(m: &PmsMovie) -> usize {
         show_guid: _, season_index: _, show_title, ep_index: _, unwatched: _, watched: _, aired,
         child_count: _, subtype, smart: _, genre, secondary_genre, video_resolution, hdr: _,
         dolby_vision: _, audience_rating: _, leaf_count: _, viewed_leaf_count: _, added_at: _,
-        versions, sort_info,
+        versions, sort_info, new_episodes: _,
     } = m;
     let versions_bytes = versions.capacity() * std::mem::size_of::<MediaVersion>()
         + versions.iter().map(|v| {
@@ -3608,6 +3666,13 @@ impl HubRequest {
     /// The request's IO body: read the server through `client`, which is the registry's object for
     /// [`HubRequest::server`]'s key. `None` is a failed read, never "the server returned nothing".
     fn fetch(&self, client: &'static plx_plex::plex::Client) -> Option<SourceBuild> {
+        let mut build = self.fetch_rows(client)?;
+        for shelf in &mut build.shelves { tidy_recent(shelf, &mut |season, since| client.children_added_since(season, since)); }
+        Some(build)
+    }
+
+    /// [`Self::fetch`] as the server sent the rows.
+    fn fetch_rows(&self, client: &'static plx_plex::plex::Client) -> Option<SourceBuild> {
         match &self.page {
             Some(page) if page.id == DECK_ID => {
                 let (mut lane, hidden) = self.lane.clone()?;
@@ -5783,3 +5848,24 @@ mod sort_info_tests {
 #[cfg(test)]
 #[path = "pms/captured_inputs_tests.rs"]
 mod captured_inputs_tests;
+
+#[cfg(test)]
+mod tidy_recent_tests {
+    use super::*;
+
+    #[test]
+    fn three_loose_episodes_become_one_counted_show_and_a_season_asks_the_server() {
+        let card = |rk: &str, kind, show: &str| Arc::new(PmsMovie { rk: rk.into(), kind, show_rk: show.into(),
+            show_title: show.to_uppercase(), leaf_count: Some(9), added_at: Some(100_000), ..Default::default() });
+        let mut shelf = Shelf { title: String::new(), hub_id: "home.television.recent".into(), key: String::new(),
+            items: vec![card("1", KIND_EPISODE, "a"), card("2", KIND_EPISODE, "b"), card("3", KIND_EPISODE, "a"),
+                card("4", KIND_SEASON, "c"), card("5", KIND_EPISODE, "a")],
+            positions: vec![0, 1, 2, 3, 4], total: 5, offset: 0, end: 5, more: false, shown: 0, row: Default::default(),
+            epoch: 0, library: ShelfLibrary::Unknown, shape: ShelfShape::Unknown };
+        tidy_recent(&mut shelf, &mut |season, since| { assert_eq!((season, since), ("4", 100_000 - NEW_WINDOW)); Some(4) });
+        let got: Vec<_> = shelf.items.iter().map(|m| (m.rk.as_str(), m.kind, m.new_episodes)).collect();
+        assert_eq!(got, [("a", KIND_SHOW, 3), ("2", KIND_EPISODE, 0), ("4", KIND_SEASON, 4)]);
+        assert_eq!(shelf.positions, [0, 1, 3]);
+        assert_eq!(shelf.items[0].title, "A");
+    }
+}

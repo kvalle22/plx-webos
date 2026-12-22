@@ -207,7 +207,7 @@ fn movie(m: &PmsMovie, w: &mut impl Sink) {
         subtype: _, smart: _, genre: _, secondary_genre: _, video_resolution: _, hdr: _, dolby_vision: _, audience_rating: _,
         leaf_count: _, viewed_leaf_count: _, added_at: _,
         // a listing's versions only feed the item menu's row, which the menu captures at open
-        versions: _, edition: _, sort_info: _,
+        versions: _, edition: _, sort_info: _, new_episodes: _,
         // The logo version is paint state. Keep the canonical hash of existing recordings.
         logo: _ } = m;
     w.u32(sid.raw().into()); w.u64(*sec as u64); w.text(title); w.u32(*year as u32);

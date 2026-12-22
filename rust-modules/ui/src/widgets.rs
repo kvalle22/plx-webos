@@ -1549,6 +1549,22 @@ pub fn watched_mark(p: Painter, card: Rect, rad: f32) {
     corner_mark(p, card, rad, crate::icons::Icon::Check);
 }
 
+/// PlxTizen fork: how many new episodes a Recently Added tile stands for, a dark pill at its top left
+/// (plx-tizen style.css `.tile-eds`). It rides the focus zoom, as the tile's other marks do.
+pub fn plx_new_episodes(p: Painter, card: Rect, count: u32, measure: &dyn plx_machine::machine::Measure) {
+    let k = card.w / crate::consts::CARD_W;
+    let (run, w) = measure.fit_line_measured(&count.to_string(), f32::INFINITY, 16, true);
+    let pill = Rect::new(card.x + 13.0 * k, card.y + 11.0 * k, (6.5 + 19.5 + 4.3 + 9.7) * k + w, 28.0 * k);
+    p.rrect(pill, pill.h * 0.5, pill.h * 0.5, [0.0, 0.0, 0.0, 0.6]);
+    // three lines, the last one short
+    for (i, len) in [16.0, 16.0, 10.0].into_iter().enumerate() {
+        let line = Rect::new(pill.x + 8.0 * k, pill.cy() + (i as f32 - 1.0) * 5.0 * k - 1.1 * k, len * 0.95 * k, 2.2 * k);
+        p.rrect(line, line.h * 0.5, line.h * 0.5, [1.0; 4]);
+    }
+    let y = plx_gfx::text::text_vcenter_y(16, 1, pill.cy());
+    p.text(run.as_ptr(), pill.x + 30.3 * k, y, 16, [1.0; 4], 0, 1);
+}
+
 /// **A tile's one corner mark**: the veil, then `icon` bare over it in the tick's slot. The watched
 /// tick is this with `Icon::Check`; the Watchlist's unplayable marks (a clock for an upcoming
 /// title, a struck-through server for one whose server is offline) are the same object with their

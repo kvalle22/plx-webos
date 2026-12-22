@@ -194,6 +194,8 @@ pub(crate) struct AppViews<'a> {
     pub(crate) marker_prefs: plx_appkit::skip_policy::MarkerPrefsView,
     pub(crate) auth: plx_session::auth::SessionRead<'a>,
     pub(crate) hubs: plx_data::pms::HubsView<'a>,
+    /// PlxTizen fork: Home's Watchlist row and its revision (`watchlist::Feed::home`).
+    pub(crate) home_watchlist: (&'a [std::sync::Arc<plx_data::pms::PmsMovie>], u32),
     pub(crate) listing: plx_data::stores::browse::ListingView<'a>,
     pub(crate) directory: plx_data::stores::browse::DirectoryView<'a>,
     pub(crate) section_hubs: plx_data::stores::browse::HubsView<'a>,
@@ -245,7 +247,7 @@ impl Bridge<'_> {
     /// [`Self::views`] reading `session` as the playback publication — what a test rig with no
     /// player of its own passes.
     pub(crate) fn views_with<'a>(&'a self, session: &'a plx_media::route::PlaybackSession) -> AppViews<'a> {
-        AppViews { inputs: &self.retained.screen_inputs, native_preview_available: self.retained.live_screen_inputs, clock: &self.retained.clock_facts, marker_prefs: self.retained.marker_prefs, auth: self.session.read(), hubs: self.retained.hubs.view(), listing: self.retained.listing.view(),
+        AppViews { inputs: &self.retained.screen_inputs, native_preview_available: self.retained.live_screen_inputs, clock: &self.retained.clock_facts, marker_prefs: self.retained.marker_prefs, auth: self.session.read(), home_watchlist: self.retained.watchlist.home(), hubs: self.retained.hubs.view(), listing: self.retained.listing.view(),
             directory: self.retained.directory.view(), section_hubs: self.retained.section_hubs.view(),
             search: self.retained.search.view(), metadata: self.stores.metadata_view(),
             person: self.stores.person_view(), collection: self.stores.collection_view(), livetv: self.stores.livetv_view(), subtitle_search: self.stores.subtitle_search_view(), session,
@@ -311,6 +313,11 @@ impl HomeLike for AppHost {
     }
     fn home_wall(cx: &Cx<'_, Self>) -> Option<plx_ui::fmt::Wall> { cx.views.wall }
     fn hubs<'a>(cx: &Cx<'a, Self>) -> plx_data::pms::HubsView<'a> {
+        if plx_ui::plx_look::HOME_WATCHLIST_ROW {
+            if !cx.views.inputs.backends.feed { return cx.views.hubs; }
+            let (tiles, revision) = cx.views.home_watchlist;
+            return cx.views.hubs.with_last_shelf("home.watchlist", plx_os::i18n::msg::watchlist_page_title(), tiles, revision);
+        }
         if !cx.views.inputs.backends.feed || !cx.views.directory.live_tv_pinned() { return cx.views.hubs; }
         let live = cx.views.livetv;
         cx.views.hubs.with_shelf(plx_data::livetv::LIVE_TV_HUB,
@@ -954,7 +961,7 @@ impl BridgeRetained {
         stores: &'a plx_data::stores::Stores) -> AppViews<'a> {
         AppViews { inputs: &self.screen_inputs, native_preview_available: self.live_screen_inputs,
             clock: &self.clock_facts, marker_prefs: self.marker_prefs, auth: auth.read(),
-            hubs: self.hubs.view(), listing: self.listing.view(), directory: self.directory.view(),
+            home_watchlist: self.watchlist.home(), hubs: self.hubs.view(), listing: self.listing.view(), directory: self.directory.view(),
             section_hubs: self.section_hubs.view(), search: self.search.view(),
             metadata: stores.metadata_view(), person: stores.person_view(), collection: stores.collection_view(),
             subtitle_search: stores.subtitle_search_view(), livetv: stores.livetv_view(), session: &self.playback,
@@ -3512,7 +3519,7 @@ impl Bridge<'_> {
             // field. Every other view still comes from this same Bridge frame boundary.
             let publication = self.session.publication();
             let cx = parts.cx::<AppHost>(AppViews { inputs: &self.retained.screen_inputs, native_preview_available: self.retained.live_screen_inputs, clock: &self.retained.clock_facts, marker_prefs: self.retained.marker_prefs, auth: publication.read(),
-                hubs: self.retained.hubs.view(), listing: self.retained.listing.view(), directory: self.retained.directory.view(),
+                home_watchlist: self.retained.watchlist.home(), hubs: self.retained.hubs.view(), listing: self.retained.listing.view(), directory: self.retained.directory.view(),
                 section_hubs: self.retained.section_hubs.view(), search: self.retained.search.view(), metadata: self.stores.metadata_view(), person: self.stores.person_view(), collection: self.stores.collection_view(), livetv: self.stores.livetv_view(), subtitle_search: self.stores.subtitle_search_view(), session: &self.retained.playback,
                 transport_paused: self.retained.transport_paused,
                 today: self.retained.today, wall: self.retained.wall(), instant: self.retained.instant(), beneath: None,
@@ -4354,7 +4361,7 @@ impl Bridge<'_> {
                 clock: &retained.clock_facts,
                 marker_prefs: retained.marker_prefs,
                 auth: session.read(),
-                hubs: retained.hubs.view(),
+                home_watchlist: retained.watchlist.home(), hubs: retained.hubs.view(),
                 listing: retained.listing.view(),
                 directory: retained.directory.view(),
                 section_hubs: retained.section_hubs.view(),

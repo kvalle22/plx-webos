@@ -312,6 +312,13 @@ impl Client {
         self.get_json(&format!("/library/metadata/{rating_key}/children"))
     }
 
+    /// PlxTizen fork: how many of a season's episodes were added at or after `since` (Unix seconds):
+    /// the server counts, no row is sent.
+    pub fn children_added_since(&self, rating_key: &str, since: i64) -> Option<u32> {
+        let path = format!("/library/metadata/{rating_key}/children?addedAt%3E%3E={since}&X-Plex-Container-Start=0&X-Plex-Container-Size=0");
+        u32::try_from(self.get_json(&path)?.total_size).ok()
+    }
+
     /// GET /library/metadata/{rating_key}/children as one window: `size` rows from `start`, with
     /// `totalSize` the whole listing. A season's episodes page through this; `children` stays for
     /// the season tabs, which need every row.

@@ -2502,6 +2502,11 @@ impl HomeScreen {
                 let Some(item) = self.item_at(view, row, col) else {
                     return;
                 };
+                // PlxTizen: a Watchlist title on no server opens its catalog page.
+                if let Some(hex) = item.guid.filter(|_| item.rk.starts_with("plex://")) {
+                    fx.push(Fx::App(AppFx::Content(ContentReq::Push(ContentArg::Catalog { hex }))));
+                    return;
+                }
                 // A channel tunes: the typed play is the whole request, and no Home request goes with it.
                 if let Some((dvr, channel)) = plx_data::livetv::live_channel_of(item) {
                     fx.push(Fx::App(AppFx::Content(ContentReq::Play {
@@ -4596,6 +4601,8 @@ impl<K: Fn(usize) -> HomeRowKind> ShelfColumn<K> {
     /// The document's end, with the LAST shelf's band open.
     fn max_scroll(&self) -> f32 {
         let n = self.rows.max(1);
+        // PlxTizen: the last row comes to the top too (LG-PLAN §3.10).
+        if plx_ui::plx_look::HOME_POSTER_ROWS { return self.top(n - 1, None, 0.0) }
         let last_open = ui_cards::band_open_for(kind_band_h((self.kind_of)(n - 1), self.policy));
         let h = self.top(n, Some(n - 1), last_open);
         (h - (SCR_H - CONTENT_Y) + DOCUMENT_END_PAD).max(0.0)
@@ -5091,7 +5098,10 @@ impl<H: HomeLike> CardSource<H> for HomeCards<'_, '_, '_> {
         match self.kind() {
             HomeRowKind::Deck => crate::registry::tile_facts::deck_overlay(p, &facts, tile, measure, self.home.deck_press),
             HomeRowKind::Episode => plx_ui::widgets::still_overlay(p, &facts, tile.rect, tile.radius, plx_ui::widgets::StillFooter::Shelf, measure),
-            HomeRowKind::Live | HomeRowKind::Poster => {}
+            HomeRowKind::Poster => if let Some(n) = self.item(i).map(|m| m.new_episodes).filter(|n| *n > 0) {
+                plx_ui::widgets::plx_new_episodes(p, tile.rect, n, measure);
+            },
+            HomeRowKind::Live => {}
         }
     }
 
