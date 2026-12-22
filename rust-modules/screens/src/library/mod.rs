@@ -1442,6 +1442,8 @@ impl LibraryScreen {
                     self.pending.cancel_grid();
                     return Handled::Yes;
                 }
+                // ours combines filters: an edit still waiting for the grid's fade is sent, not replaced
+                if OURS && self.pending.grid().is_some() { self.flush(fx); }
                 self.pending.request_grid(GridTarget { epoch: target.epoch, sid: target.sid, section: target.section, query: self.query.unwrap_or(0) }, action);
                 self.grid_fade.reload();
             }

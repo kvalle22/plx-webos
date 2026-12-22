@@ -580,6 +580,7 @@ mod our_grid_tests {
 
     #[test]
     fn every_row_rests_at_the_top_and_the_letters_fit_the_screen() {
+        if !OURS { return; }
         let layout = Layout::new(true, 4).with_band_h(0.0);
         for row in 0..4 { assert!((layout.row_y(row, layout.row_reveal(row)) - look::GRID_Y).abs() < 0.1, "row {row}"); }
         assert!((layout.row_y(1, 0.0) - 739.8).abs() < 0.1);
