@@ -49,6 +49,8 @@ use plx_ui::xfade::Xfade;
 use plx_ui::{on_axis, Env, Rect, Spring, View};
 
 use super::identity::{KeyRegion, KeyRegistry};
+use super::pills;
+use plx_ui::plx_look::library as look;
 use super::row_group;
 use crate::registry::{
     key_cap, tile_facts, AppFx, AppMsg, ContentArg, ContentReq, LibraryCmd, LibraryIdentity, LibraryLike,
@@ -63,6 +65,12 @@ const CONTENT_TOP: f32 = plx_ui::page_header::TOP;
 /// row's top), clear of the title row's 148..204 and the air under it; the origin, and the cards
 /// under it, follow the heading.
 const HEAD_H: f32 = plx_ui::page_header::BLOCK_H + TITLE_DY;
+/// PlxTizen fork (`plx_look::library::ROWS_FIRST`): the page is the tab's landing page. Its first row stands
+/// where Home's does, [`look::PILLS_BLOCK`] lower while the pills above it are in view.
+const OURS: bool = look::ROWS_FIRST;
+/// Our pills: the full grid, the collections. A library's pill is keyed by its identity.
+const ALL_ELEM: u32 = super::toolbar::RECOMMENDED;
+const COLLECTIONS_ELEM: u32 = super::toolbar::COLLECTIONS;
 /// Rows PageUp / PageDown move focus by.
 const PAGE_ROWS: usize = 2;
 /// The strip group the page's first row links up to (the shared top bar).
@@ -249,6 +257,10 @@ pub struct RecommendedScreen {
     /// (`plx_ui::page_header::SharedRow`): built when the library's name, the kind or the locale
     /// changes, not per question. Derived from the store's directory; not canon.
     header_row: plx_ui::page_header::SharedRow<HeaderRow>,
+    /// PlxTizen fork: our pills' library stops (element, directory section), in row order.
+    pill_libraries: Vec<(u32, usize)>,
+    /// PlxTizen fork: the kind the pressed tab asked for, until the store is on a library of it.
+    wanted_kind: Option<SecKind>,
     /// The standing "Hold OK for options" hint over a card. Paint-only.
     hold_hint: plx_ui::hold_hint::HoldHint,
     /// The page was remounted over a memory (`restore`): its keys are the memory's, so no row can
@@ -335,6 +347,7 @@ pub(super) fn shelf_pitch(style: &RowStyle, band_h: f32, expanded: f32) -> f32 {
 /// deck Home's stills ([`RowStyle::STILL`]), any other landscape (episode) row the episode strip's.
 fn hub_style(landscape: bool, still_deck: bool) -> &'static RowStyle {
     match (landscape, still_deck) {
+        _ if OURS => &RowStyle::PLX_POSTERS,
         (false, _) => &RowStyle::HOME,
         (true, true) => &RowStyle::STILL,
         (true, false) => &RowStyle::EPISODE,
@@ -362,18 +375,26 @@ fn row_on_screen(origin: f32, pitch: f32) -> bool {
 }
 
 /// Screen y of the run's start at `scroll`.
-fn run_top(scroll: f32) -> f32 { CONTENT_TOP + HEAD_H - scroll }
+fn run_top(scroll: f32) -> f32 {
+    if OURS { return plx_ui::consts::GRID_TOP_Y + look::PILLS_BLOCK - scroll; }
+    CONTENT_TOP + HEAD_H - scroll
+}
 
 /// Screen y of row `index`'s origin (its card tops sit [`CARD_DY`] below it).
 fn shelf_y(run: &ShelfRun, index: usize, scroll: f32) -> f32 { run_top(scroll) + run.origin(index) }
 
 /// The furthest the document scrolls: its end sits at the bottom margin.
 fn max_scroll(run: &ShelfRun) -> f32 {
+    // ours: the last row comes to the top too, like Home's
+    if OURS { return run.len().checked_sub(1).map_or(0.0, |last| look::PILLS_BLOCK + run.origin(last)); }
     (HEAD_H + run.height() - (SCR_H - CONTENT_TOP) + MARGIN_Y).max(0.0)
 }
 
 /// The scroll that puts row `index` where the first row rests (heading under the title).
-fn reveal(run: &ShelfRun, index: usize) -> f32 { run.origin(index).clamp(0.0, max_scroll(run)) }
+fn reveal(run: &ShelfRun, index: usize) -> f32 {
+    if OURS { return look::PILLS_BLOCK + run.origin(index); }
+    run.origin(index).clamp(0.0, max_scroll(run))
+}
 
 /// The row focus stands on: the row that holds the focus key now, else the row the key was last
 /// placed in (`last_place`, the key registry's record). The second half is what keeps a row focused
@@ -403,11 +424,12 @@ impl RecommendedScreen {
             section: None, epoch: None, query: None, shelf_publication: None,
             run: ShelfRun::default(), target_run: ShelfRun::default(),
             scroll: Spring::at(0.0), scroll_target: 0.0, restore_scroll: None, viewports: Vec::new(),
-            initial: true, readout: Readout::Loading, live: true,
+            initial: !OURS, // ours keeps the focus on the pressed tab
+            readout: Readout::Loading, live: true,
             ground: plx_ui::widgets::PageGround::new(), ground_seeded: false, fade: Xfade::new(), sweep_down: true,
             header_capsules: plx_ui::widgets::TabStrip::new(), header_pop: plx_ui::widgets::CtlPop::new(),
             header_row: plx_ui::page_header::SharedRow::new(),
-            hold_hint: plx_ui::hold_hint::HoldHint::new(),
+            hold_hint: plx_ui::hold_hint::HoldHint::new(), pill_libraries: Vec::new(), wanted_kind: None,
             hold_sent: None, rows_stale: false,
             #[cfg(test)] shelf_visits: std::cell::Cell::new(0),
         }
@@ -479,6 +501,8 @@ impl RecommendedScreen {
         }
         self.query = listing.id().map(|id| id.query);
         if let Some(current) = directory.current() { self.kind = directory.sections()[current].kind; }
+        if self.wanted_kind == Some(self.kind) { self.wanted_kind = None; }
+        if OURS { self.sync_pills(cx); }
         let hubs = H::section_hubs(cx);
         let publication = hubs.id().zip(hubs.revision());
         if self.shelf_publication != publication || self.rows_stale {
@@ -627,7 +651,7 @@ impl RecommendedScreen {
         // The poster rows follow the Under posters setting; a landscape episode row is not a poster
         // and keeps its own two-line block and band; the landscape Continue Watching deck is Home's
         // still deck, which hangs nothing under its stills.
-        let policy = self.caption_policy;
+        let policy = if OURS { crate::registry::captions::plx_poster_policy() } else { self.caption_policy };
         for row in &mut self.shelves {
             let policy = if row.deck { crate::registry::captions::deck_policy(&policy) } else { policy };
             let policy = if row.still_deck { Some(crate::registry::captions::NOTHING_UNDER_STILLS) } else { Some(policy).filter(|_| !row.landscape) };
@@ -654,7 +678,7 @@ impl RecommendedScreen {
             content: &content,
             rail: None,
             back_walks_header: false,
-            arrival: Arrival::Content,
+            arrival: if OURS { Arrival::Header } else { Arrival::Content },
             // No publication yet: the page seats nothing until its first row lands (or it learns
             // there are none), not the crumb whose OK pops the page.
             pending: (self.readout == Readout::Loading).then_some(SHELVES_GROUP),
@@ -680,6 +704,10 @@ impl RecommendedScreen {
     /// again. This page walks neither the header nor the bar, so those steps are only the answers a
     /// page declaring `back_walks_header` would get.
     fn back<H: LibraryLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+        if OURS {
+            fx.push(Fx::App(AppFx::Library(LibraryReq::BackToHome { kind: self.kind })));
+            return Handled::Yes;
+        }
         let focus = cx.focus.current.filter(|key| key.entry == self.entry);
         let step = self.with_regions(|regions| {
             let at = focus.and_then(|key| regions.region_of(key.elem, <Self as Focusable<H>>::group_of(self, &key.elem, cx)));
@@ -804,6 +832,61 @@ impl RecommendedScreen {
             Some(shelf.cards.drawn_pop(col, Some(col)))
         });
         (self.fade.alpha(), scale)
+    }
+
+    /// PlxTizen fork: the libraries of this kind the header lists, in its order, each with its element.
+    fn sync_pills<H: LibraryLike>(&mut self, cx: &Cx<'_, H>) {
+        let directory = H::directory(cx);
+        self.pill_libraries.clear();
+        let Some(current) = directory.current() else { return };
+        let shown: Vec<usize> = directory.favorite_sections_for(current)
+            .filter(|(index, section)| section.row.pinned || *index == current).map(|(index, _)| index).collect();
+        // one library: its name is the tab's, so it needs no pill
+        if shown.len() < 2 { return; }
+        for (at, index) in shown.into_iter().enumerate() {
+            let section = &directory.sections()[index];
+            let Some(sid) = section.sid else { continue };
+            let elem = self.keys.register(LibraryIdentity::Library(LibrarySectionIdentity { sid, key: section.key }), CRUMB_GROUP, at);
+            self.pill_libraries.push((elem, index));
+        }
+    }
+
+    /// PlxTizen fork: our bar, one pill per library when there are several, then the grid and the collections.
+    fn pills_row<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> HeaderRow {
+        let directory = H::directory(cx);
+        let current = directory.current();
+        let mut row: Vec<(u32, plx_ui::page_header::HeaderItem)> = self.pill_libraries.iter().map(|&(elem, index)| {
+            let title = directory.sections().get(index).map_or("", |section| section.row.title.as_str());
+            (elem, plx_ui::page_header::HeaderItem { selected_plate: Some(index) == current, ..pills::pill(None, title, None, false) })
+        }).collect();
+        let all = match self.kind { SecKind::Movie => look::words::all_movies(), SecKind::Show => look::words::all_shows() };
+        row.push((ALL_ELEM, pills::pill(Some("all"), all, None, false)));
+        if current.is_some_and(|index| matches!(H::collections_count(cx, index), Some(Ok(1..)))) {
+            row.push((COLLECTIONS_ELEM, pills::pill(Some("collections"), plx_os::i18n::msg::library_header_collections(), None, false)));
+        }
+        pills::row(row, "", cx.measure)
+    }
+
+    /// PlxTizen fork: OK on one of our pills.
+    fn press_pill<H: LibraryLike>(&mut self, elem: u32, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> bool {
+        if let Some((_, index)) = self.pill_libraries.iter().find(|(pill, _)| *pill == elem) {
+            let directory = H::directory(cx);
+            if directory.current() == Some(*index) { return true; }
+            if let Some((epoch, sid, section)) = directory.sections().get(*index).and_then(|s| Some((directory.epoch()?, s.sid?, s.key))) {
+                self.store(SectionAddress { epoch, sid, section }, LibraryWork::Commit { select: true, choice: true, query: None }, fx);
+            }
+            return true;
+        }
+        let listing = match elem {
+            // the page behind this request is the full grid (`look::ROWS_FIRST`)
+            ALL_ELEM => super::Listing::Recommended,
+            COLLECTIONS_ELEM => super::Listing::Collections,
+            _ => return false,
+        };
+        if let Some(section) = self.section.as_ref().and_then(|section| u32::try_from(section.key).ok()) {
+            fx.push(Fx::App(AppFx::Library(LibraryReq::OpenListing { listing, section })));
+        }
+        true
     }
 
     fn from_deck<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> bool {
@@ -931,7 +1014,10 @@ impl RecommendedScreen {
             // Only a SAVED viewport is jumped to. A `Restore` that carries none is a reseat the
             // page asked of itself.
             if by == By::Restore {
-                if let Some(saved) = self.restore_scroll.take() {
+                if OURS {
+                    // the row's own rest, even when the page was left mid-slide
+                    if self.restore_scroll.take().is_some() { self.scroll.jump(want); }
+                } else if let Some(saved) = self.restore_scroll.take() {
                     self.scroll_target = saved.clamp(0.0, max_scroll(&self.target_run));
                     self.scroll.jump(self.scroll_target);
                 }
@@ -945,6 +1031,7 @@ impl RecommendedScreen {
     }
 
     fn activate<H: LibraryLike>(&mut self, elem: u32, held: bool, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+        if OURS && self.press_pill(elem, cx, fx) { return Handled::Yes; }
         if elem == CRUMB_ELEM {
             // The crumb's root link: back to the library page below.
             fx.push(Fx::App(AppFx::Content(ContentReq::Back)));
@@ -961,7 +1048,7 @@ impl RecommendedScreen {
             let from_deck = self.from_deck(elem, cx);
             let req = if held {
                 LibraryReq::ItemMenu { sid: item.sid, rk: item.rk.clone(), from_deck }
-            } else if from_deck && H::screen_inputs(cx).preference::<plx_plex::plex::session::DeckPressPref>().press_plays() {
+            } else if !OURS && from_deck && H::screen_inputs(cx).preference::<plx_plex::plex::session::DeckPressPref>().press_plays() {
                 LibraryReq::Play { sid: item.sid, rk: item.rk.clone(), resume_ns: plx_data::metadata::resume_ns(item.resume_ms, item.dur_ns / 1_000_000) }
             } else { LibraryReq::Detail { sid: item.sid, rk: item.rk.clone(), from_deck } };
             fx.push(Fx::App(AppFx::Library(req)));
@@ -998,6 +1085,11 @@ impl RecommendedScreen {
 
     fn command<H: LibraryLike>(&mut self, command: LibraryCmd, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
         match command {
+            LibraryCmd::Enter(kind) if OURS => {
+                self.wanted_kind = Some(kind).filter(|kind| *kind != self.kind);
+                self.sync(cx);
+                Handled::Yes
+            }
             LibraryCmd::FocusShelf { shelf, col } => {
                 let Some(&elem) = self.shelves.get(shelf).and_then(|s| s.elems.get(col)) else { return Handled::No };
                 self.initial = false; // An explicit owned command supersedes the boot seat.
@@ -1056,6 +1148,9 @@ impl RecommendedScreen {
             }
             ScreenEvent::Tick(tick) => {
                 self.sync(cx);
+                if let Some(target) = self.wanted_kind.and_then(|kind| H::directory(cx).kind_address(kind)) {
+                    self.store(target, LibraryWork::Commit { select: true, choice: false, query: None }, fx);
+                }
                 // The shelves dissolve in once the first publication is there (no swap is ever
                 // scheduled on this fader, so there is never a commit frame to apply).
                 self.fade.tick(tick.dt(), self.readout != Readout::Loading);
@@ -1156,9 +1251,17 @@ impl<H: LibraryLike> Machine<H> for RecommendedScreen {
 // ---- focus ------------------------------------------------------------------------------------
 
 impl RecommendedScreen {
+    /// A stop of the header row: the crumb's root, or one of our pills.
+    fn is_header(&self, elem: u32) -> bool {
+        if !OURS { return elem == CRUMB_ELEM; }
+        matches!(elem, ALL_ELEM | COLLECTIONS_ELEM) || self.pill_libraries.iter().any(|(pill, _)| *pill == elem)
+    }
+
     fn row_elems(&self, group: Option<GroupId>) -> Vec<u32> {
         let Some(group) = group else { return Vec::new() };
-        if group == CRUMB_GROUP { return vec![CRUMB_ELEM]; }
+        if group == CRUMB_GROUP {
+            return if OURS { self.pill_libraries.iter().map(|(elem, _)| *elem).chain([ALL_ELEM]).collect() } else { vec![CRUMB_ELEM] };
+        }
         self.shelves.iter().find_map(|row| {
             if row.group == group { return Some(row.elems.clone()); }
             row.heading.filter(|(heading, _)| *heading == group).map(|(_, elem)| vec![elem])
@@ -1195,8 +1298,7 @@ impl RecommendedScreen {
         let style = row_style(row);
         let focused = cx.focus.current.filter(|key| key.entry == self.entry)
             .and_then(|key| row.elems.iter().position(|elem| *elem == key.elem));
-        let x = focused.map(|col| ui_cards::scroll_into_view(row.cards.scroll(), col,
-            row.elems.len(), style.w, style.gap, SCR_W - 2.0 * MARGIN_X)).unwrap_or(row.cards.scroll());
+        let x = focused.map(|col| ui_cards::row_scroll(row.cards.scroll(), col, row.elems.len(), style, SCR_W - 2.0 * MARGIN_X)).unwrap_or(row.cards.scroll());
         ui_cards::tile_rect(col, MARGIN_X, style.w + style.gap, x,
             shelf_y(&self.target_run, index, self.scroll_target) + CARD_DY, (style.w, style.h))
             .scaled(if focused == Some(col) { style.focus_scale } else { 1.0 })
@@ -1231,6 +1333,8 @@ impl<H: LibraryLike> Focusable<H> for RecommendedScreen {
         for (index, row) in self.shelves.iter().enumerate() {
             let mut shelf = row_group(row.group, row.elems.len(), Rect::new(MARGIN_X,
                 shelf_y(&self.target_run, index, self.scroll_target) + CARD_DY, SCR_W - 2.0 * MARGIN_X, row_style(row).h), ElemKind::Card);
+            // each of our rows keeps its own column
+            if OURS { shelf.seat = plx_ui::page_regions::CONTENT_HEAD_SEAT; }
             if let Some((group, elem)) = row.heading {
                 if let Some(rect) = self.heading_rect(index, cx, At::SpringTarget) {
                     out.push(plx_ui::linked_heading::group_spec(group, rect));
@@ -1244,16 +1348,16 @@ impl<H: LibraryLike> Focusable<H> for RecommendedScreen {
         self.with_regions(|regions| regions.declare_pending(out));
     }
     fn group_of(&self, elem: &u32, _cx: &Cx<'_, H>) -> Option<GroupId> {
-        if *elem == CRUMB_ELEM { return Some(CRUMB_GROUP); }
+        if self.is_header(*elem) { return Some(CRUMB_GROUP); }
         if let Some(row) = self.shelves.iter().find(|row| row.elems.contains(elem)) { return Some(row.group); }
         self.shelves.iter().find_map(|row| row.heading.filter(|(_, e)| e == elem)).map(|(group, _)| group)
     }
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, cx: &Cx<'_, H>) -> Step<u32> {
-        if key.elem == CRUMB_ELEM { return self.header_focus(&self.header(cx)).neighbour(key, dir); }
+        if self.is_header(key.elem) { return self.header_focus(&self.header(cx)).neighbour(key, dir); }
         plx_ui::page_regions::row_neighbour(self.entry, &self.row_elems(self.group_of(&key.elem, cx)), key, dir)
     }
     fn place(&self, elem: &u32, cx: &Cx<'_, H>, at: At) -> Option<Placed> {
-        let rect = if *elem == CRUMB_ELEM {
+        let rect = if self.is_header(*elem) {
             return self.header_focus(&self.header(cx)).place(*elem, at);
         } else if let Some((row, col)) = self.cell_of(*elem) {
             if at == At::Drawn { return self.shelf_placed(row, elem, cx); }
@@ -1274,6 +1378,8 @@ impl<H: LibraryLike> Focusable<H> for RecommendedScreen {
             .unwrap_or_else(|| self.key(plx_ui::dispatch::STRIP_BASE))
     }
     fn seat(&self, group: GroupId, from: Placed, cx: &Cx<'_, H>) -> FocusKey<u32> {
+        // ours: the first pill, the first poster (the engine remembers both from then on)
+        if OURS { return self.key(self.row_elems(Some(group)).first().copied().unwrap_or(plx_ui::dispatch::STRIP_BASE)); }
         if group == CRUMB_GROUP { return self.header_focus(&self.header(cx)).seat(from); }
         let elems = self.row_elems(Some(group));
         let elem = elems.iter().filter_map(|elem| self.place(elem, cx, At::SpringTarget)
@@ -1291,7 +1397,7 @@ impl<H: LibraryLike> Focusable<H> for RecommendedScreen {
     /// stay safe when a publication moves them. A listing position the window does not hold is no
     /// element. A card whose item the hub has not published is `loaded` false.
     fn a11y(&self, key: &u32, cx: &Cx<'_, H>) -> Option<A11y<'_>> {
-        if *key == CRUMB_ELEM { return self.header(cx).a11y(*key).map(A11y::into_owned); }
+        if self.is_header(*key) { return self.header(cx).a11y(*key).map(A11y::into_owned); }
         let shelf = |row: usize| A11yPath::new().name("shelf").index(row);
         if let Some((row, col)) = self.cell_of(*key) {
             return Some(ui_cards::card_a11y::<H, _>(shelf(row), &self.hub_src(row, cx), col));
@@ -1302,13 +1408,15 @@ impl<H: LibraryLike> Focusable<H> for RecommendedScreen {
 
     /// Every element of group `g` in focus order: the crumb, a hub's cards (placeholders included) or
     /// a heading's one element, as `row_elems` answers the page's own focus travel.
-    fn a11y_elems(&self, g: GroupId, _cx: &Cx<'_, H>, out: &mut Vec<u32>) {
+    fn a11y_elems(&self, g: GroupId, cx: &Cx<'_, H>, out: &mut Vec<u32>) {
+        if OURS && g == CRUMB_GROUP { return self.header(cx).a11y_elems(out); }
         out.extend(self.row_elems(Some(g)));
     }
 
     /// The inverse of [`Self::a11y`]: the path names its candidate by position, and the projection of
     /// that candidate must answer the same path, so the two cannot disagree about what exists.
     fn a11y_find(&self, path: &A11yPath, cx: &Cx<'_, H>) -> Option<u32> {
+        if OURS { if let Some(elem) = self.header(cx).a11y_find(path) { return Some(elem); } }
         let mut segs = path.segs();
         let candidate = match (segs.next(), segs.next(), segs.next(), segs.next(), segs.next()) {
             (Some(Seg::Name("header")), Some(Seg::Name("crumb")), None, ..) => CRUMB_ELEM,
@@ -1350,6 +1458,7 @@ impl RecommendedScreen {
     /// root.
     fn header<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> std::rc::Rc<HeaderRow> {
         self.header_row.get(self.header_key(cx), || {
+            if OURS { return self.pills_row(cx); }
             let crumb = Crumb::new(
                 super::collections_page::root_label(Self::library_title(cx), self.kind),
                 plx_os::i18n::msg::library_header_recommended());
@@ -1368,6 +1477,13 @@ impl RecommendedScreen {
         (std::ptr::from_ref(plx_os::i18n::current()) as usize).hash(&mut h);
         Self::library_title(cx).hash(&mut h);
         matches!(self.kind, SecKind::Movie).hash(&mut h);
+        if OURS {
+            let directory = H::directory(cx);
+            self.pill_libraries.hash(&mut h);
+            directory.current().hash(&mut h);
+            for (_, index) in &self.pill_libraries { directory.sections().get(*index).map(|section| &section.row.title).hash(&mut h); }
+            directory.current().is_some_and(|index| matches!(H::collections_count(cx, index), Some(Ok(1..)))).hash(&mut h);
+        }
         h.finish()
     }
 
@@ -1378,6 +1494,14 @@ impl RecommendedScreen {
 
     /// The page's title row: "<Library> › Recommended".
     pub(super) fn draw_title<H: LibraryLike>(&self, f: &DrawFrame<'_, '_, H>) {
+        if OURS {
+            // they are gone by the time the first row's title is where they stood
+            let seen = 1.0 - (self.scroll.pos / look::PILLS_BLOCK).clamp(0.0, 1.0);
+            if seen <= 0.0 { return; }
+            let focused = f.focus.current.filter(|key| key.entry == self.entry).map(|key| key.elem);
+            pills::draw(&self.header(f.cx), f.painter.alpha(f.page_alpha * seen), self.scroll.pos, focused, None, f.measure);
+            return;
+        }
         self.header(f.cx).draw(f.painter.alpha(f.page_alpha), self.scroll.pos, &self.header_capsules,
             self.header_pop.scale_with(0, f.press), None);
     }
@@ -1433,6 +1557,14 @@ impl RecommendedScreen {
     /// The production stop producers without rasterization, for the no-SDL dispatcher fixture.
     pub(super) fn record_stops<H: LibraryLike>(&self, f: &mut DrawFrame<'_, '_, H>) {
         if !f.records_stops() { return; }
+        if OURS && self.scroll.pos < look::PILLS_BLOCK * 0.5 {
+            let row = self.header(f.cx);
+            for (elem, _) in &row.stops {
+                let Some(placed) = self.header_focus(&row).place(*elem, At::Drawn) else { continue };
+                f.stop(f.painter, plx_ui::screen::Stop { key: self.key(*elem), rect: placed.rect, rest_rect: placed.rest_rect,
+                    clip: placed.clip, hover: plx_ui::screen::Hover::Focus, activate: plx_ui::screen::Activate::Press });
+            }
+        }
         for index in self.shelf_window() {
             #[cfg(test)] self.shelf_visits.set(self.shelf_visits.get() + 1);
             let Some(row) = self.shelves.get(index) else { continue };
@@ -1589,7 +1721,7 @@ impl<H: plx_machine::machine::Host<Elem = u32>> CardSource<H> for HubSrc<'_> {
     fn more_before(&self) -> bool { self.shelf.is_some_and(|shelf| shelf.offset > 0) }
     fn art(&self, i: usize) -> Art<'_> {
         match (self.item(i), self.shelf) {
-            (Some(_), Some(shelf)) if shelf.landscape => Art::Still(self.facts(i)),
+            (Some(_), Some(shelf)) if shelf.landscape && !OURS => Art::Still(self.facts(i)),
             (Some(item), _) => Art::Poster(Some(tile_facts::of(item))),
             _ => Art::Poster(None),
         }
@@ -1598,7 +1730,7 @@ impl<H: plx_machine::machine::Host<Elem = u32>> CardSource<H> for HubSrc<'_> {
         self.shelf.map_or_else(ui_cards::TileLabel::default, |shelf| shelf_label_with_policy(shelf, i, &self.policy))
     }
     fn progress(&self, i: usize) -> Option<f32> {
-        self.shelf.filter(|shelf| !shelf.landscape).and_then(|_| self.item(i)).and_then(|item| item.resume_frac())
+        self.shelf.filter(|shelf| OURS || !shelf.landscape).and_then(|_| self.item(i)).and_then(|item| item.resume_frac())
     }
     /// A landscape row's episode still carries its show line (`StillFooter::Shelf`) and keeps the
     /// caption under the focused still (`shelf_label`: its title and one fact). The Continue Watching
@@ -1606,7 +1738,11 @@ impl<H: plx_machine::machine::Host<Elem = u32>> CardSource<H> for HubSrc<'_> {
     /// (`tile_facts::deck_overlay`), and no label under it.
     fn overlay(&self, p: plx_ui::Painter, i: usize, tile: &Tile, measure: &dyn plx_machine::machine::Measure) {
         let (Some(shelf), Some(facts)) = (self.shelf, self.facts(i)) else { return };
-        if is_still_deck(shelf) {
+        if OURS {
+            if let Some(n) = self.item(i).map(|item| item.new_episodes).filter(|n| *n > 0) {
+                plx_ui::widgets::plx_new_episodes(p, tile.rect, n, measure);
+            }
+        } else if is_still_deck(shelf) {
             tile_facts::deck_overlay(p, &facts, tile, measure, self.deck_press);
         } else if shelf.landscape {
             plx_ui::widgets::still_overlay(p, &facts, tile.rect, tile.radius, plx_ui::widgets::StillFooter::Shelf, measure);
@@ -1621,6 +1757,7 @@ pub(super) fn shelf_label(shelf: &plx_data::browse::section_hubs::Shelf, col: us
 
 fn shelf_label_with_policy(shelf: &plx_data::browse::section_hubs::Shelf, col: usize, policy: &plx_ui::caption_policy::CaptionPolicy) -> ui_cards::TileLabel {
     let Some(item) = shelf.items.get(col) else { return ui_cards::TileLabel::default() };
+    if OURS { return crate::registry::captions::plx_poster_label(item); }
     // The still deck's footer is on the tile (`HubSrc::overlay`): nothing hangs under it.
     if is_still_deck(shelf) { return ui_cards::TileLabel::default(); }
     if shelf.landscape { return crate::registry::captions::still_label(item, ""); }

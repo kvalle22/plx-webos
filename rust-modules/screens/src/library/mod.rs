@@ -14,6 +14,7 @@ mod rail_tests;
 mod transactions;
 mod draw;
 mod collections_page;
+mod pills; // PlxTizen fork
 mod header;
 pub(crate) use header::{names_preview, visit_slot};
 mod toolbar;
@@ -95,6 +96,9 @@ pub const SHAPE: [&str; 10] = [
     plx_ui::widgets::TabStrip::SHAPE,
     "HeaderPop{sp:[Spring{pos:f32,vel:f32};1],focused:Option<u32>}",
 ];
+
+/// PlxTizen fork (`plx_look::library::ROWS_FIRST`): this page is the full grid behind our rows' pill.
+const OURS: bool = plx_ui::plx_look::library::ROWS_FIRST;
 
 struct Regions;
 impl<H: LibraryLike> plx_ui::master_detail::KeyRegion<H> for Regions {
@@ -1166,7 +1170,8 @@ impl LibraryScreen {
     /// Child pages and overlays retain the visit. Retiring the Library root or changing its
     /// type ends it through the store's ordinary typed effect lane.
     fn end_visit<H: LibraryLike>(&self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
-        if self.listing != Listing::All { return; }
+        // ours is a page pushed over the rows: leaving it leaves the library where it is
+        if self.listing != Listing::All || OURS { return; }
         if let Some(target) = self.committed_address(cx) {
             fx.push(Fx::App(AppFx::Store(StoreId::Browse, StoreCmd::Browse(
                 BrowseCmd::EndVisit { epoch: target.epoch, kind: self.kind }))));
@@ -1340,7 +1345,7 @@ impl LibraryScreen {
             BackStep::Leave => {
                 // The Collections page was pushed over the library, so it pops to it; the library
                 // itself goes Home.
-                if self.listing == Listing::Collections { fx.push(Fx::App(AppFx::Content(crate::registry::ContentReq::Back))); }
+                if self.listing == Listing::Collections || OURS { fx.push(Fx::App(AppFx::Content(crate::registry::ContentReq::Back))); }
                 else { fx.push(Fx::App(AppFx::Library(LibraryReq::BackToHome { kind: self.kind }))); }
             }
         }
