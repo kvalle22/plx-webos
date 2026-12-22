@@ -2203,6 +2203,13 @@ fn draw_label_block(
     // Every run of the block is a label block's to a recording census, whatever its ink.
     #[cfg(any(test, feature = "test-support"))]
     let _label_scope = crate::draw_census::label_scope();
+    // PlxTizen's grid label keeps to its poster, centred: a longer title ends in an ellipsis (style.css `.ltile-label-title`).
+    let fitted = (sty.label_drop == RowStyle::PLX_GRID.label_drop).then(|| label.title.as_ref()).flatten().map(|title| {
+        let face = label.title_face.map_or((theme::size::LABEL, true), |f| (f.size, f.bold));
+        let run = measure.fit_line_measured(&title.to_string_lossy(), sty.w, face.0, face.1).0;
+        TileLabel { title: Some((*run).to_owned()), ..label.clone() }
+    });
+    let label = fitted.as_ref().unwrap_or(label);
     let within_tile = label.within_tile;
     let full = under_budget(sty);
     // PlxTizen's Home label: our sizes, from the ZOOMED poster's left edge (plx_look).
