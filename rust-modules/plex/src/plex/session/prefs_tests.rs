@@ -139,7 +139,7 @@ fn every_marker_names_its_own_field() {
     // `the_version_choices_row_names_its_own_field`) and the per-profile record list
     // (`ProfilePrefsPref`, `profile_prefs_tests::nothing_picked_serializes_to_no_key`): a row needs
     // its line in one of the four places.
-    assert_eq!(DESCRIPTORS.len(), 28 + 5 + 4 + 1 + 1, "plus `HudSelectionPref`, a `String` row checked by `profile_prefs_tests`");
+    assert_eq!(DESCRIPTORS.len(), 28 + 5 + 4 + 1 + 1 + 1, "plus `PlxPrefsRow` (`plx_prefs`) and `HudSelectionPref`, a `String` row checked by `profile_prefs_tests`");
 }
 
 /// The list rows do what `check_row` proves for the `Copy` ones: the marker names its own field
@@ -270,6 +270,7 @@ fn the_a5_rows_declare_the_scope_and_binding_main_has() {
         ("last_hero_blur", Scope::Install, false, Parse::OptionalSoft),
         ("ui_resolution", Scope::Install, false, Parse::Soft),
         ("hold_hint_taught", Scope::Install, false, Parse::Soft),
+        ("plx", Scope::Install, false, Parse::Soft),
         ("plaintext_consent", Scope::Account, true, Parse::SoftVec),
         ("server_key_pins", Scope::Account, true, Parse::SoftVec),
         ("last_library", Scope::Profile, true, Parse::SoftVec),
@@ -400,6 +401,7 @@ fn garbage_fixtures() -> Vec<(&'static str, Vec<Value>)> {
         ("auto_sign_in", not_a_bool()),
         ("ui_resolution", generic()),
         ("hold_hint_taught", generic()),
+        ("plx", generic()),
         ("trailer_autoplay", not_a_bool()),
         ("detail_autoplay", generic()),
         ("hud_end_time", not_a_bool()),

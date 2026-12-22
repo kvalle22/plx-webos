@@ -1055,6 +1055,8 @@ impl Grid {
         let label = if self.spec.value_line { None } else {
             open.map(|open| {
                 let label = if focused && self.caption_held() { super::TileLabel::default() } else { src.label(i) };
+                // a style that hangs its block at its own drop shows it whole, under the focused card alone
+                if self.spec.style.label_drop.is_some() { return if focused { label } else { super::TileLabel::default() }; }
                 label.revealed(self.band_h(), open, self.rise_below(cards, f.cx, src, i, bands))
             })
         };

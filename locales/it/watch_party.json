@@ -97,7 +97,7 @@
   "watch_party.ended_body_room": "La Watch Party è finita. La riproduzione è in pausa a {position}.",
   "watch_party.ended_ok": "OK",
   "watch_party.gone_title": "La stanza non c'è più",
-  "watch_party.gone_body": "La stanza {code} è stata chiusa mentre Plyn era in background.",
+  "watch_party.gone_body": "La stanza {code} è stata chiusa mentre PlxTizen era in background.",
   "watch_party.gone_note": "Rientra apre una stanza con lo stesso codice, così gli altri ti ritrovano.",
   "watch_party.rejoin": "Rientra"
 }

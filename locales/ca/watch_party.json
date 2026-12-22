@@ -97,7 +97,7 @@
   "watch_party.ended_body_room": "La Watch Party ha acabat. La reproducció està en pausa a {position}.",
   "watch_party.ended_ok": "D'acord",
   "watch_party.gone_title": "La sala ja no existeix",
-  "watch_party.gone_body": "La sala {code} ha acabat mentre Plyn era en segon pla.",
+  "watch_party.gone_body": "La sala {code} ha acabat mentre PlxTizen era en segon pla.",
   "watch_party.gone_note": "Torna-hi obre una sala amb el mateix codi, perquè els altres et retrobin.",
   "watch_party.rejoin": "Torna-hi"
 }

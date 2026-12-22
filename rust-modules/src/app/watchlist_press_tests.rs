@@ -148,6 +148,7 @@ impl CatalogIo for Discover {
             content_rating: None,
             duration_ms: None,
             cover_art: None,
+            more: Default::default(),
         })
     }
     fn today(&self) -> Option<String> {

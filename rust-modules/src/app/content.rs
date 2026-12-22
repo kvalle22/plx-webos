@@ -1037,6 +1037,7 @@ pub(crate) fn execute_search_command(
     let Some(entry) = pages.nav.entry_of_instance(instance) else { return AppCommandOutcome::RetiredSender };
     if pages.top_arg() != Some(&AppArg::Search) || !holds_input(pages, entry) { return AppCommandOutcome::Refused; }
     match &request {
+        SearchReq::Back if plx_ui::plx_look::find::BACK_TO_HOME_TAB => bridge::nav_tab(pages, rig, HomeTab::Home, Some(crate::app::chrome::Pill::Home), Some(ret)),
         SearchReq::Back => bridge::nav_tab(pages, rig, HomeTab::Home, None, Some(ret)),
         SearchReq::Tab(tab) => {
             if !rig.search_tab_available(*tab) { return AppCommandOutcome::Refused; }
@@ -1266,6 +1267,11 @@ pub(crate) unsafe fn library_page_request(
         LibraryReq::PublishShelves { .. } => unreachable!("`library_command` publishes them"),
         LibraryReq::OpenListing { .. } | LibraryReq::BackToHome { .. } | LibraryReq::Tab(_) | LibraryReq::Account =>
             unreachable!("`library_navigation` performed it"),
+        LibraryReq::Shuffle { sid, rk, queue } => {
+            super::input::retire_menu_play_await(menu_play_await);
+            bridge.metadata_run(plx_data::stores::metadata::MetadataCmd::RequestDetail { sid, rk: rk.clone() });
+            *menu_play_await = Some(super::input::MenuPlayAwait::for_external_launch(sid, rk, false, None, Some(queue), false, now));
+        }
         LibraryReq::Menu { kind, anchor, target, folded, control } => {
             pages.nav.next_style = plx_ui::containers::modal::Style::Compact;
             pages.request(source, NavOp::Present(AppArg::LibraryMenu(LibraryMenuArg {
@@ -1316,7 +1322,9 @@ pub(crate) fn library_navigation(
         }
         LibraryReq::Account => chip_activate(pages),
         LibraryReq::BackToHome { kind } => {
-            bridge::nav_tab(pages, rig, HomeTab::Home, Some(crate::app::chrome::Pill::Section(*kind)), Some(ret));
+            // PlxTizen fork: Back from a tab lands on the Home tab (LG-PLAN 3.11).
+            let pill = if plx_ui::plx_look::library::ROWS_FIRST { crate::app::chrome::Pill::Home } else { crate::app::chrome::Pill::Section(*kind) };
+            bridge::nav_tab(pages, rig, HomeTab::Home, Some(pill), Some(ret));
         }
         LibraryReq::Tab(HomeTab::Home) => bridge::nav_home_pill(pages, rig, Some(ret)),
         LibraryReq::Tab(tab) => bridge::nav_tab(pages, rig, *tab, None, Some(ret)),
@@ -1351,6 +1359,8 @@ pub(crate) fn watchlist_navigation(
 ) -> Option<ReturnState<u32, PageMemory>> {
     use plx_screens::watchlist::page::WatchlistOut;
     match request {
+        // PlxTizen: Back from a tab lands on the Home tab (LG-PLAN §3.11).
+        WatchlistOut::Back if plx_ui::plx_look::find::BACK_TO_HOME_TAB => bridge::nav_tab(pages, rig, HomeTab::Home, Some(crate::app::chrome::Pill::Home), Some(ret)),
         WatchlistOut::Back => bridge::nav_tab(pages, rig, HomeTab::Home, None, Some(ret)),
         WatchlistOut::Tab(tab) => {
             if !rig.search_tab_available(*tab) || matches!(tab, HomeTab::Watchlist) { return None; }

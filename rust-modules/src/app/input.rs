@@ -1926,6 +1926,13 @@ pub(crate) fn enter_profiles_from_onboard(pages: &mut plx_ui::dispatch::Dispatch
 pub(crate) fn maybe_ask_consent(pages: &mut plx_ui::dispatch::Dispatcher<super::bridge::AppHost>,
     ask: &mut ConsentAsk) {
     let c = plx_telemetry::telemetry::consent::current().unwrap_or_default();
+    if !plx_ui::plx_look::setup::REPORTS && (!c.answered() || c.errors || c.usage) && !crate::dev::any_trigger_present() && *ask != ConsentAsk::Done {
+        // PlxTizen sends no reports: "no" to both, once per sign-in, without asking
+        *ask = ConsentAsk::Done;
+        pages.emit(plx_machine::machine::MachineId::Nav, plx_machine::machine::Fx::App(plx_screens::registry::AppFx::Consent(
+            plx_screens::registry::ConsentCmd::Record { errors: false, usage: false })));
+        return;
+    }
     let facts = AskFacts {
         // dev: /tmp/plxnative-consent[=<crash|product>] forces either first-run purpose even on an
         // automated boot. This screen is suppressed BY the presence of any trigger, so without an

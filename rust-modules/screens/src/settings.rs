@@ -1107,6 +1107,8 @@ enum RootId {
     Legal,
     About,
     Extension(u32),
+    /// One of PlxTizen's own rows (`settings_plx`).
+    Plx(plx::Id),
 }
 
 /// The first key of the per-server switches: past every fixed [`RootId`] key.
@@ -1130,6 +1132,7 @@ impl FormId for RootId {
             RootId::Diagnostics => 12,
             RootId::Extension(_) => 14,
             RootId::UpdateCheck => 15,
+            RootId::Plx(id) => id.key(),
             // the base; `root_form` adds the position (`item_keyed`)
             RootId::Plaintext(_) => PLAINTEXT_KEY_BASE,
         })
@@ -1153,6 +1156,7 @@ impl FormId for RootId {
             RootId::Legal => "legal",
             RootId::About => "about",
             RootId::Extension(_) => "extension",
+            RootId::Plx(id) => id.a11y(),
         })
     }
 }
@@ -1169,6 +1173,8 @@ enum Action {
     Plaintext(ServerMachineId),
     /// Host-provided extension menu row.
     Extension(u32),
+    /// One of PlxTizen's own switches.
+    Plx(plx::Id),
 }
 
 /// The Settings root: a table of destinations, every row a door (no band; rule 9 in full).
@@ -1202,9 +1208,13 @@ pub struct RootPage {
     /// The sentence beside the table: the focused row's own, else the page's (Settings v2). A pure
     /// function of the focused row ([`sentence_for`]); this only fades between its answers.
     follow: plx_ui::follow_copy::FollowCopy,
+    /// The account's track languages, for our rows' values.
+    account: super::preferences::AccountLanguages,
 }
 
 struct RootState {
+    /// What PlxTizen's rows show.
+    plx: plx::Values,
     /// The selected row's focus key — an identity, not a position.
     sel: RowKey,
     auto_sign_in: bool,
@@ -1222,6 +1232,7 @@ struct RootState {
 
 impl LogicalState for RootState {
     fn write(&self, w: &mut Canon) {
+        if ROOT_ROWS { self.plx.write(w); }
         w.u32(self.sel.0)
             .bool(self.auto_sign_in)
             .bool(self.detail_autoplay == plx_plex::plex::session::DetailAutoplay::Trailers)
@@ -1348,7 +1359,7 @@ fn sentence_for_row(id: Option<&RootId>, ext: Option<&crate::registry::Extension
             .filter(|r| !r.detail.is_empty())
             .map(|r| Cow::Owned(r.detail.clone()))
             .unwrap_or_else(|| Cow::Borrowed(msg::settings_root_copy())),
-        Some(RootId::Plaintext(_)) | None => Cow::Borrowed(msg::settings_root_copy()),
+        Some(RootId::Plaintext(_) | RootId::Plx(_)) | None => Cow::Borrowed(msg::settings_root_copy()),
     }
 }
 
@@ -1453,25 +1464,7 @@ fn root_form_with_extension(inputs: &RootInputs, extension_row: Option<&crate::r
             Action::UpdateCheck,
             Row::new(plx_os::i18n::msg::settings_update_check_title()).toggle(inputs.update_check),
         );
-    let has_plaintext = signed_in && !inputs.plaintext.is_empty();
-    let mut plaintext = FormSection::new(plx_os::i18n::msg::settings_plaintext_section()).visible(has_plaintext);
-    if has_plaintext {
-        for (i, row) in inputs.plaintext.iter().enumerate() {
-            let label = Row::new(&row.name);
-            let label = if row.named { label.server_label() } else { label };
-            // The one sub-line the root keeps: a server's switch states a STATUS (whether a grant
-            // carries it now), which has to stay beside the switch it describes.
-            plaintext = plaintext.item_keyed(
-                RootId::Plaintext(row.machine.clone()),
-                RowKey(PLAINTEXT_KEY_BASE + i as u32),
-                RowKind::Toggle,
-                Action::Plaintext(row.machine.clone()),
-                label
-                    .detail(plaintext_question::settings_detail(row.on, row.connected))
-                    .toggle(row.on),
-            );
-        }
-    }
+    let plaintext = plaintext_section(inputs);
     let mut support = FormSection::new(plx_os::i18n::msg::settings_support_section())
         .item(
             RootId::Privacy,
@@ -1519,6 +1512,30 @@ fn root_form_with_extension(inputs: &RootInputs, extension_row: Option<&crate::r
         .section(support)
 }
 
+/// The unencrypted-connection switches, one per server that has a question or an answer.
+fn plaintext_section(inputs: &RootInputs) -> FormSection<RootId, Action, SettingsPage> {
+    let has_plaintext = inputs.signed_in && !inputs.plaintext.is_empty();
+    let mut plaintext = FormSection::new(plx_os::i18n::msg::settings_plaintext_section()).visible(has_plaintext);
+    if has_plaintext {
+        for (i, row) in inputs.plaintext.iter().enumerate() {
+            let label = Row::new(&row.name);
+            let label = if row.named { label.server_label() } else { label };
+            // The one sub-line the root keeps: a server's switch states a STATUS (whether a grant
+            // carries it now), which has to stay beside the switch it describes.
+            plaintext = plaintext.item_keyed(
+                RootId::Plaintext(row.machine.clone()),
+                RowKey(PLAINTEXT_KEY_BASE + i as u32),
+                RowKind::Toggle,
+                Action::Plaintext(row.machine.clone()),
+                label
+                    .detail(plaintext_question::settings_detail(row.on, row.connected))
+                    .toggle(row.on),
+            );
+        }
+    }
+    plaintext
+}
+
 impl RootPage {
     fn new(entry: EntryId, directory: plx_data::stores::browse::DirectoryView<'_>, inputs: &crate::registry::ScreenInputs) -> Self {
         let mut s = Self {
@@ -1539,7 +1556,9 @@ impl RootPage {
             grant_seen: inputs.grant_generation,
             // placeholder: the page opens on the sentence of the row it seats, set below
             follow: plx_ui::follow_copy::FollowCopy::new(""),
+            account: super::preferences::AccountLanguages::new(&inputs.profile),
             state: RootState {
+                plx: plx::Values::read(inputs, Default::default(), None),
                 sel: RowKey(0),
                 auto_sign_in: false,
                 detail_autoplay: plx_plex::plex::session::DetailAutoplay::Trailers,
@@ -1584,13 +1603,15 @@ impl RootPage {
         self.update_check_offered = update_check_offered;
         self.state.update_check = update_check;
         let plaintext = if signed_in { self.plaintext_inputs() } else { Vec::new() };
-        let form = root_form_with_extension(&RootInputs {
+        let root = RootInputs {
             trace: self.state.trace,
             signed_in, multi_user, library_count: directory.pinned_count() as i64,
             auto_sign_in, detail_autoplay, resolution, resolution_offered,
             update_check_offered, update_check, language: self.state.language,
             under_posters: self.state.under_posters, library_order: library_order::root_value(directory), plaintext,
-        }, self.inputs.extension_menu_row.as_ref());
+        };
+        let form = if ROOT_ROWS { plx::form(&root, &self.state.plx, plaintext_section(&root)) }
+            else { root_form_with_extension(&root, self.inputs.extension_menu_row.as_ref()) };
         let keep = self.form.selected_id().cloned();
         self.form.set(form, keep.as_ref());
         self.form.table.list_focused = true;
@@ -1660,7 +1681,7 @@ impl RootPage {
                 RouteLayout::screen(),
                 None,
                 plx_os::i18n::msg::settings_title(),
-                plx_os::i18n::msg::settings_root_copy(),
+                if ROOT_ROWS { plx_ui::plx_look::setup::words::root_copy() } else { plx_os::i18n::msg::settings_root_copy() },
             )
             .with_follow(&self.follow),
             &self.form.table,
@@ -1678,6 +1699,7 @@ impl RootPage {
         };
         match action {
             Action::Door => {}
+            Action::Plx(id) => plx::flip(id, &self.state.plx, fx),
             Action::AutoSignIn => {
                 let on = !self.state.auto_sign_in;
                 let (reply, receipt) = std::sync::mpsc::channel();
@@ -1777,7 +1799,7 @@ impl Machine<InnerHost> for RootPage {
                 // Under posters page asks for the same posters itself once it is pushed.
                 // The Favorite libraries fan reads the same cache, so it asks too while it has no
                 // poster to draw (a page entered from Home has no library listing of its own).
-                let owed = match self.form.selected_id() {
+                let owed = !ROOT_ROWS && match self.form.selected_id() {
                     Some(RootId::UnderPosters) => true,
                     Some(RootId::Favourites) => cx.views.directory.sample(1).next().is_none(),
                     _ => false,
@@ -1802,6 +1824,15 @@ impl Machine<InnerHost> for RootPage {
                     || self.state.under_posters != self.inputs.preference::<plx_plex::plex::session::UnderPostersPref>()
                     || self.state.detail_autoplay != self.inputs.preference::<plx_plex::plex::session::DetailAutoplayPref>();
                 self.session_watch = Some(key);
+                if ROOT_ROWS {
+                    let marker = cx.views.marker_prefs;
+                    if marker.needs_refresh {
+                        fx.push(Fx::App(AppFx::Preferences(super::registry::PreferenceCmd::EnsureMarkerAccess)));
+                    }
+                    self.account.tick(&self.inputs.profile, fx);
+                    let now = plx::Values::read(&self.inputs, marker, self.account.values(&self.inputs));
+                    landed |= super::registry::moved(&mut self.state.plx, now);
+                }
                 if let Some((value, ticket)) = &self.pending_auto {
                     if self.auto_receipt.is_none() {
                         self.auto_receipt = match ticket.try_recv() {
@@ -1947,6 +1978,11 @@ impl Screen<InnerHost> for RootPage {
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         // The picture slot: only Favorite libraries and Under posters wear one (Settings v2), built
         // from the focused row alone and the library's own first posters.
+        if ROOT_ROWS {
+            plx_ui::screen::Part::<InnerHost>::draw(&mut self.view(), f, Rect::FULL);
+            self.alert.draw(f, self.entry);
+            return;
+        }
         let posters: Vec<&plx_data::pms::PmsMovie> = f.cx.views.directory.sample(PICTURE_POSTERS).collect();
         let fan = plx_ui::follow_copy::PosterFan { arts: posters.iter().map(|m| plx_ui::widgets::Art::Poster(Some(super::registry::tile_facts::of(m)))).collect() };
         let kind_posters = under_posters::preview_posters(f.cx);
@@ -1982,6 +2018,9 @@ mod under_posters;
 mod library_order;
 #[path = "settings_diagnostics.rs"]
 mod diagnostics;
+#[path = "settings_plx.rs"]
+mod plx;
+use plx_ui::plx_look::setup::ROOT_ROWS;
 #[cfg(test)]
 #[path = "settings_v2_tests.rs"]
 mod v2_tests;
@@ -2093,7 +2132,8 @@ fn language_form(selected: plx_os::i18n::Preference, busy: bool) -> Form<LangId,
             Row::new(preference_name(language)).checked(language == selected).dim(busy),
         );
     }
-    let contribution = FormSection::new("").item(
+    // Płyń's translation guide: not this app's
+    let contribution = FormSection::new("").visible(!ROOT_ROWS).item(
         LangId::Contribute,
         RowKind::Nav(SettingsPage::Contribute),
         LangAction::Open,
@@ -2167,8 +2207,11 @@ impl LanguagePage {
         } else {
             plx_os::i18n::msg::settings_language_copy()
         };
-        TableScreen::new(Header::new(RouteLayout::screen(), Some(plx_os::i18n::msg::settings_title()),
-            plx_os::i18n::msg::settings_language_title(), copy).with_hint(restart_hint()),
+        let copy = if ROOT_ROWS && !self.state.busy && !self.state.failed { plx_ui::plx_look::setup::words::language_copy() } else { copy };
+        let header = Header::new(RouteLayout::screen(), Some(plx_os::i18n::msg::settings_title()),
+            plx_os::i18n::msg::settings_language_title(), copy);
+        // held Back goes Home here (`plx_look::HOLD_BACK_HOME_MS`), so the copy says how to close the app
+        TableScreen::new(if ROOT_ROWS { header } else { header.with_hint(restart_hint()) },
             &self.form.table, GroupId(0), self.entry).keyed(&self.form)
     }
 

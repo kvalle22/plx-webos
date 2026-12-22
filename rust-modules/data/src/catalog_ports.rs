@@ -8,7 +8,10 @@ impl CatalogIo for LiveCatalogIo {
     fn fetch(&self, auth: &WatchlistAuth, hex: &str) -> Result<CatalogItem, WatchlistError> {
         let client = AccountClient::new(&auth.client_id, Some(&auth.credential));
         let mut transport = client.watchlist_transport();
-        client.catalog_item(hex, &mut transport)
+        let mut item = client.catalog_item(hex, &mut transport)?;
+        // PlxTizen fork: the page says where else to watch; no answer costs that row alone
+        item.more.places = client.catalog_places(hex, &mut transport).unwrap_or_default();
+        Ok(item)
     }
     fn today(&self) -> Option<String> {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();

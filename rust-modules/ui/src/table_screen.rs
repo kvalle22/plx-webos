@@ -134,7 +134,8 @@ impl<'a> Header<'a> {
 
     /// The one drawing routine, for both loops.
     pub fn paint(&self, p: Painter, measure: &dyn Measure) {
-        let copy_end = if let Some(follow) = self.follow {
+        // ours: the page's own words stay; each row says its own under its title
+        let copy_end = if let Some(follow) = self.follow.filter(|_| !crate::plx_look::setup::PAGES) {
             // the title (and crumb) alone, then the followed sentence in the fixed frame under it
             self.layout.draw_narrative_pending(p, self.crumb, self.title, "", measure, None);
             let frame = self.layout.copy_text_frame(self.crumb.is_some(), self.title, self.layout.action.y, measure);

@@ -87,6 +87,41 @@ pub struct CatalogItem {
     /// picture), an ABSOLUTE https URL the PMS photo transcoder renders. `None` when the answer has
     /// no usable one; the catalog page does not read it.
     pub cover_art: Option<String>,
+    /// PlxTizen fork: what our title page says of it besides.
+    pub more: CatalogMore,
+}
+
+/// PlxTizen fork: the rest of a catalog title's page (plx-tizen `src/plex/community.ts` `catalogueDetails`, `availabilities`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CatalogMore {
+    pub art: Option<String>,
+    pub logo: Option<String>,
+    pub tagline: String,
+    /// Per score: Plex's name for its picture, the value out of ten, whether critics gave it.
+    pub ratings: Vec<(String, f64, bool)>,
+    pub cast: Vec<CatalogCredit>,
+    pub directors: Vec<String>,
+    pub countries: Vec<String>,
+    /// A show's seasons.
+    pub seasons: i64,
+    /// Where else it can be watched, by the account's region.
+    pub places: Vec<CatalogPlace>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CatalogCredit {
+    pub name: String,
+    pub role: String,
+    pub thumb: String,
+}
+
+/// A service that has the title: `Prime Video`, `buy`, `PEN 34.90`, its picture.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CatalogPlace {
+    pub name: String,
+    pub offer: String,
+    pub price: String,
+    pub icon: String,
 }
 
 /// Why a watchlist call did not produce its answer. HTTP statuses map to the named variants.
@@ -296,6 +331,43 @@ fn cover_art_of(entry: &Value) -> Option<String> {
         .find(|url| url.starts_with("https://") || url.starts_with("http://"))
 }
 
+/// PlxTizen fork: the entry's own page facts. Shape drift costs the field.
+fn more_of(entry: &Value) -> CatalogMore {
+    let list = |key: &str| entry.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let tags = |key: &str| list(key).iter().filter_map(|t| text(t, "tag")).collect::<Vec<_>>();
+    let absolute = |url: &String| url.starts_with("https://") || url.starts_with("http://");
+    CatalogMore {
+        art: text(entry, "art").filter(absolute),
+        logo: list("Image").iter().filter(|i| i.get("type").and_then(Value::as_str) == Some("clearLogo"))
+            .filter_map(|i| text(i, "url")).find(absolute),
+        tagline: text(entry, "tagline").unwrap_or_default(),
+        ratings: list("Rating").iter().filter_map(|r| Some((text(r, "image")?, f64::from(float(r, "value")?), text(r, "type").as_deref() == Some("critic")))).collect(),
+        cast: list("Role").iter().filter_map(|r| Some(CatalogCredit {
+            name: text(r, "tag")?, role: text(r, "role").unwrap_or_default(), thumb: text(r, "thumb").unwrap_or_default(),
+        })).take(20).collect(),
+        directors: tags("Director"),
+        countries: tags("Country"),
+        seasons: int(entry, "childCount").unwrap_or_default(),
+        places: Vec::new(),
+    }
+}
+
+/// PlxTizen fork: one service. Its price is the currency and the number, or the words Plex gives instead.
+fn place_of(v: &Value) -> CatalogPlace {
+    let price = match v.get("price") {
+        Some(Value::Number(n)) => Some(n.to_string()),
+        Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+        _ => None,
+    };
+    CatalogPlace {
+        name: text(v, "title").or_else(|| text(v, "platform")).unwrap_or_else(|| "?".into()),
+        offer: text(v, "offerType").unwrap_or_default().to_lowercase(),
+        price: price.map(|p| text(v, "currency").map_or(p.clone(), |c| format!("{c} {p}")))
+            .or_else(|| text(v, "priceDescription")).unwrap_or_default(),
+        icon: text(v, "platformColorThumb").or_else(|| text(v, "platformThumb")).or_else(|| text(v, "thumb")).unwrap_or_default(),
+    }
+}
+
 /// One `Metadata` entry as a [`WatchItem`]. Shape drift costs the field; an entry whose id cannot
 /// be recovered (no usable `ratingKey`, no `plex://` guid to take it from) is skipped because
 /// nothing could act on it. `fallback_hex` is the id the caller asked for.
@@ -456,7 +528,33 @@ impl AccountClient {
             content_rating: text(entry, "contentRating"),
             duration_ms: int(entry, "duration"),
             cover_art: cover_art_of(entry),
+            more: more_of(entry),
         })
+    }
+
+    /// PlxTizen fork: films and shows of Plex's whole catalogue by name, on any server or none (plx-tizen
+    /// `community.ts` `searchCatalogue`). The answer's shape isn't documented; both layouts seen are read.
+    pub fn catalog_search(&self, query: &str, req: WatchTransport) -> Result<Vec<WatchItem>, WatchlistError> {
+        let path = super::client::QueryBuilder::new("/library/search").str("query", query).int("limit", 30)
+            .str("searchTypes", "movies,tv").str("searchProviders", "discover").int("includeMetadata", 1).build();
+        let response = call(req, "GET", format!("{}{path}", discover()))?;
+        let body = parse(&response)?;
+        let c = container(&body)?;
+        let array = |v: &Value, key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+        let found = array(c, "Metadata").into_iter().chain(array(c, "SearchResults").into_iter()
+            .flat_map(|group| array(&group, "SearchResult")).filter_map(|hit| hit.get("Metadata").cloned()));
+        Ok(found.filter_map(|m| item_from(&m, None))
+            .filter(|m| matches!(m.kind, Some(WatchKind::Movie | WatchKind::Show))).collect())
+    }
+
+    /// PlxTizen fork: where else a title can be watched (`GET .../<hex>/availabilities`).
+    pub fn catalog_places(&self, hex: &str, req: WatchTransport) -> Result<Vec<CatalogPlace>, WatchlistError> {
+        if !is_hex_id(hex) {
+            return Err(WatchlistError::BadRequest);
+        }
+        let response = call(req, "GET", format!("{}/library/metadata/{hex}/availabilities", discover()))?;
+        let body = parse(&response)?;
+        Ok(container(&body)?.get("Availability").and_then(Value::as_array).map(|a| a.iter().map(place_of).collect()).unwrap_or_default())
     }
 
     /// `PUT /actions/addToWatchlist?ratingKey=<hex>`.
@@ -523,6 +621,27 @@ mod tests {
             f(&client(), &mut transport)
         };
         (out, seen)
+    }
+
+    /// PlxTizen fork: the two answers our catalog page is made of.
+    #[test]
+    fn a_catalog_title_brings_its_scores_people_and_places() {
+        let body = format!(r#"{{"MediaContainer":{{"Metadata":[{{"ratingKey":"{HEX}","guid":"plex://movie/{HEX}","type":"movie","title":"T",
+            "art":"https://a/art.jpg","Image":[{{"type":"clearLogo","url":"https://a/logo.png"}}],"Director":[{{"tag":"D"}}],
+            "Rating":[{{"image":"imdb://image.rating","value":7.5,"type":"audience"}}],"Role":[{{"tag":"A","role":"B"}}]}}]}}}}"#);
+        let (item, _) = run(vec![ok(&body)], |c, t| c.catalog_item(HEX, t));
+        let more = item.unwrap().more;
+        assert_eq!((more.art.as_deref(), more.logo.as_deref()), (Some("https://a/art.jpg"), Some("https://a/logo.png")));
+        assert_eq!(more.ratings, [("imdb://image.rating".to_owned(), 7.5, false)]);
+        assert_eq!((more.cast[0].name.as_str(), more.cast[0].role.as_str(), more.directors[0].as_str()), ("A", "B", "D"));
+
+        let body = r#"{"MediaContainer":{"Availability":[{"title":"Prime Video","offerType":"Buy","price":34.9,"currency":"PEN"},
+            {"platform":"max","offerType":"subscription"}]}}"#;
+        let (places, seen) = run(vec![ok(body)], |c, t| c.catalog_places(HEX, t));
+        let places = places.unwrap();
+        assert!(seen[0].url.ends_with("/availabilities") && seen[0].method == "GET");
+        assert_eq!((places[0].name.as_str(), places[0].offer.as_str(), places[0].price.as_str()), ("Prime Video", "buy", "PEN 34.9"));
+        assert_eq!((places[1].name.as_str(), places[1].price.as_str()), ("max", ""));
     }
 
     fn list_body(hexes: &[&str], total: u32) -> String {
@@ -738,6 +857,18 @@ mod tests {
         assert_eq!(out, Err(WatchlistError::Unreadable));
         let (out, _) = run(vec![status(404)], |c, t| c.user_state(HEX, t));
         assert_eq!(out, Err(WatchlistError::NotFound));
+    }
+
+    #[test]
+    fn a_catalog_search_reads_both_layouts_and_keeps_films_and_shows() {
+        let hit = |hex: &str, kind: &str| format!(r#"{{"ratingKey":"{hex}","type":"{kind}","title":"T"}}"#);
+        let body = format!(r#"{{"MediaContainer":{{"Metadata":[{}],"SearchResults":[{{"SearchResult":[{{"Metadata":{}}},{{"Metadata":{}}}]}}]}}}}"#,
+            hit(HEX, "movie"), hit(HEX2, "show"), hit(HEX2, "person"));
+        let mut url = String::new();
+        let got = client().catalog_search("tom & jerry", &mut |r| { url = r.url.clone(); ok(&body) }).unwrap();
+        assert_eq!(got.iter().map(|m| m.guid.as_str()).collect::<Vec<_>>(),
+            [format!("plex://movie/{HEX}"), format!("plex://show/{HEX2}")]);
+        assert!(url.contains("/library/search?query=tom%20%26%20jerry&limit=30&searchTypes=movies"), "{url}");
     }
 
     #[test]

@@ -133,6 +133,12 @@ pub const KINDS: [Kind; 5] = [
     Kind::Collection,
 ];
 
+/// PlxTizen fork: our Search shows films, shows and episodes, in the server's own order of rows, then
+/// [`Kind::Catalogue`] (plx-tizen docs/LG-WORKERS.md C1). Cast & Crew and Collections stay fetched, not shown.
+const TITLES_ONLY: bool = true;
+const SERVER_ORDER: bool = true;
+const MORE_ON_PLEX: bool = true;
+
 /// How many shelves there are — the index space every per-source projection is keyed by.
 const NKIND: usize = KINDS.len();
 
@@ -146,6 +152,9 @@ pub enum Kind {
     /// shelf" a data question.
     Person,
     Collection,
+    /// PlxTizen fork: "More on Plex", catalogue titles no server answered with. Not one of [`KINDS`]: it is
+    /// Plex's own search ([`SearchWork::More`]), one answer, never paged.
+    Catalogue,
 }
 
 impl Kind {
@@ -157,6 +166,8 @@ impl Kind {
             Kind::Episode => plx_os::i18n::msg::browse_kind_episodes(),
             Kind::Person => plx_os::i18n::msg::browse_detail_cast(),
             Kind::Collection => plx_os::i18n::msg::browse_kind_collections(),
+            Kind::Catalogue if plx_os::i18n::current().language() == plx_os::i18n::Language::Es => "Más en Plex",
+            Kind::Catalogue => "More on Plex",
         }
     }
     /// The count read-out beside it — how many RESULTS are on this shelf, as one complete
@@ -179,6 +190,7 @@ impl Kind {
             Kind::Episode => &["episode"],
             Kind::Person => &["actor", "director"],
             Kind::Collection => &["collection"],
+            Kind::Catalogue => &[],
         }
     }
 }
@@ -456,7 +468,9 @@ pub fn sanitize_query(q: &str) -> std::borrow::Cow<'_, str> {
 /// for a D-pad step; typing on the television's own keyboard arrives faster than that and in
 /// bursts, so this is a shade longer — a five-letter word costs ONE round trip rather than four.
 /// It is the whole reason the "called as the user types" endpoint is affordable at all.
-const SETTLE_S: f32 = 0.25;
+///
+/// PlxTizen fork: 0.45, the Samsung app's (`search.ts` DEBOUNCE_MS); it was 0.25.
+const SETTLE_S: f32 = 0.45;
 
 /// [`SETTLE_S`] in whole microseconds — the unit `SearchState::settle_us` actually accumulates in,
 /// so the debounce is an exact integer comparison rather than a summed `f32`.
@@ -537,7 +551,25 @@ struct TailMail {
 
 /// One source's results, keyed by [`KINDS`] index. The worker builds this, so no wire DTO ever
 /// crosses the mailbox.
-type Projection = [Vec<Item>; NKIND];
+#[derive(Clone, Default)]
+pub struct Projection {
+    hits: [Vec<Item>; NKIND],
+    /// PlxTizen fork: where each kind's hub stood in the answer (from 1), for [`SERVER_ORDER`].
+    order: [u8; NKIND],
+}
+
+impl Projection {
+    const EMPTY: Projection = Projection { hits: [const { Vec::new() }; NKIND], order: [0; NKIND] };
+}
+
+impl std::ops::Deref for Projection {
+    type Target = [Vec<Item>; NKIND];
+    fn deref(&self) -> &Self::Target { &self.hits }
+}
+
+impl std::ops::DerefMut for Projection {
+    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.hits }
+}
 
 /// One registry slot's worker-touched half: the single-flight claim plus the landing mailbox
 /// ([`crate::stores::Fetch`], shared with Person and Collection). Bundled into [`SearchAdapter`],
@@ -556,7 +588,12 @@ pub struct SearchAdapter {
     fetch: Mutex<Vec<Arc<Fetch>>>,
     /// A recents write the runner refused ([`recents::SaveRecentsPort`]), not yet seen by an edit.
     recents_refused: AtomicBool,
+    /// PlxTizen fork: the "More on Plex" answer and the generation it is for (`None`: it failed).
+    more: Mutex<Option<(u32, Option<Vec<Item>>)>>,
 }
+
+/// PlxTizen fork: the [`SearchPort`] slot of the "More on Plex" request, which is no server's.
+const MORE_SLOT: usize = usize::MAX;
 
 impl SearchAdapter {
     /// The mailbox for registry slot `i`, created on first use. Handed out as an `Arc` so the lock
@@ -617,6 +654,9 @@ enum SearchWork {
     /// A read of depths `range` of the lane of kind `k`, on a COPY of the source's lane and `tv`
     /// map: a failed or superseded read leaves the lane as it was.
     Tail { k: usize, range: std::ops::Range<usize>, lane: tail::Lane, tv: tail::TvMap },
+    /// PlxTizen fork: Plex's own catalogue, asked as the account (client id, token). `sid` is only the server
+    /// whose photo proxy draws the answer.
+    More { client_id: String, token: String },
 }
 
 impl SearchReq {
@@ -633,7 +673,7 @@ impl PartialEq for SearchReq {
     fn eq(&self, other: &Self) -> bool {
         self.sid == other.sid && self.key == other.key && self.q == other.q && self.favs == other.favs
             && match (&self.work, &other.work) {
-                (SearchWork::First, SearchWork::First) => true,
+                (SearchWork::First, SearchWork::First) | (SearchWork::More { .. }, SearchWork::More { .. }) => true,
                 (SearchWork::Tail { k, range, .. }, SearchWork::Tail { k: k2, range: r2, .. }) => k == k2 && range == r2,
                 _ => false,
             }
@@ -645,6 +685,7 @@ impl std::fmt::Debug for SearchReq {
         write!(f, "SearchReq({:?} {:?} q[{}ch] ", self.sid, self.key, self.q.chars().count())?;
         match &self.work {
             SearchWork::First => write!(f, "first)"),
+            SearchWork::More { .. } => write!(f, "catalogue)"),
             SearchWork::Tail { k, range, .. } => write!(f, "lane {k} depths {}..{})", range.start, range.end),
         }
     }
@@ -657,6 +698,7 @@ pub struct SearchAnswer(Answer);
 enum Answer {
     First(Option<Projection>),
     Tail { kind: usize, read: Option<(tail::Lane, tail::TvMap)> },
+    More(Option<Vec<Item>>),
 }
 
 /// Where a search request's ONE answer goes: slot `slot`'s mailbox in the adapter the request was
@@ -695,6 +737,7 @@ impl Port<SearchAnswer> for SearchPort {
         match out.0 {
             Answer::First(what) => land(&self.adapter, self.slot, addr.req.0, what),
             Answer::Tail { kind, read } => land_tail(&self.adapter, self.slot, addr.req.0, kind, read),
+            Answer::More(items) => *self.adapter.more.lock().unwrap_or_else(|e| e.into_inner()) = Some((addr.req.0, items)),
         }
     }
 
@@ -703,6 +746,7 @@ impl Port<SearchAnswer> for SearchPort {
     /// which backs the source off before it asks again. A refusal that comes after a newer request
     /// has claimed the slot leaves that claim alone.
     fn refused(&self, addr: Addr) {
+        if self.slot == MORE_SLOT { return; } // the row is simply not there for this query
         self.adapter.mailbox(self.slot).refuse_for(addr.req.0);
     }
 }
@@ -766,7 +810,7 @@ impl Source {
     const EMPTY: Source = Source {
         status: Status::Pending,
         retry_cd: 0,
-        items: [const { Vec::new() }; NKIND],
+        items: Projection::EMPTY,
         tails: [tail::Lane::EMPTY; NKIND],
         tv: tail::TvMap { first_episode: None },
         skipped: [false; NKIND],
@@ -890,6 +934,9 @@ pub struct SearchState {
 
     /// One window per kind over that kind's hits; see [`page`]. Released by [`supersede`].
     wins: [Win; NKIND],
+    /// PlxTizen fork: the "More on Plex" answer for this query, and the generation it was asked for.
+    more: Vec<Item>,
+    more_asked: Option<u32>,
 
     /// This owner's memo of the built [`scope::SourceScopeSnapshot`] (`search/scope.rs`). Interior
     /// mutable because `snapshot`/`snapshot_with_directory` are reached through `&self`.
@@ -924,6 +971,8 @@ impl Default for SearchState {
             armed: false,
             src: Vec::new(),
             wins: Default::default(),
+            more: Vec::new(),
+            more_asked: None,
             scope_cache: scope::ScopeCache::default(),
             fanout: Default::default(),
             jobs: Vec::new(),
@@ -1068,7 +1117,7 @@ impl SearchState {
         self.live = Arc::new(self.clients.slots().map(|sid| sid.raw() as usize).collect());
         snapshot(self);
         for i in slots(self).iter().copied() {
-            let items = std::array::from_fn(|k| {
+            let hits = std::array::from_fn(|k| {
                 shelves
                     .iter()
                     .filter(|s| s.kind == KINDS[k])
@@ -1077,7 +1126,7 @@ impl SearchState {
                     .cloned()
                     .collect()
             });
-            record(self, i, Some(items));
+            record(self, i, Some(Projection { hits, ..Default::default() }));
         }
         self.armed = false;
         self.shelves = Some(Arc::new(shelves));
@@ -1276,6 +1325,7 @@ fn supersede_with_directory(
         *s = Source::EMPTY;
     }
     state.wins = Default::default();
+    state.more.clear();
 }
 
 /// Standalone fixture scope. Production always supplies the owning Bridge's retained directory;
@@ -1416,6 +1466,7 @@ fn pump_with_optional_directory(
         }
         maybe_spawn(state, adapter, i, &mut turn, keys);
     }
+    landed |= pump_more(state, adapter, input);
     // The SHELVES are rebuilt only when something landed, but the STATE is recomputed every frame:
     // it is a scan of one status per live slot, and making it conditional on a landing left the one
     // case that can never produce one — an EMPTY roster — parked on `Searching` forever, which is
@@ -1525,7 +1576,10 @@ fn rebuild(state: &mut SearchState) {
     let sources = live_sources(state, &live);
     let los: [usize; NKIND] = std::array::from_fn(|k| state.wins[k].lo);
     let epochs: [u32; NKIND] = std::array::from_fn(|k| state.wins[k].committed);
-    let shelves = merge_refs(&sources, &favs(state), &los, &epochs);
+    let mut shelves = merge_refs(&sources, &favs(state), &los, &epochs);
+    if TITLES_ONLY { shelves.retain(|s| !matches!(s.kind, Kind::Person | Kind::Collection)); }
+    // With no server's answer the search failed, and says so.
+    if sources.iter().any(|s| s.status == Status::Answered) { shelves.extend(more_shelf(&sources, &state.more)); }
     let items: usize = shelves.iter().map(|s| s.items.len()).sum();
     plx_base::eventlog::log(&format!(
         "search: q[{}ch] shelves={} items={}",
@@ -1534,6 +1588,53 @@ fn rebuild(state: &mut SearchState) {
         items
     ));
     state.shelves = Some(Arc::new(shelves));
+}
+
+/// PlxTizen fork: take the catalogue's answer, and ask for it once the query has settled. One try: a search
+/// without the row beats one that waits for it. Answers whether the shelves changed.
+/// ponytail: outside the landing gate, so a recorded replay does not reproduce this row.
+fn pump_more(state: &mut SearchState, adapter: &Arc<SearchAdapter>, input: &SearchInput<'_>) -> bool {
+    let taken = adapter.more.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let mut changed = false;
+    if let Some((_, Some(items))) = taken.filter(|(gen, _)| *gen == state.gen) {
+        plx_base::eventlog::log(&format!("search: more on plex={}", items.len()));
+        changed = !items.is_empty();
+        state.more = items;
+    }
+    if !MORE_ON_PLEX || state.armed || state.more_asked == Some(state.gen) { return changed; }
+    let session = input.recents.session;
+    let Some(q) = terms(state.query()).filter(|_| !session.account_token.is_empty()) else { return changed };
+    let Some((sid, key)) = input.keys.slots().find_map(|sid| Some((sid, input.keys.key(sid)?))) else { return changed };
+    let work = SearchWork::More { client_id: session.client_id.clone(), token: session.account_token.clone() };
+    let req = SearchReq { sid, key, q: q.to_string(), favs: Vec::new(), work };
+    state.more_asked = Some(state.gen);
+    state.jobs.push(crate::stores::StoreJob::Search(
+        Job { addr: search_addr(state.gen), req }, SearchPort::to(adapter, MORE_SLOT)));
+    changed
+}
+
+/// PlxTizen fork: the "More on Plex" row, less what the servers answered with (by catalog id).
+fn more_shelf(sources: &[&Source], more: &[Item]) -> Option<Shelf> {
+    let guid = |it: &Item| if let Item::Media(m) = it { m.guid } else { None };
+    let here: std::collections::HashSet<_> = sources.iter().flat_map(|s| s.items.iter()).flatten().filter_map(guid).collect();
+    let items: Vec<Item> = more.iter().filter(|it| guid(it).is_none_or(|g| !here.contains(&g))).cloned().collect();
+    (!items.is_empty()).then(|| Shelf { kind: Kind::Catalogue, items, window: Window::default(), epoch: 0 })
+}
+
+/// PlxTizen fork: a catalogue hit as a card. Its guid is its key (a press opens its catalogue page) and `sid`'s
+/// photo proxy draws its poster, as on Home's Watchlist row.
+fn catalogue_card(it: plx_plex::plex::watchlist::WatchItem, sid: ServerId) -> Item {
+    use plx_plex::plex::watchlist::WatchKind;
+    Item::Media(PmsMovie {
+        sid,
+        guid: crate::watchlist::decode_hex(&it.hex),
+        rk: it.guid,
+        title: it.title.unwrap_or_default(),
+        year: it.year.unwrap_or(0),
+        thumb: it.thumb.unwrap_or_default(),
+        kind: if it.kind == Some(WatchKind::Show) { crate::pms::KIND_SHOW } else { crate::pms::KIND_MOVIE },
+        ..Default::default()
+    })
 }
 
 /// The merged result set: [`KINDS`] order, empty shelves omitted, sources taken **round robin** so
@@ -1633,6 +1734,10 @@ fn merge_refs(sources: &[&Source], favs: &[(ServerId, i64, bool)], los: &[usize;
         if !items.is_empty() {
             out.push(Shelf { kind: *kind, items, window, epoch: epochs[k] });
         }
+    }
+    // PlxTizen: the rows in the first server's own order (a fixture without one keeps KINDS').
+    if let Some(first) = sources.iter().find(|s| SERVER_ORDER && s.status == Status::Answered) {
+        out.sort_by_key(|shelf| KINDS.iter().position(|k| *k == shelf.kind).map_or(u8::MAX, |k| first.items.order[k]));
     }
     out
 }
@@ -1767,6 +1872,7 @@ fn maybe_spawn(state: &mut SearchState, adapter: &Arc<SearchAdapter>, i: usize,
         match work {
             SearchWork::First => land(adapter, i, gen, None),
             SearchWork::Tail { k, .. } => land_tail(adapter, i, gen, k, None),
+            SearchWork::More { .. } => {}
         }
         return;
     };
@@ -1783,6 +1889,14 @@ fn maybe_spawn(state: &mut SearchState, adapter: &Arc<SearchAdapter>, i: usize,
 /// WORKER THREAD.
 pub fn finish_search_job(port: &SearchPort, addr: Addr, client: &'static Client, req: SearchReq) {
     let SearchReq { sid, q, favs, work, .. } = req;
+    if let SearchWork::More { client_id, token } = &work {
+        let items = catch_unwind(AssertUnwindSafe(|| {
+            let account = plx_plex::plex::account::AccountClient::new(client_id, Some(token));
+            let found = account.catalog_search(&q, &mut account.watchlist_transport()).ok()?;
+            Some(found.into_iter().map(|it| catalogue_card(it, sid)).collect())
+        })).unwrap_or(None);
+        return port.done(addr, SearchAnswer(Answer::More(items)));
+    }
     finish_work(port, addr, &mut LiveIo { client, sid, q, favs }, sid, work);
 }
 
@@ -1811,6 +1925,7 @@ fn finish_work(port: &SearchPort, addr: Addr, io: &mut dyn tail::Io, sid: Server
             .unwrap_or(None);
             Answer::Tail { kind: k, read }
         }
+        SearchWork::More { .. } => Answer::More(None), // `finish_search_job` asks it itself
     };
     port.done(addr, SearchAnswer(out));
 }
@@ -2006,8 +2121,9 @@ fn project(
     favs: &[(ServerId, i64, bool)],
 ) -> Projection {
     let mut out: Projection = Default::default();
-    for hub in &mc.hub {
+    for (at, hub) in mc.hub.iter().enumerate() {
         let Some(k) = kind_index(hub) else { continue };
+        if out.order[k] == 0 { out.order[k] = u8::try_from(at + 1).unwrap_or(u8::MAX); }
         // Both containers, because a hub answers in one or the other and which one is per hub TYPE,
         // not per response (`Hub::directory`). Walking both is how this stops being a thing to
         // remember.
@@ -2244,7 +2360,7 @@ pub fn rebuild_for_test(state: &mut SearchState) {
 /// type named.
 #[cfg(any(test, feature = "test-support"))]
 pub fn land_for_test(adapter: &SearchAdapter, i: usize, gen: u32, item: Item) {
-    let mut projection: Projection = [const { Vec::new() }; NKIND];
+    let mut projection = Projection::default();
     projection[0].push(item);
     land(adapter, i, gen, Some(projection));
 }
@@ -2289,3 +2405,24 @@ mod job_tests;
 #[cfg(test)]
 #[path = "search/captured_inputs_tests.rs"]
 mod captured_inputs_tests;
+
+#[cfg(test)]
+mod plx_tests {
+    use super::*;
+
+    #[test]
+    fn rows_follow_the_server_and_more_on_plex_leaves_out_what_it_has() {
+        let card = |rk: &str, guid: u8, kind| Item::Media(PmsMovie { rk: rk.into(), guid: Some([guid; 12]), kind, ..Default::default() });
+        let mut items = Projection::default();
+        items[0].push(card("1", 1, crate::pms::KIND_MOVIE));
+        items[1].push(card("2", 2, crate::pms::KIND_SHOW));
+        items.order = [4, 2, 0, 0, 0];
+        let source = Source { status: Status::Answered, items, ..Source::EMPTY };
+        let kinds: Vec<Kind> = merge_refs(&[&source], &[], &[0; NKIND], &[0; NKIND]).iter().map(|s| s.kind).collect();
+        assert_eq!(kinds, [Kind::Show, Kind::Movie]);
+        let more = [card("plex://show/x", 2, 1), card("plex://movie/y", 3, 0)];
+        let row = more_shelf(&[&source], &more).unwrap();
+        assert_eq!((row.kind, row.items.len(), row.items[0].title()), (Kind::Catalogue, 1, ""));
+        assert!(more_shelf(&[&source], &more[..1]).is_none());
+    }
+}

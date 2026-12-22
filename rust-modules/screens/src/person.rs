@@ -75,6 +75,10 @@ enum Sec {
     Gap,
     /// The shelf of this kind (0 = Movies, 1 = Shows).
     Shelf(usize),
+    /// PlxTizen fork ([`PERSON_PAGE`]): the All titles / Only on server switch, and the biography's pill. Both stand
+    /// still while the rows scroll.
+    Switch,
+    Bio,
 }
 
 const HEADER_GROUP: GroupId = GroupId(1);
@@ -84,6 +88,9 @@ const SHELF_GROUP: [GroupId; NSHELF] = [GroupId(2), GroupId(3)];
 /// Sections with no focus element still carry a distinct id ([`SectionSpec::group`]); none is listed.
 const STATE_GROUP: GroupId = GroupId(8);
 const GAP_GROUP: GroupId = GroupId(9);
+
+mod plx; // PlxTizen's page
+use plx_ui::plx_look::find::{self, PERSON_PAGE};
 
 #[cfg(test)]
 pub(crate) mod cards_harness; // Tier 2 card conformance (cards_conformance_tests.rs)
@@ -326,31 +333,43 @@ fn cstr_elide(s: &str, w: f32, sz: std::os::raw::c_int, bold: std::os::raw::c_in
 /// `index_of` simply stops (or starts) answering for it.
 struct ShelfCards<'a> {
     policy: plx_ui::caption_policy::CaptionPolicy,
+    /// PlxTizen fork: our page's rows, in place of the store's shelves.
+    plx: Option<&'a plx::State>,
     person: &'a Person,
     kind: usize,
     cards: &'a CardKeys,
 }
 
+impl ShelfCards<'_> {
+    fn items(&self) -> &[PmsMovie] {
+        self.plx.map_or_else(|| self.person.shelf(self.kind), |plx| &plx.rows[self.kind])
+    }
+}
+
 impl<H: ContentLike> CardSource<H> for ShelfCards<'_> {
     fn len(&self) -> usize {
-        self.person.shelf(self.kind).len()
+        self.items().len()
+    }
+    fn a11y_title(&self, i: usize) -> Option<std::borrow::Cow<'_, str>> {
+        self.items().get(i).map(|m| std::borrow::Cow::Borrowed(m.title.as_str()))
+    }
+    fn overlay(&self, p: Painter, i: usize, tile: &plx_ui::cards::Tile, measure: &dyn Measure) {
+        if let Some((plx, m)) = self.plx.zip(self.items().get(i)) { plx.overlay(p, m, tile, measure); }
     }
     fn elem(&self, i: usize) -> u32 {
-        self.person
-            .shelf(self.kind)
+        self.items()
             .get(i)
             .and_then(|m| self.cards.elem_for(m.sid, &m.rk))
             .unwrap_or(HEADER_ELEM)
     }
     fn index_of(&self, e: &u32) -> Option<usize> {
         let id = self.cards.get(*e)?;
-        self.person
-            .shelf(self.kind)
+        self.items()
             .iter()
             .position(|m| plx_plex::plex::same_item((m.sid, m.rk.as_str()), (id.sid, id.rk.as_str())))
     }
     fn art(&self, i: usize) -> Art<'_> {
-        Art::Poster(self.person.shelf(self.kind).get(i).map(tile_facts::of))
+        Art::Poster(self.items().get(i).map(tile_facts::of))
     }
     /// A filmography poster follows the Under posters setting through the one builder. The character
     /// the credit plays is the PAGE's own state for the tile (the way a Continue Watching tile's time
@@ -358,6 +377,7 @@ impl<H: ContentLike> CardSource<H> for ShelfCards<'_> {
     /// character (every crew credit, and every credit before the roles batch lands) reads the picked
     /// fact like any other poster.
     fn label(&self, i: usize) -> TileLabel {
+        if self.plx.is_some() { return TileLabel::default(); } // `overlay` writes under every tile
         match self.person.shelf(self.kind).get(i) {
             Some(m) => {
                 let role = Some(self.person.role(self.kind, i)).filter(|role| !role.is_empty()).map(str::to_owned);
@@ -367,12 +387,12 @@ impl<H: ContentLike> CardSource<H> for ShelfCards<'_> {
         }
     }
     fn progress(&self, i: usize) -> Option<f32> {
-        self.person.shelf(self.kind).get(i).and_then(|m| m.resume_frac())
+        self.items().get(i).and_then(|m| m.resume_frac())
     }
     /// The credit's ratingKey: what a by-id press names to stay on the title it read (the id's
     /// position, `shelf.<kind>.card.<i>`, moves when the credits do).
     fn subject(&self, i: usize) -> Option<std::borrow::Cow<'_, str>> {
-        self.person.shelf(self.kind).get(i).map(|m| std::borrow::Cow::Borrowed(m.rk.as_str()))
+        self.items().get(i).map(|m| std::borrow::Cow::Borrowed(m.rk.as_str()))
     }
 }
 
@@ -450,6 +470,8 @@ struct Page {
     /// Moves whenever the page derives something its sections read that the store's revision does
     /// not carry (a header remeasure). Derived, not logical state.
     layout_gen: u64,
+    /// PlxTizen fork: our page's rows and left column. Derived, not logical state.
+    plx: plx::State,
 }
 
 /// The person / actor page (restructure spec §13, phase 7).
@@ -533,6 +555,17 @@ impl PersonScreen {
     pub fn restore(&mut self, memory: &CardPageMemory) {
         self.page.restore(memory);
     }
+
+    /// PlxTizen fork: the first title takes the focus once there is one, unless the page came back to another.
+    fn seat_first<H: ContentLike + PersonLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        use plx_machine::machine::{Delivery, Enter, FocusTarget, Fx};
+        let page = &mut self.page;
+        if !PERSON_PAGE || !page.plx.ready || page.plx.seated { return; }
+        page.plx.seated = true;
+        if cx.focus.current.is_some_and(|key| key.entry == page.entry && page.cards.get(key.elem).is_some()) { return; }
+        let first = if page.reach.n > 0 { SHELF_GROUP[page.reach.kinds[0]] } else { ENTRY_GROUP };
+        fx.push(Fx::Deliver(fx.from(), Delivery::Screen(ScreenEvent::Enter(Enter::Fresh { focus: FocusTarget::FirstInGroupAnimated(first) }))));
+    }
 }
 
 impl Page {
@@ -563,7 +596,32 @@ impl Page {
             covered_ready_c: false,
             bio_lift: plx_ui::text_lift::TextLift::new(),
             layout_gen: 0,
+            plx: plx::State::default(),
         }
+    }
+
+    /// Row `kind` as the page shows it.
+    fn items<'a>(&'a self, p: &'a Person, kind: usize) -> &'a [PmsMovie] {
+        if !PERSON_PAGE { p.shelf(kind) } else if self.plx.ready { &self.plx.rows[kind] } else { &[] }
+    }
+
+    /// [`present`] of the page's rows.
+    fn shown(&self, p: &Person) -> ([usize; NSHELF], usize) {
+        let mut v = ([0usize; NSHELF], 0);
+        for k in (0..NSHELF).filter(|&k| !self.items(p, k).is_empty()) {
+            v.0[v.1] = k;
+            v.1 += 1;
+        }
+        v
+    }
+
+    /// PlxTizen fork: the switch took `only`; the rows change at once. Answers whether it did.
+    fn choose(&mut self, only: bool) -> bool {
+        if find::cast_on_server() == only { return false; }
+        find::set_cast_on_server(only);
+        self.plx.changed = true;
+        self.synced = None;
+        true
     }
 
     /// Claim this Bridge's Person owner for this identity through the addressed store effect.
@@ -592,8 +650,8 @@ impl Page {
         let Some(p) = self.person(cx) else {
             return;
         };
-        let shelved = (0..NSHELF).flat_map(|kind| p.shelf(kind).iter());
-        self.cards.intern_all(shelved.map(|item| (item.sid, item.rk.as_str())), "person");
+        let shelved: Vec<(ServerId, String)> = (0..NSHELF).flat_map(|kind| self.items(p, kind)).map(|item| (item.sid, item.rk.clone())).collect();
+        self.cards.intern_all(shelved.iter().map(|(sid, rk)| (*sid, rk.as_str())), "person");
     }
 
     fn refresh_store_cache<H: PersonLike>(&mut self, cx: &Cx<'_, H>) {
@@ -610,8 +668,12 @@ impl Page {
         }
         self.synced = Some(revision);
         self.layout_gen += 1;
+        if PERSON_PAGE {
+            self.plx.update(person);
+            self.plx.measure(person, cx);
+        }
         self.sync_card_keys(cx);
-        let (kinds, n) = present(person);
+        let (kinds, n) = self.shown(person);
         self.reach = Reach { entry: entry_reachable(person), kinds, n };
     }
 
@@ -656,7 +718,9 @@ impl Page {
         let Some(person) = self.person(cx) else {
             return;
         };
-        if self.locate(person, elem).is_some() || !plx_data::person::media_resolving(person, sid) {
+        if PERSON_PAGE {
+            self.return_pending = !self.plx.ready;
+        } else if self.locate(person, elem).is_some() || !plx_data::person::media_resolving(person, sid) {
             self.return_pending = false;
         }
     }
@@ -670,7 +734,7 @@ impl Page {
         }
         let id = self.cards.get(elem)?;
         for kind in 0..NSHELF {
-            if let Some(col) = p.shelf(kind).iter().position(|m| {
+            if let Some(col) = self.items(p, kind).iter().position(|m| {
                 plx_plex::plex::same_item((m.sid, m.rk.as_str()), (id.sid, id.rk.as_str()))
             }) {
                 return Some(Located::Shelf(kind, col));
@@ -742,6 +806,11 @@ impl Page {
     }
 
     fn focused_movie_in<'a>(&self, p: &'a Person, elem: Option<u32>) -> Option<&'a PmsMovie> {
+        // PlxTizen: the server's own card of it, so a title on no server has no options.
+        if PERSON_PAGE {
+            let id = self.cards.get(elem?)?;
+            return (0..NSHELF).flat_map(|k| p.shelf(k)).find(|m| plx_plex::plex::same_item((m.sid, m.rk.as_str()), (id.sid, id.rk.as_str())));
+        }
         match elem.and_then(|e| self.locate(p, e))? {
             Located::Shelf(kind, col) => p.shelf(kind).get(col),
             _ => None,
@@ -803,6 +872,10 @@ impl Page {
     fn pre_tick<H: ContentLike + PersonLike>(&mut self, dt: f32, cx: &Cx<'_, H>) -> bool {
         let cur = cx.focus.current.map(|k| k.elem);
         self.refresh_store_cache(cx);
+        if PERSON_PAGE && self.person(cx).is_some_and(|p| self.plx.wait(p, dt)) {
+            self.synced = None;
+            self.refresh_store_cache(cx);
+        }
         let Some(p) = self.person(cx) else {
             // Nothing is drawn while `person()` is `None` (`Screen::draw` returns before touching
             // the skeleton), so there is nothing on screen for the clock to animate — freeze
@@ -898,6 +971,15 @@ impl Page {
 
     /// A press committed on card `elem`: leave for its detail page.
     fn open_card<H: ContentLike + PersonLike>(&self, elem: u32, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        if PERSON_PAGE {
+            let Some(id) = self.cards.get(elem) else { return };
+            let to = match id.rk.strip_prefix("plex://").and_then(|at| plx_data::watchlist::decode_hex(at.rsplit('/').next()?)) {
+                Some(hex) => ContentArg::Catalog { hex },
+                None => ContentArg::Detail { sid: id.sid, rk: id.rk.clone() },
+            };
+            fx.push(plx_machine::machine::Fx::App(AppFx::Content(ContentReq::Push(to))));
+            return;
+        }
         let item = self.person(cx).and_then(|p| self.focused_movie_in(p, Some(elem)));
         if let Some(m) = item {
             fx.push(plx_machine::machine::Fx::App(AppFx::Content(
@@ -1086,7 +1168,7 @@ impl<H: ContentLike + PersonLike> StackPage<H> for Page {
     /// `layout_gen`), whether a person is on show and which of its facts offer the entry.
     fn revision(&self, cx: &Cx<'_, H>) -> u64 {
         let flags = self.person(cx).map_or(0, |p| {
-            let (_, n) = present(p);
+            let (_, n) = self.shown(p);
             1 | (n as u64) << 1 | u64::from(entry_reachable(p)) << 4 | u64::from(p.credited) << 5 | u64::from(p.landed) << 6
         });
         H::person(cx).revision().wrapping_mul(1_000_003).wrapping_add(self.layout_gen).wrapping_mul(128).wrapping_add(flags)
@@ -1098,6 +1180,7 @@ impl<H: ContentLike + PersonLike> StackPage<H> for Page {
             return false;
         }
         let Some(card) = self.card_for_elem(*want) else { return false };
+        if PERSON_PAGE { return !self.plx.ready; }
         match self.person(cx) {
             None => true,
             Some(p) => plx_data::person::media_resolving(p, card.sid),
@@ -1106,7 +1189,17 @@ impl<H: ContentLike + PersonLike> StackPage<H> for Page {
 
     fn sections(&self, cx: &Cx<'_, H>, out: &mut Vec<SectionSpec<Sec>>) {
         let person = self.person(cx);
-        let (kinds, n) = person.map_or(([0; NSHELF], 0), present);
+        let (kinds, n) = person.map_or(([0; NSHELF], 0), |p| self.shown(p));
+        if PERSON_PAGE {
+            out.push(SectionSpec::new(Sec::Head, Kind::Custom { height: self.plx.top(), focusable: false }, HEADER_GROUP).named("head"));
+            for &kind in &kinds[..n] {
+                out.push(SectionSpec::new(Sec::Shelf(kind), Kind::Shelf { style: &plx::STYLE, heading: find::ROW_TITLE_H }, SHELF_GROUP[kind]).named_at("shelf", kind));
+            }
+            let still = |key, elem, focusable, group, name| SectionSpec::new(key, Kind::Overlay { rect: self.plx.pill(elem, cx.measure), focusable }, group).ranked(1).named(name);
+            out.push(still(Sec::Switch, plx::ALL, self.plx.everywhere && self.plx.ready, ENTRY_GROUP, "switch"));
+            out.push(still(Sec::Bio, plx::BIO, person.is_some_and(|p| self.plx.offers_bio(p)), GAP_GROUP, "bio"));
+            return;
+        }
         // The sections are named for what they ARE, not by position (the accessibility ids): which
         // shelves are present moves a shelf's position, so a shelf is `shelf.<kind>` (0 = Movies,
         // 1 = Shows) whatever stands before it.
@@ -1125,6 +1218,7 @@ impl<H: ContentLike + PersonLike> StackPage<H> for Page {
     /// Home's pitch; the last ends where its block does (the page rests it one margin above the
     /// bottom edge). The shelves present are read the way `sections` reads them.
     fn shelf_foot(&self, cx: &Cx<'_, H>, k: Sec) -> f32 {
+        if PERSON_PAGE { return find::ROW_FOOT; }
         let (kinds, n) = self.person(cx).map_or(([0; NSHELF], 0), present);
         match k {
             Sec::Shelf(kind) if kinds[..n].last() != Some(&kind) => SHELF_GAP,
@@ -1135,17 +1229,50 @@ impl<H: ContentLike + PersonLike> StackPage<H> for Page {
     /// The entry-row-gone-under-focus fallback: the first PRESENT shelf's own head, else the header.
     fn fallback(&self, _cx: &Cx<'_, H>, out: &mut Vec<Sec>) {
         out.extend((0..NSHELF).map(Sec::Shelf));
+        if PERSON_PAGE { return out.extend([Sec::Switch, Sec::Bio]); }
         out.push(Sec::Head);
+    }
+
+    fn pinned(&self, k: Sec) -> bool { PERSON_PAGE && matches!(k, Sec::Shelf(_)) }
+    fn reveal_margin(&self, _k: Sec) -> f32 { if PERSON_PAGE { self.plx.top() } else { MARGIN_Y } }
+    fn plain_len(&self, k: Sec) -> usize {
+        if k == Sec::Switch { 2 } else { usize::from(StackPage::<H>::elem_of(self, k).is_some()) }
+    }
+    fn plain_elem(&self, k: Sec, n: usize) -> Option<u32> {
+        if k == Sec::Switch { [plx::ALL, plx::ONLY].get(n).copied() } else if n == 0 { StackPage::<H>::elem_of(self, k) } else { None }
+    }
+    fn plain_name(&self, k: Sec, n: usize) -> Option<&'static str> {
+        (k == Sec::Switch).then_some(if n == 0 { "all" } else { "server" })
+    }
+    fn plain_step(&self, k: Sec, at: usize, dir: Dir) -> Option<usize> {
+        match (k, dir) {
+            (Sec::Switch, Dir::Left) => at.checked_sub(1),
+            (Sec::Switch, Dir::Right) => (at == 0).then_some(1),
+            _ => None,
+        }
+    }
+    fn element_rect(&self, cx: &Cx<'_, H>, k: Sec, n: usize, section: Rect) -> Rect {
+        if k == Sec::Switch { return self.plx.pill(if n == 0 { plx::ALL } else { plx::ONLY }, cx.measure); }
+        self.focus_rect(cx, k, section)
+    }
+    /// The switch is entered on its choice, and the rows it has just changed on their first title.
+    fn seat_override(&self, cx: &Cx<'_, H>, k: Sec, _from: plx_ui::screen::Placed) -> Option<u32> {
+        match k {
+            Sec::Switch => Some(if find::cast_on_server() { plx::ONLY } else { plx::ALL }),
+            Sec::Shelf(_) if self.plx.changed => StackPage::<H>::cards(self, cx, k).map(|row| CardSource::<H>::elem(&row, 0)),
+            _ => None,
+        }
     }
 
     /// Every filmography shelf is a row of posters: they follow the Under posters setting.
     fn caption_policy(&self, cx: &Cx<'_, H>, k: Sec) -> Option<plx_ui::caption_policy::CaptionPolicy> {
+        if PERSON_PAGE { return Some(crate::registry::captions::plx_poster_policy()); }
         matches!(k, Sec::Shelf(_)).then(|| crate::registry::captions::policy_for(H::screen_inputs(cx)))
     }
 
     fn cards<'a>(&'a self, cx: &'a Cx<'_, H>, k: Sec) -> Option<ShelfCards<'a>> {
         match k {
-            Sec::Shelf(kind) => self.person(cx).map(|person| ShelfCards { person, kind, cards: &self.cards,
+            Sec::Shelf(kind) => self.person(cx).map(|person| ShelfCards { person, kind, cards: &self.cards, plx: PERSON_PAGE.then_some(&self.plx),
                 policy: crate::registry::captions::policy_for(H::screen_inputs(cx)) }),
             _ => None,
         }
@@ -1155,6 +1282,8 @@ impl<H: ContentLike + PersonLike> StackPage<H> for Page {
         match k {
             Sec::Head => Some(HEADER_ELEM),
             Sec::Entry => Some(ENTRY_ELEM),
+            Sec::Switch => Some(plx::ALL),
+            Sec::Bio => Some(plx::BIO),
             _ => None,
         }
     }
@@ -1178,6 +1307,10 @@ impl<H: ContentLike + PersonLike> StackPage<H> for Page {
     }
 
     fn plain_group(&self, cx: &Cx<'_, H>, k: Sec, id: GroupId, extent: Rect) -> GroupSpec {
+        if PERSON_PAGE {
+            return GroupSpec { id, kind: GroupKind::Row { wrap: false }, seat: Seat::First, reachable: AxisMask::BOTH,
+                edge: [EdgeRule::Stop; 4], extent, len: StackPage::<H>::plain_len(self, k), elem: ElemKind::Bare };
+        }
         let (extent, edge) = match k {
             // the zero-width anchor: DOWN projects to the first shelf tile without making the
             // drawn biography impossible to click
@@ -1192,12 +1325,14 @@ impl<H: ContentLike + PersonLike> StackPage<H> for Page {
 
     fn draw_heading(&self, k: Sec, f: &mut DrawFrame<'_, '_, H>, r: Rect, lift: f32) {
         if let Sec::Shelf(kind) = k {
+            if PERSON_PAGE { return find::row_title(f.painter.alpha(f.page_alpha), plx::row_name(kind), plx::RIGHT_X, r.y); }
             let p = f.painter.alpha(f.page_alpha).translate(0.0, r.y);
             self.draw_shelf_heading(p, kind, lift, f.measure);
         }
     }
 
     fn custom_draw(&self, k: Sec, f: &mut DrawFrame<'_, '_, H>, r: Rect, _scroll: f32) {
+        if PERSON_PAGE { return; } // `draw` has it all, outside the rows' cut
         let Some(person) = self.person(f.cx) else { return };
         let p = f.painter.alpha(f.page_alpha);
         let cur = f.focus.current.map(|k| k.elem);
@@ -1211,7 +1346,7 @@ impl<H: ContentLike + PersonLike> StackPage<H> for Page {
                 }
             }
             Sec::State => self.draw_shelf_state(p, &Env::inert(), person, r.y + BAND_GAP_TO_SHELF),
-            Sec::Entry | Sec::Gap | Sec::Shelf(_) => {}
+            Sec::Entry | Sec::Gap | Sec::Shelf(_) | Sec::Switch | Sec::Bio => {}
         }
     }
 }
@@ -1264,6 +1399,7 @@ impl<H: ContentLike + PersonLike> Machine<H> for PersonScreen {
             ScreenEvent::Tick(t) => {
                 if live {
                     self.page.post_tick(*t, cx, fx);
+                    self.seat_first(cx, fx);
                 }
                 Handled::Yes
             }
@@ -1287,6 +1423,15 @@ impl<H: ContentLike + PersonLike> Machine<H> for PersonScreen {
             }
             ScreenEvent::FocusMoved { to, by, .. } => {
                 let page = &mut self.page;
+                if PERSON_PAGE && matches!(to.elem, plx::ALL | plx::ONLY) {
+                    if page.choose(to.elem == plx::ONLY) {
+                        page.refresh_store_cache(cx);
+                        // the rows start over
+                        self.stack.restore(&plx_ui::cards::StackMemory { scroll: 0.0, shelves: (0..NSHELF).map(|k| (Sec::Shelf(k), 0.0)).collect() });
+                    }
+                } else if PERSON_PAGE {
+                    page.plx.changed = false;
+                }
                 if matches!(by, By::Dir | By::Pointer | By::Script)
                     || page.person(cx).is_some_and(|person| page.locate(person, to.elem).is_some())
                 {
@@ -1298,6 +1443,10 @@ impl<H: ContentLike + PersonLike> Machine<H> for PersonScreen {
                     page.header_marked = true;
                 }
                 fx.invalidate(Provenance::Input);
+                Handled::Yes
+            }
+            ScreenEvent::Activate(plx::BIO) if PERSON_PAGE => {
+                fx.push(plx_machine::machine::Fx::App(AppFx::Content(ContentReq::Panel(crate::registry::ContentPanel::Bio))));
                 Handled::Yes
             }
             ScreenEvent::Activate(e) => {
@@ -1407,6 +1556,12 @@ impl<H: ContentLike + PersonLike> Screen<H> for PersonScreen {
             return;
         }
         self.page.amb.draw(p, Rect::FULL);
+        let _cut = PERSON_PAGE.then(|| {
+            if let Some(person) = self.page.person(f.cx) {
+                self.page.plx.draw(p, person, f.focus.current.map(|k| k.elem), f.measure);
+            }
+            f.clip(p, self.page.plx.cut())
+        });
         // Stops register in z order, section by section in document order: the header band, the
         // Filmography pill, then each shelf's tiles (a shelf wholly off the screen registers none).
         self.stack.view(&self.page).paint(f);
@@ -1432,6 +1587,20 @@ impl<H: ContentLike + PersonLike> Screen<H> for PersonScreen {
             }
         };
         let first = kinds.first().map(|&k| Sec::Shelf(k));
+        if PERSON_PAGE {
+            let top = first.unwrap_or(Sec::Switch);
+            link(Sec::Switch, Dir::Down, top);
+            link(Sec::Switch, Dir::Left, Sec::Bio);
+            link(top, Dir::Up, Sec::Switch);
+            link(Sec::Bio, Dir::Up, Sec::Switch);
+            link(Sec::Bio, Dir::Right, top);
+            for &k in kinds { link(Sec::Shelf(k), Dir::Left, Sec::Bio); }
+            for pair in kinds.windows(2) {
+                link(Sec::Shelf(pair[0]), Dir::Down, Sec::Shelf(pair[1]));
+                link(Sec::Shelf(pair[1]), Dir::Up, Sec::Shelf(pair[0]));
+            }
+            return;
+        }
         if reach.entry {
             link(Sec::Head, Dir::Down, Sec::Entry);
             link(Sec::Entry, Dir::Up, Sec::Head);

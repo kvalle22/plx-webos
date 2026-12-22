@@ -72,6 +72,7 @@ use plx_ui::widgets::{Button, CtlPop, Spinner, StatusKind, StatusOverlay};
 use plx_ui::{theme, Env, Painter, Rect, View};
 
 use super::plaintext_question::{self, PlaintextQuestion, connect};
+use plx_ui::plx_look::setup::{self as look, words};
 use super::registry::{word, AppFx, AppLike, AppMsg, AuthLike};
 
 /// The screen's elements. The read-out's primary action and *Details* share [`CONTROL_GROUP`];
@@ -360,6 +361,9 @@ fn signed_in_reason(account: &str, measure: &dyn Measure) -> Option<String> {
     }
 }
 
+/// Where our sign-in's foot line stands ([`LoginScreen::draw_waiting_plx`]).
+const SIGN_IN_NOTE_Y: f32 = 880.0;
+
 /// Preserve the QR status mark's existing radius; its dots are part of the measured gutter.
 const STATUS_SPINNER_R: f32 = 15.0;
 
@@ -390,7 +394,8 @@ fn qr_layout(layout: RouteLayout, status: &CStr, measure: &dyn Measure) -> QrLay
     );
     let at = |i| below.span(i).map_or(0.0, |(y, _)| y);
     let code_y = at(0);
-    let status_top = at(1);
+    let status_top = if look::SIGN_IN { SIGN_IN_NOTE_Y } else { at(1) };
+    let status_cx = if look::SIGN_IN { Rect::FULL.cx() } else { layout.content.cx() };
     let spinner_extent = STATUS_SPINNER_R + Spinner::dot_r(STATUS_SPINNER_R);
     // The gutter is the room the text may NOT use (the clamp below); the run itself is placed once.
     let gutter = spinner_extent * 2.0 + theme::space::SM;
@@ -398,7 +403,7 @@ fn qr_layout(layout: RouteLayout, status: &CStr, measure: &dyn Measure) -> QrLay
         .min((layout.content.w - gutter).max(1.0));
     // The status row: the spinner's box, one SM, the text — centred on the content column.
     let run = Spinner::pair_items(spinner_extent * 2.0, text_w);
-    let run = HStack::new(&run, theme::space::SM, Align::Centre(layout.content.cx()));
+    let run = HStack::new(&run, theme::space::SM, Align::Centre(status_cx));
     let row_w = run.width();
     let row_x = run.span(0).map_or(0.0, |(x, _)| x);
     let text_x = run.span(1).map_or(0.0, |(x, _)| x);
@@ -1328,6 +1333,8 @@ impl LoginScreen {
     /// Whether the held incident offers its *Details*: on the failure read-out, and on the QR
     /// screen while the wait itself is what failed, or for the helper failure on a save warning.
     fn details_offered(&self) -> bool {
+        // Details offers to send a report to Płyń's author; this build sends none
+        if !look::REPORTS { return false; }
         if let Some(warning) = self.persistence_warning {
             return warning.helper.is_some() && self.report.offer.as_ref().is_some_and(|o|
                 o.key.kind == plx_telemetry::telemetry::incident::IncidentKind::SaveFailed);
@@ -1838,7 +1845,62 @@ impl LoginScreen {
     /// focus-dependent look would be a NEW affordance, and a visual one belongs in front of
     /// `ui/CLAUDE.md`'s own design review, not slipped in unreviewed by a bug-fix pass. The report's
     /// *Details* pill is an ordinary control in the route's action band and DOES take `focus`.
+    /// The Samsung app's sign-in (`src/ui/login.ts`, style.css `.login`): the link and the code on the left, the QR
+    /// on the right, one line at the foot. That line is Płyń's own status once there is something to say (OK then asks
+    /// for a new code), so it keeps its stop.
+    fn draw_waiting_plx<H: AppLike>(&self, f: &mut DrawFrame<'_, '_, H>, p: Painter) {
+        const COLUMN_W: f32 = 669.6;
+        const LEFT: f32 = 492.0;
+        const RIGHT: f32 = 1428.0;
+        const INK: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
+        let column = |cx: f32, y: f32, text: &str| {
+            TextView::new(text, theme::size::HEADLINE, INK).leading(47.0).h(HAlign::Center).with_measure(f.measure)
+                .draw(p, Rect::new(cx - COLUMN_W * 0.5, y, COLUMN_W, 100.0))
+        };
+        TextView::new(words::sign_in(), 69, theme::with_a(theme::TEXT_PRIMARY, 0.88)).bold().h(HAlign::Center)
+            .draw(p, Rect::new(0.0, 182.0, Rect::FULL.w, 90.0));
+        column(LEFT, 328.0, words::visit_link());
+        TextView::new("plex.tv/link", 50, look::AMBER).h(HAlign::Center).draw(p, Rect::new(LEFT - COLUMN_W * 0.5, 382.0, COLUMN_W, 60.0));
+        column(LEFT, 512.0, words::enter_code());
+        // each letter in a box of its own, as wide as ours
+        const BOX_W: f32 = 129.6;
+        let code: Vec<char> = self.qr_code.to_uppercase().chars().collect();
+        let x0 = LEFT - BOX_W * (code.len() as f32 - 1.0) * 0.5;
+        for (i, c) in code.iter().enumerate() {
+            if let Ok(c) = CString::new(c.to_string()) {
+                p.text(c.as_ptr(), x0 + BOX_W * i as f32, plx_gfx::text::text_vcenter_y(140, 0, 661.0), 140, look::AMBER, 1, 0);
+            }
+        }
+        for y in [362.0, 625.4] {
+            p.rect(Rect::new(Rect::FULL.cx() - 1.1, y, 2.2, 129.6), 0.0, [1.0, 1.0, 1.0, 0.3], [1.0, 1.0, 1.0, 0.3], 0.0);
+        }
+        TextView::new(words::or(), theme::size::HEADLINE, INK).h(HAlign::Center).draw(p, Rect::new(Rect::FULL.cx() - 60.0, 547.0, 120.0, 47.0));
+        column(RIGHT, 328.0, words::scan_qr());
+        let qr = Rect::new(RIGHT - 162.0, 475.6, 324.0, 324.0);
+        if self.qr_tex != 0 {
+            // Plex's PNG is white modules on a transparent ground: amber on the page, as ours draws it
+            p.tex(self.qr_tex, qr, 0.0, look::AMBER);
+        } else {
+            plx_ui::placeholder::note(p, plx_ui::placeholder::Reason::PageSpinner, "login-qr");
+            Spinner::new(qr.cx(), qr.cy(), 22.0).phase(self.spin_ms as u32).tint(theme::TEXT_SECONDARY).draw(&Env::inert(), p);
+        }
+        let status = self.waiting_label();
+        if status == plx_os::i18n::msg::browse_login_waiting_c() {
+            TextView::new(words::code_note(), theme::size::CAPTION, [1.0, 1.0, 1.0, 0.6]).h(HAlign::Center)
+                .draw(p, Rect::new(0.0, SIGN_IN_NOTE_Y + 8.0, Rect::FULL.w, 40.0));
+        } else {
+            let at = qr_layout(RouteLayout::screen(), status, f.measure);
+            Spinner::new(at.status_spinner.cx(), at.status_spinner.cy(), STATUS_SPINNER_R)
+                .phase(self.spin_ms as u32).tint(theme::TEXT_SECONDARY).draw(&Env::inert(), p);
+            waiting_view(status, f.measure).draw(p, at.status_text);
+        }
+        if !self.report.alert.visible() && qr_escape_offered(self.phase_ms) {
+            self.control_stop(f, p, CONTROL, qr_layout(RouteLayout::screen(), status, f.measure).status);
+        }
+    }
+
     fn draw_waiting<H: AppLike>(&self, f: &mut DrawFrame<'_, '_, H>, p: Painter, focus: Option<u32>) {
+        if look::SIGN_IN { return self.draw_waiting_plx(f, p); }
         let layout = RouteLayout::screen();
         layout.draw_narrative(
             p,

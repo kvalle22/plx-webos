@@ -634,6 +634,7 @@ pub enum SecFetch {
 pub mod bands;
 pub mod discovery_job;
 mod letters;
+pub mod plx_terms; // PlxTizen fork: our own filters
 pub mod listing_jobs;
 pub mod record;
 mod saved_view;
@@ -679,6 +680,8 @@ struct SecState {
     sort_desc: bool,
     unwatched: bool,
     genre: Option<Arc<GenreEntry>>,
+    /// PlxTizen fork: our own filters and their value lists.
+    plx: Arc<plx_terms::PlxTerms>,
     // menus (kept across re-queries)
     sorts: Arc<Vec<SortEntry>>,
     genres: Arc<Vec<GenreEntry>>,
@@ -936,6 +939,7 @@ impl Default for SecState {
             sort_desc: false,
             unwatched: false,
             genre: None,
+            plx: Arc::default(),
             sorts: Arc::default(),
             genres: Arc::default(),
             genres_done: false,
@@ -1015,6 +1019,7 @@ impl SecState {
         if let Some(genre) = &self.genre {
             filters.push(("genre".into(), genre.id.clone()));
         }
+        if self.library_type == LibraryType::Primary { self.plx.push(section_kind, &mut filters); }
         filters
     }
 }
@@ -1036,6 +1041,8 @@ pub struct BrowseState {
     genres_req: u32,
     letters_req: u32,
     bands_req: u32,
+    /// PlxTizen fork: the ids of the last country, language and shuffle reads.
+    plx_req: [u32; 3],
     /// The request id of the last source discovery the step emitted: each takes the next one and
     /// raises the discovery claim for it, and a refusal of that id is what the next step settles
     /// ([`BrowseState::discovery_settle`]).
@@ -1217,6 +1224,8 @@ pub struct BrowseAdapter {
     letters: crate::stores::Fetch<DirectoryResult<(String, i64)>>,
     /// The band counts of a value sort's rail (`letters`' twin, with a claim and a mailbox of its own).
     bands: crate::stores::Fetch<DirectoryResult<bands::BandRail>>,
+    /// PlxTizen fork: the country and language lists, and the shuffled queue.
+    plx: [crate::stores::Fetch<DirectoryResult<GenreEntry>>; 3],
     /// The source discovery's claim, raised by the step that emits the read ([`discovery_job`]).
     /// Its mailbox slot is unused: the answer lands in `src_result`, which `record::take_from`
     /// takes and a controlled run records, and whose claim is lowered at APPLY
@@ -1241,6 +1250,7 @@ impl Default for BrowseAdapter {
             genres: Default::default(),
             letters: Default::default(),
             bands: Default::default(),
+            plx: Default::default(),
             src_fetching: Default::default(),
             src_result: Mutex::new(None),
             hubs: Default::default(),
@@ -1254,6 +1264,7 @@ impl BrowseAdapter {
         self.genres.clear();
         self.letters.clear();
         self.bands.clear();
+        for fetch in &self.plx { fetch.clear(); }
         *self.src_result.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.hubs.fetch.clear();
         self.src_fetching.clear();
@@ -1269,6 +1280,7 @@ impl Default for BrowseState {
             genres_req: 0,
             letters_req: 0,
             bands_req: 0,
+            plx_req: [0; 3],
             src_req: 0,
             src_flight: None,
             hubs_stamp: 0,
@@ -1383,6 +1395,7 @@ impl BrowseState {
             || adapter.genres.has_mail()
             || adapter.letters.has_mail()
             || adapter.bands.has_mail()
+            || adapter.plx.iter().any(|fetch| fetch.has_mail())
             || adapter.hubs.fetch.has_mail()
             // A read the runner refused (or an adapter retired under) leaves its record with the claim
             // down: the next step settles it ([`BrowseState::hubs_settle`]), and nothing else would
@@ -2028,6 +2041,9 @@ impl BrowseState {
             listing_jobs::Directory::Genres => !state.genres_done,
             listing_jobs::Directory::Letters => state.letters_owed(),
             listing_jobs::Directory::Bands => state.bands_owed(kind),
+            listing_jobs::Directory::Countries => state.plx.countries.is_none(),
+            listing_jobs::Directory::Languages => state.plx.languages.is_none(),
+            listing_jobs::Directory::Shuffle => true,
         });
         if self.states.get(current).is_none() || !owed.unwrap_or(false) {
             return;
@@ -2049,6 +2065,14 @@ impl BrowseState {
         // by them; the genre list is scoped by the listing's type alone.
         let (filters, letters) = match which {
             listing_jobs::Directory::Genres => (library_type.type_terms(kind), None),
+            listing_jobs::Directory::Countries | listing_jobs::Directory::Languages => (Vec::new(), None),
+            listing_jobs::Directory::Shuffle => {
+                let ty = if kind == SecKind::Show { "2" } else { "1" };
+                let mut filters = state.query_filters(kind);
+                filters.retain(|(key, _)| key != "type");
+                filters.insert(0, ("type".into(), ty.into()));
+                (filters, None)
+            }
             listing_jobs::Directory::Letters => (state.query_filters(kind), Some(state.letters_key())),
             // The bands carry the page's terms too; the family is in the key the answer comes back with.
             listing_jobs::Directory::Bands => {
@@ -2060,6 +2084,9 @@ impl BrowseState {
             listing_jobs::Directory::Genres => &mut self.genres_req,
             listing_jobs::Directory::Letters => &mut self.letters_req,
             listing_jobs::Directory::Bands => &mut self.bands_req,
+            listing_jobs::Directory::Countries => &mut self.plx_req[0],
+            listing_jobs::Directory::Languages => &mut self.plx_req[1],
+            listing_jobs::Directory::Shuffle => &mut self.plx_req[2],
         };
         *id = id.wrapping_add(1);
         let id = *id;
@@ -2084,7 +2111,8 @@ impl BrowseState {
         let refused = adapter.page.take_refused(self.page_req)
             | adapter.genres.take_refused(self.genres_req)
             | adapter.letters.take_refused(self.letters_req)
-            | adapter.bands.take_refused(self.bands_req);
+            | adapter.bands.take_refused(self.bands_req)
+            | adapter.plx.iter().zip(self.plx_req).fold(false, |any, (fetch, id)| fetch.take_refused(id) | any);
         if refused {
 
         }
@@ -2171,6 +2199,11 @@ impl BrowseState {
                         }
                         landed
                     }
+                    Some(QueryEdit::Plx(edit)) => {
+                        let landed = self.states.get_mut(index).is_some_and(|state| Arc::make_mut(&mut state.plx).set(edit));
+                        if landed { self.requery(); }
+                        landed
+                    }
                     Some(QueryEdit::LibraryType(library_type)) => {
                         let before = self.cur_state().map(|state| state.library_type);
                         let landed = self.set_library_type(library_type);
@@ -2199,6 +2232,11 @@ impl BrowseState {
                     LibraryWork::Want { lo, hi, focus } => self.want(lo, hi, focus),
                     LibraryWork::Letters { today } => self.kick_rail(adapter, keys, jobs, today),
                     LibraryWork::Genres => self.kick_genres(adapter, keys, jobs),
+                    LibraryWork::PlxList(list) => self.kick_directory(adapter, keys, jobs, match list {
+                        plx_terms::PlxList::Countries => listing_jobs::Directory::Countries,
+                        plx_terms::PlxList::Languages => listing_jobs::Directory::Languages,
+                    }),
+                    LibraryWork::Shuffle => self.kick_directory(adapter, keys, jobs, listing_jobs::Directory::Shuffle),
                     LibraryWork::Retry => self.retry_cur_source(keys.current()),
                     LibraryWork::Requery => {
                         self.requery_stale();
@@ -3863,6 +3901,18 @@ impl BrowseState {
                 state.genres = Arc::new(list);
             }
         });
+        changed |= self.land_directory_owned_with_gate(gate, &adapter.plx[0], |state, list, ok, _| {
+            if ok { Arc::make_mut(&mut state.plx).countries = Some(Arc::new(plx_terms::countries(list))); }
+        });
+        changed |= self.land_directory_owned_with_gate(gate, &adapter.plx[1], |state, list, ok, _| {
+            if ok { Arc::make_mut(&mut state.plx).languages = Some(Arc::new(plx_terms::languages(list))); }
+        });
+        changed |= self.land_directory_owned_with_gate(gate, &adapter.plx[2], |state, list, _, _| {
+            let plx = Arc::make_mut(&mut state.plx);
+            let count = plx.shuffled.as_ref().map_or(0, |(count, ..)| *count).wrapping_add(1);
+            // no answer: queue 0, which the page takes as "nothing to play"
+            plx.shuffled = Some(list.into_iter().next().map_or((count, 0, String::new()), |first| (count, first.id.parse().unwrap_or(0), first.title)));
+        });
         changed |= self.land_letters_owned(gate, &adapter.letters);
         changed |= self.land_bands_owned(gate, &adapter.bands);
         // DUMP MODE: owed while the listing page's claim is held. The take lowers it with it.
@@ -4118,7 +4168,7 @@ fn fetch_listing_page(
                     title: if sort.title.is_empty() { sort.key.clone() } else { sort.title.clone() },
                     default_desc: sort.default_direction == "desc",
                 }).collect())
-    });
+    }).map(|sorts: Vec<SortEntry>| if confirm_sort { sorts } else { plx_terms::with_date_added(sorts) });
     // **The order of the first page is ONE decision**, made against the menu it has just brought
     // back, and the page is re-asked in that order before anything is published — the unsorted
     // page never reaches the grid, so nothing reorders on screen:

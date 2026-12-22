@@ -437,6 +437,10 @@ pub struct Preferences {
     /// exactly as it did before the field existed.
     #[serde(default, deserialize_with = "super::de_soft_vec", skip_serializing_if = "Vec::is_empty")]
     pub version_choices: Vec<VersionChoices>,
+    /// **PlxTizen's own settings** ([`PlxPrefs`](super::PlxPrefs)): theme, hero seconds, background, spoilers, Watchlist.
+    #[serde(default, deserialize_with = "super::plx_prefs::de_soft_plx", skip_serializing_if = "super::plx_prefs::is_default_plx")]
+    pub plx: super::PlxPrefs,
+
     // ---- per-profile player settings ----
     /// **Each profile's own playback and display settings** — see [`ProfilePrefsRecord`] and the
     /// module doc of `profile_prefs`. A record per (profile, account stamp), soft-parsed per element so one junk
@@ -712,6 +716,16 @@ setting!(UiResolutionPref: UiResolution = ui_resolution, "ui_resolution", Instal
     account false, live false, settings None, parse Soft);
 setting!(HoldHintTaughtPref: HoldHintTaught = hold_hint_taught, "hold_hint_taught", Install,
     account false, live false, settings None, parse Soft);
+/// PlxTizen's settings, written whole by `session::set_plx`. Not a [`Setting`]: the theme's id is a `String`.
+pub struct PlxPrefsRow;
+impl Row for PlxPrefsRow {
+    const KEY: &'static str = "plx";
+    const SCOPE: Scope = Scope::Install;
+    const ACCOUNT_BOUND: bool = false;
+    const LIVE: bool = false;
+    const SETTINGS: Option<SettingsWrite> = None;
+    const PARSE: Parse = Parse::Soft;
+}
 setting!(LastHeroBlurPref: Option<[[f32; 3]; 4]> = last_hero_blur, "last_hero_blur", Install,
     account false, live false, settings None, parse OptionalSoft);
 
@@ -812,6 +826,7 @@ pub const DESCRIPTORS: &[Descriptor] = &[
     Descriptor::of::<LastHeroBlurPref>(),
     Descriptor::of::<UiResolutionPref>(),
     Descriptor::of::<HoldHintTaughtPref>(),
+    Descriptor::of::<PlxPrefsRow>(),
     Descriptor::of::<PlaintextConsentRow>(),
     Descriptor::of::<ServerKeyPinsRow>(),
     Descriptor::of::<LastLibraryRow>(),

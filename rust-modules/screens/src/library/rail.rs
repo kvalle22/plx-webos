@@ -26,6 +26,10 @@ use plx_ui::screen::{Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind,
 use plx_ui::{Rect, Spring, theme};
 use plx_ui::widgets::{focus_pill, PILL_FOCUS_OUTSET};
 
+/// PlxTizen fork: our letters (style.css `.jump`): only those the library has, in the grid's direction, always in
+/// view beside a grid sorted by title. A sort by value has no rail.
+const OURS: bool = plx_ui::plx_look::library::ROWS_FIRST;
+
 /// The focus disc behind a letter: two pixels inside the letter pitch.
 fn focus_disc(pitch: f32) -> f32 { pitch - 2.0 }
 /// The material of the focused element's ground, a letter's disc and a band's pill alike: the app's
@@ -153,13 +157,20 @@ impl RailPart {
         let Some(id) = view.id() else { self.clear_projection(); return };
         self.elems.clear(); self.labels.clear(); self.starts.clear(); self.bands = None;
         // A title sort has the letters, a value sort its bands, and the two never both.
-        let letters = view.rail_available();
-        if view.total() <= 0 || !(letters || view.bands_available()) { self.clear_projection(); return; }
+        let letters = if OURS {
+            view.letters().len() > 1 && view.sorts().get(view.sort_index()).is_none_or(|sort| sort.is_title_order(view.library_type()))
+        } else { view.rail_available() };
+        if view.total() <= 0 || !(letters || (!OURS && view.bands_available())) { self.clear_projection(); return; }
         let section = LibrarySectionIdentity { sid: id.sid, key: id.section };
         if !letters { self.refresh_bands(cx, keys, &section); return; }
         // The jump offsets are prefix sums of the counts, so a letter with no titles adds 0.
         let mut start = 0usize;
-        for (index, (label, count)) in alphabet(view.letters()).iter().enumerate() {
+        let listed = if OURS {
+            let mut listed = view.letters().to_vec();
+            if view.sort_desc() { listed.reverse(); }
+            listed
+        } else { alphabet(view.letters()) };
+        for (index, (label, count)) in listed.iter().enumerate() {
             self.starts.push(start);
             start = start.saturating_add((*count).max(0) as usize);
             self.elems.push(keys.register(LibraryIdentity::Rail { section: section.clone(), label: label.clone() }, self.group, index));
@@ -169,7 +180,8 @@ impl RailPart {
         // alphabet that nothing starts with reads as empty like any other.
         self.starts.push(start);
         let (y, cx, height, max) = rail_geom(self.elems.len());
-        self.rect = Rect::new(cx - RAIL_TRACK_W * 0.5, y, RAIL_TRACK_W, height);
+        let track_w = if OURS { plx_ui::plx_look::library::JUMP_W } else { RAIL_TRACK_W };
+        self.rect = Rect::new(cx - track_w * 0.5, y, track_w, height);
         self.scroll_target = self.scroll_target.clamp(0.0, max);
     }
 
@@ -215,7 +227,7 @@ impl RailPart {
             .or_else(|| grid_index.and_then(|index| self.current_for_item(index)));
         let in_rail = cx.focus.current.filter(|key| key.entry == self.entry)
             .is_some_and(|key| region_of_elem(key.elem) == Some(KeyRegion::Rail));
-        let active = live && !self.elems.is_empty() && self.in_region(cx) && hint.wants_rail(in_rail);
+        let active = live && !self.elems.is_empty() && (OURS || (self.in_region(cx) && hint.wants_rail(in_rail)));
         self.step_motion(drive, active, dt);
     }
 
@@ -322,11 +334,29 @@ impl RailPart {
         }
     }
 
+    /// Our letters on their dark column, the current one lit, the focused one in a light box.
+    fn draw_letters(&self, p: plx_ui::Painter, focus: Option<FocusKey<u32>>, current: Option<usize>) {
+        use plx_ui::plx_look::{library::JUMP_PAD, FOCUS_FILL, FOCUS_INK};
+        let at = focus.filter(|key| key.entry == self.entry).and_then(|key| self.elems.iter().position(|elem| *elem == key.elem));
+        let track = Rect::new(self.rect.x, self.rect.y - JUMP_PAD, self.rect.w, self.rect.h + 2.0 * JUMP_PAD);
+        p.rrect(track, track.w * 0.5, track.w * 0.5, [0.0, 0.0, 0.0, if at.is_some() { 0.4 } else { 0.22 }]);
+        for (index, label) in self.labels.iter().enumerate() {
+            let slot = self.slot(index, At::Drawn);
+            let ink = if at == Some(index) {
+                p.rrect(Rect::new(slot.x + 4.3, slot.y, slot.w - 8.6, slot.h), 8.6, 8.6, FOCUS_FILL);
+                FOCUS_INK
+            } else { [1.0, 1.0, 1.0, if at.is_none() && current == Some(index) { 1.0 } else { 0.6 }] };
+            plx_ui::label::Label::new(label.as_ptr(), theme::size::MICRO, ink)
+                .h(plx_ui::label::HAlign::Center).draw(p, slot);
+        }
+    }
+
     pub(super) fn draw_with_current<H: LibraryLike>(&self, f: &mut DrawFrame<'_, '_, H>, _frame: Rect, grid_index: Option<usize>) {
         if self.elems.is_empty() || (!self.in_region(f.cx) && self.alpha.pos <= 0.01) { return; }
         let p = f.painter.alpha(f.page_alpha * self.alpha.pos);
         let _clip = (self.geom().3 > 0.5).then(|| f.clip(p, self.rect));
         let current = grid_index.and_then(|index| self.current_for_item(index));
+        if OURS { self.draw_letters(p, f.focus.current, current); self.record_stops(f); return; }
         for (index, label) in self.labels.iter().enumerate() {
             let alpha = self.letter_alpha(index)
                 * if self.letter_empty(index) { EMPTY_LETTER_ALPHA } else { 1.0 };

@@ -1,6 +1,6 @@
 {
   "update.toast": {
-    "value": "Plyn {version} is available.",
+    "value": "PlxTizen {version} is available.",
     "args": {
       "version": "str"
     },
@@ -15,7 +15,7 @@
     "description": "All-caps eyebrow heading on the update instructions alert panel."
   },
   "update.panel.versions": {
-    "value": "Plyn {current} → {latest}",
+    "value": "PlxTizen {current} → {latest}",
     "args": {
       "current": "str",
       "latest": "str"
@@ -23,7 +23,7 @@
     "description": "Version comparison heading inside the update panel. Keep Plyn, {current}, and {latest} unchanged."
   },
   "update.panel.body": {
-    "value": "Open Homebrew Channel on your TV to update Plyn, or scan the QR code to download the release.",
+    "value": "Open Homebrew Channel on your TV to update PlxTizen, or scan the QR code to download the release.",
     "description": "Instructions inside the update panel when Homebrew Channel cannot be launched automatically. Keep Homebrew Channel and Plyn unchanged."
   },
   "update.panel.qr_caption": {

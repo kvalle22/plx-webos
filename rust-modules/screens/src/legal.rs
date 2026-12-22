@@ -27,6 +27,8 @@ use super::registry::word;
 /// **The one contact address the application prints.**
 /// `every_document_prints_only_the_one_contact_address` scans the documents for stray `@`s;
 /// `screens::consent` imports it.
+use plx_ui::plx_look::setup::{self as look, words};
+
 pub const CONTACT_EMAIL: &str = "support@plyn.tv";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -53,6 +55,7 @@ impl Page {
             Self::Privacy => plx_os::i18n::msg::settings_legal_privacy_title(),
             Self::OpenSource => plx_os::i18n::msg::settings_legal_opensource_title(),
             Self::Ffmpeg => plx_os::i18n::msg::settings_legal_ffmpeg_title(),
+            Self::Source if look::ROOT_ROWS => words::source_title(),
             Self::Source => plx_os::i18n::msg::settings_legal_source_title(),
             Self::Trademarks => plx_os::i18n::msg::settings_legal_trademarks_title(),
             Self::Contact => plx_os::i18n::msg::settings_legal_contact_title(),
@@ -60,9 +63,11 @@ impl Page {
     }
     fn subtitle(self) -> &'static str {
         match self {
+            Self::Privacy if look::ROOT_ROWS => words::privacy_sub(),
             Self::Privacy => plx_os::i18n::msg::settings_legal_privacy_subtitle(),
             Self::OpenSource => plx_os::i18n::msg::settings_legal_opensource_subtitle(),
             Self::Ffmpeg => plx_os::i18n::msg::settings_legal_ffmpeg_subtitle(),
+            Self::Source if look::ROOT_ROWS => words::source_sub(),
             Self::Source => plx_os::i18n::msg::settings_legal_source_subtitle(),
             Self::Trademarks => plx_os::i18n::msg::settings_legal_trademarks_subtitle(),
             Self::Contact => plx_os::i18n::msg::settings_legal_contact_subtitle(),
@@ -98,6 +103,7 @@ pub fn set_store_privacy_provider(provider: StorePrivacyProvider) {
 }
 
 fn build_privacy_policy(provider: Option<StorePrivacyProvider>) -> String {
+    if !look::REPORTS { return words::privacy_body().to_owned(); }
     let mut sections = vec![
         plx_os::i18n::msg::settings_legal_privacy_responsible(),
         plx_os::i18n::msg::settings_legal_privacy_responsible_body(),
@@ -140,12 +146,16 @@ fn build_privacy_policy(provider: Option<StorePrivacyProvider>) -> String {
 
 static PRIVACY: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| build_privacy_policy(STORE_PRIVACY.get().copied()));
-static OPEN_SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| format!("{}\n\n{}", plx_os::i18n::msg::settings_legal_opensource_body(), include_str!("../../../LICENSE")));
+static OPEN_SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| format!("{}{}\n\n{}",
+    if look::ROOT_ROWS { format!("{}\n\n", words::licence_note()) } else { String::new() }, plx_os::i18n::msg::settings_legal_opensource_body(), include_str!("../../../LICENSE")));
 static FFMPEG: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(plx_os::i18n::msg::settings_legal_ffmpeg_body);
-static SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| plx_os::i18n::msg::settings_legal_source_body(build_sha()));
+static SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
+    if look::ROOT_ROWS { words::source_body(build_sha()) } else { plx_os::i18n::msg::settings_legal_source_body(build_sha()).into() });
 static TRADEMARKS: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(plx_os::i18n::msg::settings_legal_trademarks_body);
 static CONTACT: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(plx_os::i18n::msg::settings_legal_contact_body);
-static ABOUT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| plx_os::i18n::msg::settings_about_body(build_sha(), plx_plex::plex::identity::version()));
+static ABOUT: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
+    if look::ROOT_ROWS { words::about_body(&plx_plex::plex::identity::version(), build_sha()) }
+    else { plx_os::i18n::msg::settings_about_body(build_sha(), plx_plex::plex::identity::version()).into() });
 
 /// The short commit this binary was built from, handed in by the application: `PLX_BUILD_SHA` is a
 /// `cargo:rustc-env` of the application crate's build script and reaches that one crate only, and
@@ -229,12 +239,13 @@ fn index_sentence(id: Option<Page>) -> &'static str {
 /// The Legal index as a [`Form`]: every document is a `Nav` row pushing its `Document` page.
 fn legal_form() -> Form<Page, (), SettingsPage> {
     let mut docs = FormSection::new(plx_os::i18n::msg::settings_legal_section());
-    for page in Page::ALL {
+    // the contact is Płyń's author, who does not answer for this build
+    for page in Page::ALL.into_iter().filter(|p| !look::ROOT_ROWS || *p != Page::Contact) {
         docs = docs.item(
             page,
             RowKind::Nav(page.document()),
             (),
-            Row::new(page.title()).chevron(true),
+            Row::new(page.title()).detail(if look::PAGES { page.subtitle() } else { "" }).chevron(true),
         );
     }
     Form::new().section(docs)
@@ -448,7 +459,7 @@ impl DocumentPage {
             reader: DocumentReader::new(),
             crumb: plx_os::i18n::msg::settings_title(),
             title: plx_os::i18n::msg::settings_about_title(),
-            subtitle: plx_os::i18n::msg::settings_about_subtitle(),
+            subtitle: if look::ROOT_ROWS { words::about_copy() } else { plx_os::i18n::msg::settings_about_subtitle() },
             body: Cow::Borrowed(&ABOUT),
             qr: None,
             guide_caption: None,

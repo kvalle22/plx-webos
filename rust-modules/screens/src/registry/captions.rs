@@ -223,10 +223,10 @@ pub fn shelf_label(policy: &CaptionPolicy, item: &plx_data::pms::PmsMovie, is_co
 }
 
 /// PlxTizen fork (`plx_look::HOME_CAPTION`): no band opens, the row's own air (`HOME_ROW_AIR`) holds our lines.
-pub fn plx_home_policy() -> CaptionPolicy { NOTHING_UNDER_STILLS }
+pub fn plx_poster_policy() -> CaptionPolicy { NOTHING_UNDER_STILLS }
 
 /// PlxTizen fork: our label under Home's focused poster (plx-tizen `src/ui/home.ts` `tileSub`).
-pub fn plx_home_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
+pub fn plx_poster_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
     let episode = item.kind == plx_data::pms::KIND_EPISODE;
     let season = item.kind == plx_data::pms::KIND_SEASON && !item.show_title.is_empty();
     let title = if (episode || season) && !item.show_title.is_empty() { &item.show_title } else { &item.title };
@@ -245,6 +245,14 @@ pub fn plx_home_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
     let face = plx_ui::cards::LabelFace { size: plx_ui::plx_look::HOME_TITLE_SIZE, bold: false,
         ink: plx_ui::theme::TEXT_PRIMARY, width: 0.0, offset_x: 0.0, offset_y: 0.0 };
     TileLabel { started, title_face: Some(face), ..TileLabel::from_lines([Some(title.clone()), Some(sub).filter(|s| !s.is_empty())]) }
+}
+
+/// PlxTizen fork: the label under a grid's focused poster (`RowStyle::PLX_GRID`): the title over the year, centred.
+pub fn plx_grid_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
+    let face = plx_ui::cards::LabelFace { size: 29, bold: false, ink: plx_ui::theme::TEXT_PRIMARY,
+        width: plx_ui::cards::RowStyle::PLX_GRID.w, offset_x: 0.0, offset_y: 0.0 };
+    let sub = (item.year > 0).then(|| item.year.to_string());
+    TileLabel { title_face: Some(face), within_tile: true, ..TileLabel::from_lines([Some(item.title.clone()), sub]) }
 }
 
 /// **A landscape STILL's focused block** (an episode's 16:9 art): NOT a poster and so off the Under

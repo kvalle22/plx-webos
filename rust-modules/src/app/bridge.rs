@@ -314,7 +314,7 @@ impl HomeLike for AppHost {
     fn home_wall(cx: &Cx<'_, Self>) -> Option<plx_ui::fmt::Wall> { cx.views.wall }
     fn hubs<'a>(cx: &Cx<'a, Self>) -> plx_data::pms::HubsView<'a> {
         if plx_ui::plx_look::HOME_WATCHLIST_ROW {
-            if !cx.views.inputs.backends.feed { return cx.views.hubs; }
+            if !cx.views.inputs.backends.feed || !cx.views.inputs.session.plx().watchlist { return cx.views.hubs; }
             let (tiles, revision) = cx.views.home_watchlist;
             return cx.views.hubs.with_last_shelf("home.watchlist", plx_os::i18n::msg::watchlist_page_title(), tiles, revision);
         }
@@ -402,6 +402,7 @@ impl plx_screens::registry::LibraryLike for AppHost {
 
 impl plx_screens::registry::PersonLike for AppHost {
     fn person<'a>(cx: &Cx<'a, Self>) -> plx_data::person::PersonView<'a> { cx.views.person }
+    fn today(cx: &Cx<'_, Self>) -> Option<[i32; 3]> { cx.views.today }
 }
 
 impl plx_screens::registry::MetadataLike for AppHost {
@@ -1023,7 +1024,9 @@ impl BridgeRetained {
             consent, super::adapters::consent::ConsentAdapter::live(),
             super::adapters::stores::StoreRunner::live(),
             super::adapters::companion::CompanionOwner::live(plx_base::paths::flavour()),
-            super::adapters::update::UpdateDriver::live())
+            // PlxTizen: Płyń's updater installs stock Płyń
+            if plx_ui::plx_look::setup::UPDATES { super::adapters::update::UpdateDriver::live() }
+            else { super::adapters::update::UpdateDriver::disabled() })
     }
 
     /// The same bridge over a measure that needs no fonts — the ONLY constructor a host test may
@@ -1508,6 +1511,8 @@ impl Bridge<'_> {
     }
 
     fn remembered_library_child(&mut self, kind: plx_data::browse::SecKind) -> Option<(AppArg, &'static str, i64)> {
+        // PlxTizen fork: a tab always opens on its rows.
+        if plx_ui::plx_look::library::ROWS_FIRST { return None; }
         let directory = self.retained.directory.view();
         let (machine, key) = Self::library_identity(directory.sections().get(directory.preferred(kind)?)?)?;
         let section = u32::try_from(key).ok()?;

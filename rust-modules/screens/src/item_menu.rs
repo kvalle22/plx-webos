@@ -766,6 +766,8 @@ struct Hero {
     /// Whether a playback driver was composed; without one every version row is disabled.
     can_play: bool,
     tracks: PickerCore,
+    /// PlxTizen fork: the page's title as a row, for our bar.
+    item: Option<PmsMovie>,
 }
 
 impl Hero {
@@ -775,6 +777,7 @@ impl Hero {
             taken: None,
             can_play: true,
             tracks: PickerCore::new(crate::registry::empty_tracks(sid, rk)),
+            item: None,
         }
     }
 }
@@ -794,6 +797,7 @@ struct PageSource<'a> {
     face: Option<&'a watchlist::Face>,
     root: &'a RootInputs,
     hero: Option<&'a Hero>,
+    episode: Option<&'a PmsMovie>,
     delete_rk: Option<&'a str>,
 }
 
@@ -804,6 +808,7 @@ macro_rules! source {
             face: $menu.face.as_ref(),
             root: &$menu.root,
             hero: $menu.hero.as_ref(),
+            episode: $menu.episode.as_ref(),
             delete_rk: $menu.deletion.request.as_ref().map(|r| r.rk.as_str()),
         }
     };
@@ -839,8 +844,13 @@ impl PageSource<'_> {
                 let remove = arg.catalog.as_ref().map(|c| c.guid.as_str());
                 build_card(row, *from_deck, self.root.deck_press, self.root.trailer.as_ref(), remove, self.face)
             }
+            // PlxTizen fork: our bar on the season page's episodes
+            ItemMenuKind::Episode { .. } if self.episode.is_some() => return bar::episode_form(self.episode.unwrap()),
             ItemMenuKind::Episode { mark, versions } => build_episode(&arg.rk, *mark, versions, self.face),
             ItemMenuKind::Season { mark, .. } => build_season(&arg.rk, *mark, self.face),
+            // PlxTizen fork: our bar, for the title page's ⋯
+            ItemMenuKind::HeroOverflow { rows, .. } if self.hero.is_some_and(|h| h.item.is_some()) =>
+                bar::hero_form(rows, self.hero.map_or(true, |h| h.can_play)),
             ItemMenuKind::HeroOverflow { rows, .. } => build_hero_overflow(rows, self.hero.map_or(true, |h| h.can_play), &|ctl| self.page_for(ctl)),
             ItemMenuKind::Catalog { state } => {
                 let guid = arg.catalog.as_ref().map_or("", |c| c.guid.as_str());
@@ -961,6 +971,8 @@ pub struct ItemMenuScreen {
     root: RootInputs,
     /// A hero control's menu: its page content. `None` for a tile's menu.
     hero: Option<Hero>,
+    /// PlxTizen fork: an episode of the season page as a row, for our bar.
+    episode: Option<PmsMovie>,
 }
 
 /// Play Trailer only when the already-loaded Detail is this movie/show and already has a trailer.
@@ -1000,6 +1012,7 @@ impl ItemMenuScreen {
             deletion: media_delete::DeleteUi::new(),
             root: RootInputs { trailer: None, deck_press: DeckPress::Play },
             hero,
+            episode: None,
         }
     }
 
@@ -1013,6 +1026,8 @@ impl ItemMenuScreen {
     fn bar(&self) -> Option<&PmsMovie> {
         match &self.arg.kind {
             ItemMenuKind::Card { row, .. } if plx_ui::plx_look::OPTIONS_BAR => Some(row),
+            ItemMenuKind::HeroOverflow { .. } => self.hero.as_ref()?.item.as_ref(),
+            ItemMenuKind::Episode { .. } => self.episode.as_ref(),
             _ => None,
         }
     }
@@ -1043,6 +1058,12 @@ impl ItemMenuScreen {
         if let (Some(hero), ItemMenuKind::HeroOverflow { page, .. }) = (&mut self.hero, &self.arg.kind) {
             (hero.versions, hero.taken) = crate::registry::hero_page_versions(meta, self.arg.sid, page);
             hero.tracks = PickerCore::new(crate::registry::page_preplay_tracks(meta, self.arg.sid, page));
+            if plx_ui::plx_look::title::HERO {
+                hero.item = meta.current().filter(|d| d.sid == self.arg.sid && d.rk == *page).map(bar::item_of);
+            }
+        }
+        if let (true, ItemMenuKind::Episode { .. }) = (plx_ui::plx_look::title::SEASONS, &self.arg.kind) {
+            self.episode = meta.current().and_then(|d| bar::episode_of(d, &self.arg.rk));
         }
         step!(self, Event::ReplaceRoot { slide: None });
     }
@@ -1145,7 +1166,7 @@ impl ItemMenuScreen {
                 sid: self.arg.sid,
                 item: match &self.arg.kind {
                     ItemMenuKind::Card { row, .. } => Some((**row).clone()),
-                    _ => None,
+                    _ => self.episode.clone(),
                 },
                 season: match &self.arg.kind {
                     ItemMenuKind::Season { show_rk, index, .. } => Some((show_rk.clone(), *index)),
@@ -1383,7 +1404,8 @@ impl<H: AppLike + crate::registry::MetadataLike + crate::registry::ScreenInputsL
                 let i = form.index_of_key(RowKey(*key))?;
                 Some((form.id_at(i)?, plx_ui::geom::table_row(&form.table, i)?.label.as_str(), form.table.sel == i as i32))
             }).collect();
-            bar::draw(f.painter, f.page_alpha, item, &rows, f.measure);
+            let wide = !matches!(self.arg.kind, ItemMenuKind::Card { .. }) && item.kind == plx_data::pms::KIND_EPISODE;
+            bar::draw(f.painter, f.page_alpha, item, wide, &rows, f.measure);
             for (i, key) in keys.iter().enumerate() {
                 let rect = bar::button(i, keys.len());
                 f.stop(f.painter, plx_ui::screen::Stop {

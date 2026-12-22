@@ -98,7 +98,7 @@
   "watch_party.ended_body_room": "Watch Party завершена. Воспроизведение приостановлено на {position}.",
   "watch_party.ended_ok": "ОК",
   "watch_party.gone_title": "Комнаты больше нет",
-  "watch_party.gone_body": "Комната {code} завершилась, пока Plyn был в фоне.",
+  "watch_party.gone_body": "Комната {code} завершилась, пока PlxTizen был в фоне.",
   "watch_party.gone_note": "«Вернуться» откроет комнату с тем же кодом, чтобы остальные снова вас нашли.",
   "watch_party.rejoin": "Вернуться"
 }

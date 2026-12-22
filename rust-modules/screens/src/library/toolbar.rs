@@ -10,6 +10,10 @@ pub(super) const SORTFILTER: u32 = 10;
 /// The Collections page's crumb root ("Films"): OK returns to the page below.
 pub(super) const CRUMB_ROOT: u32 = 11;
 
+/// PlxTizen fork: our bar's other two pills. Sort is [`SORTFILTER`].
+pub(super) const FILTER: u32 = 12;
+pub(super) const SHUFFLE: u32 = 13;
+
 /// What the Collections control knows about its count (`LibraryLike::collections_count`).
 ///
 /// **"Collections" is on the row only with its count** (the #843 spec: it always shows its count),

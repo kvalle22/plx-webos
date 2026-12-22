@@ -276,7 +276,7 @@
     "description": "Player error caption when the Direct Play setting is Disabled and the stream can only play as the original file: the viewer's own setting refused it, not the server. Direct Play is the Settings name for playing a file as it is, without conversion by the server."
   },
   "widgets.failure.no_backend": {
-    "value": "Playback failed — this TV can’t play this file in Plyn",
+    "value": "Playback failed — this TV can’t play this file in PlxTizen",
     "description": "Player error caption when Plyn has no way to play this file on this TV: the app itself cannot, and the server was never asked. Not a server or network fault."
   },
   "widgets.failure.audio_only": {
@@ -308,7 +308,7 @@
     "description": "Explanation beneath the playback-failed heading. Device paths and project identifiers stay unchanged."
   },
   "widgets.reason.no_backend": {
-    "value": "Plyn can’t play this file on this TV yet",
+    "value": "PlxTizen can’t play this file on this TV yet",
     "description": "Explanation beneath the playback-failed heading when Plyn has no way to play this file on this TV. Device paths and project identifiers stay unchanged."
   },
   "widgets.reason.audio_only": {
@@ -538,7 +538,7 @@
     }
   },
   "widgets.panel.jail": {
-    "value": "this install's sandbox blocks access to /dev/rtkmem; Plyn can offer a confirmed repair through rooted Homebrew Channel access",
+    "value": "this install's sandbox blocks access to /dev/rtkmem; PlxTizen can offer a confirmed repair through rooted Homebrew Channel access",
     "translate": false,
     "description": "Playback verdict line: the install's sandbox blocks the video-plane device node."
   },
@@ -623,11 +623,11 @@
     "description": "reason forced_playback_help"
   },
   "widgets.repair.question": {
-    "value": "Repair Plyn’s sandbox?",
+    "value": "Repair PlxTizen’s sandbox?",
     "description": "repair question"
   },
   "widgets.repair.body": {
-    "value": "Use Homebrew Channel’s root access to update Plyn’s sandbox with LG’s native profile. This requires a rooted TV. Close and reopen Plyn afterward.",
+    "value": "Use Homebrew Channel’s root access to update PlxTizen’s sandbox with LG’s native profile. This requires a rooted TV. Close and reopen PlxTizen afterward.",
     "description": "repair body"
   },
   "widgets.repair.action": {
@@ -647,7 +647,7 @@
     "description": "repair completed"
   },
   "widgets.repair.reopen": {
-    "value": "Close and reopen Plyn before playing video.",
+    "value": "Close and reopen PlxTizen before playing video.",
     "description": "repair reopen"
   },
   "widgets.repair.failed": {
@@ -655,7 +655,7 @@
     "description": "repair failed"
   },
   "widgets.repair.start_failed": {
-    "value": "Could not start the repair. Close and reopen Plyn to try again.",
+    "value": "Could not start the repair. Close and reopen PlxTizen to try again.",
     "description": "repair start_failed"
   },
   "widgets.repair.hbc_unavailable": {

@@ -10,6 +10,9 @@ use crate::geom::Shelf;
 use crate::widgets::Art;
 use crate::{Painter, Rect};
 
+use crate::plx_look::setup::SIGN_IN;
+const RING: f32 = 5.4;
+
 /// The avatar row's animation cache (focus-scale and scroll springs) and its centring margin. A
 /// render cache, not logical state: the engine owns WHICH avatar is focused.
 pub struct AvatarRow {
@@ -20,7 +23,9 @@ pub struct AvatarRow {
 
 impl AvatarRow {
     /// The avatars' style: a circular tile, the same shelf motion the poster rows use.
-    pub const STYLE: RowStyle = RowStyle::PROFILES;
+    pub const STYLE: RowStyle = if SIGN_IN {
+        RowStyle { w: 226.8, h: 226.8, gap: 67.0, radius: 113.4, focus_scale: 259.2 / 226.8, ..RowStyle::PROFILES }
+    } else { RowStyle::PROFILES };
 
     pub fn new() -> Self {
         Self { row: CardRow::new(), sty: Self::STYLE }
@@ -66,6 +71,11 @@ impl AvatarRow {
             let sc = self.row.scale(i) * dip;
             let rect = base.scaled(sc);
             card_row::draw_focused(p, art, rect, sc, &self.sty, None, &TileLabel::default(), measure);
+            if SIGN_IN {
+                // ours: a white ring around the focused picture
+                let r = Rect::new(rect.x - RING, rect.y - RING, rect.w + 2.0 * RING, rect.h + 2.0 * RING);
+                p.rring(r, r.w * 0.5, RING, crate::theme::TEXT_PRIMARY);
+            }
             rect
         } else {
             let sc = self.row.scale(i) * dip;

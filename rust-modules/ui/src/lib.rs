@@ -53,6 +53,7 @@ pub mod fmt; // shared duration/clock display formatters
 pub mod dwell; // raw dwell accumulator; notes Motion, never a Ramp
 pub mod frame; // RESTRUCTURE spike (spec §8.1): `Budget`, admission control for prepare work
 pub mod glassload; // dev-only backdrop-glass LOAD DIAL + the blurred-route-transition prototype
+pub mod plx_widgets; // PlxTizen fork: small pieces several of our screens draw
 pub mod plx_look; // PlxTizen fork: the switches for our look (plx-tizen docs/LG-PLAN.md)
 pub mod hold_hint; // the standing "Hold [OK] for options" capsule: dwell/life schedule, hold-progress cap, fade + rise
 pub mod hit; // RESTRUCTURE (spec §7.6): the double-buffered hit map and the pointer gates
@@ -2511,7 +2512,9 @@ impl Painter {
             draw_census::note_clip(Some(self.place(r)));
             return;
         }
-        let m = self.place(r);
+        // PlxTizen fork: inside a `ClipScope` this narrows it, and `clip_clear` gives it back. A resume bar on a card
+        // used to end the cut of the page around it.
+        let m = screen::ClipScope::current().map_or(self.place(r), |outer| outer.intersect(self.place(r)));
         plx_gfx::gfx::clip_set(m.x, m.y, m.w, m.h);
     }
     /// Release the clip set by [`clip`](Self::clip).
@@ -2522,6 +2525,7 @@ impl Painter {
             draw_census::note_clip(None);
             return;
         }
+        if let Some(m) = screen::ClipScope::current() { return plx_gfx::gfx::clip_set(m.x, m.y, m.w, m.h); }
         plx_gfx::gfx::clip_clear();
     }
 }

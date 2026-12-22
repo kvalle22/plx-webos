@@ -125,6 +125,21 @@ impl Client {
         ))
     }
 
+    /// PlxTizen fork: the titles of library `section` under `filters`, in an order the server shuffles, as a play
+    /// queue: its id and the rating key it opens on. `None` when nothing matches or the server did not answer.
+    pub fn create_shuffled_queue(&self, section: i64, filters: &[(String, String)]) -> Option<(i64, String)> {
+        let mut listing = QueryBuilder::new(format!("/library/sections/{section}/all"));
+        for (key, value) in filters { listing = listing.str(key, value); }
+        let q = QueryBuilder::new("/playQueues")
+            .str("type", "video")
+            .str("uri", &format!("server://{}/com.plexapp.plugins.library{}", self.machine_id(), listing.build()))
+            .int("shuffle", 1)
+            .int("repeat", 0);
+        let queue = PlayQueueResult::of(self.post_json(&self.playback_identity(q).build())?, self.id(), "");
+        let first = queue.items.iter().find(|row| row.item_id == queue.selected_item_id).or_else(|| queue.items.first())?;
+        (queue.id > 0 && !first.rk.is_empty()).then(|| (queue.id, first.rk.clone()))
+    }
+
     /// A queue the server says has rows before the selected one, but whose answer OPENS on the
     /// selected row (a window that starts where playback does), is read again around its selected
     /// item with the existing window read ([`Client::play_queue_window`]), so Previous is not lost

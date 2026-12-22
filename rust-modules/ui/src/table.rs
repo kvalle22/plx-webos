@@ -402,14 +402,16 @@ impl Row {
     }
     /// `tall` is the TABLE's two-line measure — see [`TableView::tall_rows`]. A row cannot answer
     /// this alone: 92 and 98 are both correct, and which one applies is a property of the LIST.
+    /// A page in PlxTizen's look (`plx_look::setup`) is told apart by its own two-line measure.
     fn height_in(&self, tall: f32) -> f32 {
+        let plain = if tall == look::ROW_TALL { look::ROW_PLAIN } else { ROW_H };
         if self.sep && self.label.is_empty() {
             SEP_H // the hairline
         } else if self.is_note() {
             // a `note`: its wrapped CAPTION lines plus air, never shorter than a plain row
-            (f32::from(self.note_lines.get()) * NOTE_LEADING + 2.0 * NOTE_PAD).max(ROW_H)
+            (f32::from(self.note_lines.get()) * NOTE_LEADING + 2.0 * NOTE_PAD).max(plain)
         } else if self.detail.is_empty() {
-            ROW_H // a plain row with no detail line
+            plain // a plain row with no detail line
         } else {
             tall
         }
@@ -749,10 +751,28 @@ fn trailing_items(row: &Row, value_w: Option<f32>, measure: &dyn plx_machine::ma
         value_w.map_or(Item::absent(), Item::new),
         step(crate::icons::Icon::Chevron),
         if row.badges.is_empty() { Item::absent() } else { Item::new(badge_run_w(&row.badges, measure)) },
-        row.ticon.map_or(Item::absent(), |icon| {
+        if look::PAGES && board && row.toggle.is_some() { Item::new(look::SWITCH.0) } else { row_ticon(row, board).map_or(Item::absent(), |icon| {
             if board { Item::new(ACCESSORY_ICON_W) } else { Item::glyph(icon, ACCESSORY_ICON_W) }
-        }),
+        }) },
     ]
+}
+
+/// The icon at a row's right: its own, or on a page of ours the ✓ of the current choice.
+fn row_ticon(row: &Row, board: bool) -> Option<crate::icons::Icon> {
+    row.ticon.or((look::PAGES && board && row.checked).then_some(crate::icons::Icon::Check))
+}
+
+/// Our switch (style.css `.settings-switch`), its left edge at `x`, centred on `cy`; `cover` is how far
+/// the focus pill is under it.
+fn draw_switch(p: Painter, x: f32, cy: f32, on: bool, cover: f32) {
+    let (w, h) = look::SWITCH;
+    let r = Rect::new(x, cy - h * 0.5, w, h);
+    let off = theme::cross(theme::with_a(theme::TEXT_PRIMARY, 0.25), theme::scrim_black(0.25), cover);
+    p.rrect(r, h * 0.5, h * 0.5, if on { look::AMBER } else { off });
+    let k = look::KNOB;
+    let inset = (h - k) * 0.5;
+    let kx = if on { x + w - k - inset } else { x + inset };
+    p.rrect(Rect::new(kx, cy - k * 0.5, k, k), k * 0.5, k * 0.5, theme::TEXT_PRIMARY);
 }
 
 /// [`trailing_items`] anchored with its trailing edge at `right` (the content edge).
@@ -822,6 +842,12 @@ fn next_rev() -> u32 {
 struct Lift {
     row: i32,
     spring: Spring,
+}
+
+use crate::plx_look::setup as look;
+thread_local! {
+    /// The focused row's sliding description ([`look`]).
+    static SUB_SLIDE: crate::marquee::Clock = const { crate::marquee::Clock::new() };
 }
 
 pub struct TableView {
@@ -938,10 +964,12 @@ impl TableView {
     /// How far a row's label stands from the content edge: the check column's, or in the lineup face
     /// the number column's plus its gap.
     fn label_inset(&self) -> f32 {
-        if self.lineup { LEAD_W + theme::space::XS } else { LABEL_INSET }
+        if self.plx() && !self.sections.iter().flat_map(|s| &s.rows).any(|r| r.licon.is_some() || r.moving != RowMove::Off) {
+            0.0 // our rows start at the pill's edge: the ✓ of a list is at the right
+        } else if self.lineup { LEAD_W + theme::space::XS } else { LABEL_INSET }
     }
     fn pill_rad(&self) -> f32 {
-        if self.lineup { LINEUP_PILL_RAD } else { PILL_RAD }
+        if self.plx() { look::ROW_RAD } else if self.lineup { LINEUP_PILL_RAD } else { PILL_RAD }
     }
     /// **A route page's table** — the Settings family's, set to the design system's `TableView` to
     /// the pixel, and the ONE place that look is defined: every page drawn in a
@@ -975,13 +1003,25 @@ impl TableView {
     pub fn is_board(&self) -> bool {
         self.board
     }
+    /// PlxTizen's Settings look (`plx_look::setup`): a route page's table.
+    fn plx(&self) -> bool {
+        look::PAGES && self.board
+    }
+    fn hdr_h(&self) -> f32 {
+        if self.plx() { look::HEADER_H } else { HDR_H }
+    }
+    /// From the frame's edge to a row's text.
+    fn content_x(&self) -> f32 {
+        if self.plx() { SIDE + look::ROW_PAD } else { CONTENT_X }
+    }
     /// The gap between two sections: [`DIV_H`], or the board's.
     fn div_h(&self) -> f32 {
-        if self.board { BOARD_DIV_H } else { DIV_H }
+        if self.plx() { look::DIVIDER_H } else if self.board { BOARD_DIV_H } else { DIV_H }
     }
     /// Where the hairline between sections stands, as an offset from the next section's top
     /// (negative): centred in the gap, its thickness (2) included.
     fn divider_dy(&self) -> f32 {
+        if self.plx() { return look::DIVIDER_DY; }
         -self.div_h() * 0.5 - if self.board { 1.0 } else { 0.0 }
     }
     /// Distance from a section header band's top to its caps' top: [`HEADER_CAP_INSET`], or on a
@@ -991,14 +1031,19 @@ impl TableView {
             return HEADER_CAP_INSET;
         }
         let sz = theme::size::CAPTION;
+        if self.plx() {
+            return plx_gfx::text::css_cap_drop(sz, look::HEADER_LINE, measure.cap_h(sz));
+        }
         (HDR_H - sz as f32) * 0.5 + plx_gfx::text::css_cap_drop(sz, sz as f32, measure.cap_h(sz))
     }
     /// A header's letter-spacing in px: none, or the board's `--track-caps`.
     fn header_tracking(&self) -> f32 {
-        if self.board { BOARD_CAPS_TRACK_PX } else { 0.0 }
+        if self.plx() { look::HEADER_TRACK } else if self.board { BOARD_CAPS_TRACK_PX } else { 0.0 }
     }
     fn tall_row_h(&self) -> f32 {
-        if self.tall {
+        if self.plx() {
+            look::ROW_TALL
+        } else if self.tall {
             ROW_H_ART
         } else {
             ROW_H_TALL
@@ -1506,9 +1551,21 @@ impl TableView {
 
     /// The size and weight of a row's label (and a two-line row's title) in this table's class ([`Self::compact`]).
     pub fn label_style(&self) -> (std::os::raw::c_int, bool) {
-        if self.lineup {
+        if self.plx() {
+            (theme::size::HEADLINE, false)
+        } else if self.lineup {
             (theme::size::CAPTION, false)
         } else if self.compact { (theme::size::BODY, false) } else { (theme::size::HEADLINE, true) }
+    }
+
+    /// The size and weight of a row's trailing value.
+    fn value_style(&self) -> (std::os::raw::c_int, std::os::raw::c_int) {
+        if self.plx() { (theme::size::BODY, 0) } else { (theme::size::LABEL, VALUE_BOLD) }
+    }
+
+    /// The word at a row's right: a switch of ours is drawn, not written.
+    fn readout_of<'a>(&self, row: &'a Row) -> Option<&'a str> {
+        row.readout().filter(|_| !(self.plx() && row.value.is_none()))
     }
 
     /// The same label budget used by rendering and intrinsic-width checks.
@@ -1532,8 +1589,18 @@ impl TableView {
     /// The label is hugged with [`fit::HUG_MARGIN`] before dividing.
     fn row_columns_under(&self, row: &Row, frame_w: f32, measure: &dyn plx_machine::machine::Measure, headroom: f32) -> RowColumns {
         let fixed = trailing_reserved(&trailing_items(row, None, measure, self.board), self.board);
-        let span = (frame_w - 2.0 * CONTENT_X - self.label_inset() - fixed).max(0.0);
+        let span = (frame_w - 2.0 * self.content_x() - self.label_inset() - fixed).max(0.0);
         let (label, value) = self.row_runs(row, measure);
+        if self.plx() {
+            // our value column: at least 307 px, so every description ends on one line down the page
+            let value_w = match value {
+                Some(v) => (v / headroom).max(look::VALUE_W).min(span * 0.6),
+                None if row.toggle.is_some() => look::VALUE_W - look::SWITCH.0,
+                None => 0.0,
+            };
+            let gap = if value_w > 0.0 { look::VALUE_GAP } else { 0.0 };
+            return RowColumns { label_w: (span - value_w - gap).max(0.0), value_w };
+        }
         let Some(value) = value else {
             return RowColumns { label_w: span, value_w: 0.0 };
         };
@@ -1550,8 +1617,9 @@ impl TableView {
     /// hugged with [`fit::HUG_MARGIN`] (whole pixels), and the trailing value if it has one.
     fn row_runs(&self, row: &Row, measure: &dyn plx_machine::machine::Measure) -> (f32, Option<f32>) {
         let (size, bold) = self.label_style();
-        let value = row.readout().into_iter().chain(row.value_slot.as_deref())
-            .map(|v| measure.width_str(v, theme::size::LABEL, VALUE_BOLD != 0))
+        let (vsz, vbold) = self.value_style();
+        let value = self.readout_of(row).into_iter().chain(row.value_slot.as_deref())
+            .map(|v| measure.width_str(v, vsz, vbold != 0))
             .reduce(f32::max);
         (
             (measure.width_str(&row.label, size, bold) * fit::HUG_MARGIN).ceil(),
@@ -1593,7 +1661,7 @@ impl TableView {
     }
 
     fn header_columns(&self, section: &Section, frame_w: f32, measure: &dyn plx_machine::machine::Measure, headroom: f32) -> (f32, f32) {
-        let span = (frame_w - 2.0 * CONTENT_X).max(0.0);
+        let span = (frame_w - 2.0 * self.content_x()).max(0.0);
         if section.accessory.is_empty() {
             return (span, 0.0);
         }
@@ -1691,7 +1759,7 @@ impl TableView {
 
     fn focus_fill(&self) -> [f32; 4] {
         let danger = self.row_cover(|row| row.danger && !row.disabled);
-        let fill = Self::covered_color(crate::ACCENT, theme::DANGER, danger);
+        let fill = Self::covered_color(if self.plx() { look::ROW_FILL } else { crate::ACCENT }, theme::DANGER, danger);
         Self::covered_color(fill, theme::OVERLAY_FOCUS_PILL, self.ghost_cover())
     }
 
@@ -1762,7 +1830,7 @@ impl TableView {
         let mut gi = 0i32;
         if self.title.is_some() {
             f(y, WALK_TITLE, 0);
-            y += HDR_H + TITLE_GAP + self.div_h();
+            y += self.hdr_h() + TITLE_GAP + self.div_h();
             f(y, WALK_DIVIDER, 0);
         }
         for (si, sec) in self.sections.iter().enumerate() {
@@ -1774,7 +1842,7 @@ impl TableView {
             }
             if !sec.header.is_empty() {
                 f(y, -1, si);
-                y += HDR_H;
+                y += self.hdr_h();
             }
             for row in &sec.rows {
                 f(y, gi, si);
@@ -1840,9 +1908,31 @@ impl TableView {
             sc = top + 2.0 * rh - visible_h;
         }
         sc = sc.clamp(0.0, max_scroll);
+        if self.plx() {
+            // ours: only as far as needed to keep the row, and its section's header when it starts one,
+            // clear of the edges (the last row too, so there is no end to stop at)
+            let first = self.section_start(self.sel);
+            let head = top - if first { self.hdr_h() } else { 0.0 };
+            sc = self.scroll.pos;
+            if head - look::SCROLL_MARGIN < sc {
+                sc = (head - look::SCROLL_MARGIN).max(0.0);
+            } else if top + rh + look::SCROLL_MARGIN > sc + frame_h {
+                sc = top + rh + look::SCROLL_MARGIN - frame_h;
+            }
+        }
         self.scroll.step(sc, 300.0, dt);
         self.step_glide(dt);
         self.step_lift(dt);
+    }
+
+    /// Is row `i` the first under a section header?
+    fn section_start(&self, i: i32) -> bool {
+        let mut n = 0;
+        for sec in &self.sections {
+            if n == i { return !sec.header.is_empty(); }
+            n += sec.rows.len() as i32;
+        }
+        false
     }
 
     /// The global index of the row asking to be lifted ([`RowMove::Lifted`]), if one does.
@@ -2055,9 +2145,10 @@ impl TableView {
 
         let white = theme::TEXT_PRIMARY;
         let dimc = theme::TEXT_TERTIARY; // was #8a8a8e; unified onto the tertiary grey
-        let ink = crate::ACCENT_INK; // text/glyph over the light pill
-        let content_x = frame.x + SIDE + CONTENT_PAD;
-        let text_right = frame.x + frame.w - SIDE - CONTENT_PAD;
+        let ink = if self.plx() { look::ROW_INK } else { crate::ACCENT_INK }; // text/glyph over the light pill
+        let pad = self.content_x();
+        let content_x = frame.x + pad;
+        let text_right = frame.x + frame.w - pad;
 
         // ---- sliding pill (under the rows) — warm off-white; top/bottom edges morph independently ----
         // It follows its GROUP's dim: the focused row of an unreachable server must not be the one
@@ -2098,7 +2189,7 @@ impl TableView {
                 if y + 2.0 > vis_top && y < vis_bot {
                     // dissolves with the section it heads, a hair before its caps
                     p.alpha(Self::top_edge_alpha(sy, vis_top)).rect(
-                        Rect::new(content_x, y, frame.w - 2.0 * (SIDE + CONTENT_PAD), 2.0),
+                        Rect::new(content_x, y, frame.w - 2.0 * pad, 2.0),
                         0.0,
                         theme::HAIRLINE,
                         theme::HAIRLINE,
@@ -2108,7 +2199,7 @@ impl TableView {
                 return;
             }
             if gi == WALK_TITLE {
-                if sy + HDR_H > vis_top && sy < vis_bot {
+                if sy + self.hdr_h() > vis_top && sy < vis_bot {
                     let p = p.alpha(
                         bottom_alpha(sy + HDR_H - HDR_INK_PAD, HDR_INK_PAD)
                             * Self::top_edge_alpha(sy + HEADER_CAP_INSET + 4.0, vis_top),
@@ -2130,13 +2221,13 @@ impl TableView {
             }
             if gi == -1 {
                 // panel/section header; scissor-clipped to `frame`
-                if sy + HDR_H > vis_top && sy < vis_bot {
+                if sy + self.hdr_h() > vis_top && sy < vis_bot {
                     // dissolves under the top edge, and a panel's fades out at the bottom edge before
                     // its caps are cut (`bottom_edge_alpha`)
                     let cap_inset = self.header_cap_inset(measure);
-                    let ink_pad = HDR_H - cap_inset - theme::size::CAPTION as f32;
+                    let ink_pad = self.hdr_h() - cap_inset - theme::size::CAPTION as f32;
                     let p = p.alpha(
-                        bottom_alpha(sy + HDR_H - ink_pad, ink_pad)
+                        bottom_alpha(sy + self.hdr_h() - ink_pad, ink_pad)
                             * Self::top_edge_alpha(sy + cap_inset, vis_top),
                     );
                     let sec = &self.sections[si];
@@ -2152,6 +2243,7 @@ impl TableView {
                     let hsz = theme::size::CAPTION;
                     let cap_y = sy + cap_inset;
                     let tracking = self.header_tracking();
+                    let header_ink = if self.plx() { crate::plx_look::themes::current().accent } else { self.header_ink };
                     let (cap_top, baseline) = plx_gfx::text::text_cap_band(hsz, 0);
                     let header_band = Rect::new(
                         content_x,
@@ -2160,7 +2252,7 @@ impl TableView {
                         baseline - cap_top,
                     );
                     let (header_w, accessory_w) = self.header_columns(sec, frame.w, measure, 1.0);
-                    draw_caps_label(p, header_band, &sec.header, header_w, self.header_ink, tracking, measure);
+                    draw_caps_label(p, header_band, &sec.header, header_w, header_ink, tracking, measure);
                     // trailing accessory, one rung down and on the header's own baseline. Elided,
                     // because it is the run that gives way (see `Section::accessory`).
                     if !sec.accessory.is_empty() {
@@ -2212,7 +2304,7 @@ impl TableView {
                     Rect::new(
                         content_x,
                         sy + h * 0.5 - 1.0,
-                        frame.w - 2.0 * (SIDE + CONTENT_PAD),
+                        frame.w - 2.0 * pad,
                         2.0,
                     ),
                     0.0,
@@ -2281,7 +2373,9 @@ impl TableView {
                 Some(crate::icons::Icon::Check)
             } else {
                 row.licon
-            };
+            }
+            // ours: the ✓ stands at the right, where a value does ([`trailing_items`])
+            .filter(|_| !(self.plx() && row.checked));
             // A move mark takes the same column: the up/down pair, one box above the other, centred
             // on the row. It wins the slot (the row is mid-reorder; a tick says where you ARE).
             if let Some((up, down)) = row.moving.chevrons(focused) {
@@ -2305,12 +2399,12 @@ impl TableView {
             // The read-out is elided to its column first: a stepper's back chevron stands left of the
             // read-out as DRAWN, so a stepper row places it at its drawn width (every other row's
             // read-out is the stack's first run and a zero-wide item places the same edges).
-            let vsz = theme::size::LABEL;
-            let readout = row.readout().map(|v| {
+            let (vsz, vbold) = self.value_style();
+            let readout = self.readout_of(row).map(|v| {
                 let value_w = self.row_columns(row, frame.w, measure).value_w;
-                plx_gfx::text::elide_by(v, value_w, false, |t| measure.width_str(t, vsz, VALUE_BOLD != 0))
+                plx_gfx::text::elide_by(v, value_w, false, |t| measure.width_str(t, vsz, vbold != 0))
             });
-            let drawn_w = |v: &str| if row.stepper.is_some() { measure.width_str(v, vsz, VALUE_BOLD != 0) } else { 0.0 };
+            let drawn_w = |v: &str| if row.stepper.is_some() { measure.width_str(v, vsz, vbold != 0) } else { 0.0 };
             let trailing_run = trailing_items(row, readout.as_deref().map(drawn_w), measure, self.board);
             let trailing_at = |i: usize| trailing_stack(&trailing_run, text_right, self.board).placed().find(|s| s.i == i);
             // a stepper's chevrons, on the focused row only, the one toward a range's end quieter
@@ -2328,7 +2422,9 @@ impl TableView {
                 }
             }
             // trailing accessory (SVG), its BOX at the stack's `box_x` so its ink ends on the edge
-            if let (Some(ti), Some(at)) = (row.ticon, trailing_at(TRAIL_ICON)) {
+            if let (Some(on), true, Some(at)) = (row.toggle, self.plx(), trailing_at(TRAIL_ICON)) {
+                draw_switch(p, at.box_x, cyc, on, cover);
+            } else if let (Some(ti), Some(at)) = (row_ticon(row, self.board), trailing_at(TRAIL_ICON)) {
                 let cs = ACCESSORY_ICON_W;
                 crate::icons::draw(p, ti, Rect::new(at.box_x, cyc - cs * 0.5, cs, cs), base);
             }
@@ -2368,10 +2464,10 @@ impl TableView {
             // step is the ink's ALONE — the run itself is bold (see [`VALUE_BOLD`], which all three
             // calls below take so the measure and the paint can never be two different faces).
             if let Some(v) = readout {
-                let ink = on_pill(row_value_ink(row, false), row_value_ink(row, true));
+                let ink = if self.plx() && !row.value_dim { base } else { on_pill(row_value_ink(row, false), row_value_ink(row, true)) };
                 // the value gives way before the label (`row_columns`): elided to its column, above
                 if let Ok(vc) = std::ffi::CString::new(v) {
-                    let vy = plx_gfx::text::text_vcenter_y(vsz, VALUE_BOLD, cyc);
+                    let vy = plx_gfx::text::text_vcenter_y(vsz, vbold, cyc);
                     p.text(
                         vc.as_ptr(),
                         trailing_at(TRAIL_VALUE).map_or(text_right, |s| s.x + s.w),
@@ -2379,7 +2475,7 @@ impl TableView {
                         vsz,
                         ink,
                         2,
-                        VALUE_BOLD,
+                        vbold,
                     );
                 }
             }
@@ -2389,7 +2485,9 @@ impl TableView {
             // (layout ≠ paint — the old fixed offsets left the two lines cramped after centring).
             let two_line = !row.detail.is_empty();
             // two-line rows follow the table's size class too (compact = BODY regular titles)
-            let (tsz, tbold) = if self.compact {
+            let (tsz, tbold) = if self.plx() {
+                (theme::size::HEADLINE, 0)
+            } else if self.compact {
                 (theme::size::BODY, 0)
             } else {
                 (theme::size::HEADLINE, 1)
@@ -2400,7 +2498,7 @@ impl TableView {
                 // The pair's cap bands, one stack: title cap-top, then the detail cap-top one
                 // ROW_SUB_GAP below the title's baseline, the pair centred in the row.
                 let items = [Item::new(t_base - t_top), Item::new(d_base - d_top)];
-                let pair = VStack::new(&items, ROW_SUB_GAP, Anchor::Centre(sy + h * 0.5));
+                let pair = VStack::new(&items, if self.plx() { look::ROW_SUB_GAP } else { ROW_SUB_GAP }, Anchor::Centre(sy + h * 0.5));
                 let (Some((title_cap, _)), Some((detail_cap, _))) = (pair.span(0), pair.span(1)) else {
                     unreachable!("the title and the detail line are always present")
                 };
@@ -2468,7 +2566,20 @@ impl TableView {
             // while the badges sat on the title's line: right-aligned and row-centred, a chip now
             // occupies the sub-line's band too, and an unbounded sub-line would run under it.
             if !row.detail.is_empty() {
-                let sub = if row.disabled { theme::DISABLED.label } else { on_pill(dimc, theme::scrim_black(0.6)) };
+                let sub = if row.disabled { theme::DISABLED.label } else { if self.plx() { on_pill(if row.dim { dimc } else { look::SUB }, look::ROW_SUB_INK) } else { on_pill(dimc, theme::scrim_black(0.6)) } };
+                // ours: the focused row's description, longer than its line, slides to its end and back
+                let sub_w = if self.plx() && focused { measure.width_str(&row.detail, theme::size::CAPTION, false) } else { 0.0 };
+                if sub_w > text_w {
+                    let off = crate::marquee::there_and_back(SUB_SLIDE.with(|c| c.read(&row.detail)), sub_w, text_w);
+                    if let Ok(cd) = CString::new(row.detail.as_str()) {
+                        let _clip = crate::screen::ClipScope::open_in(p, Rect::new(label_x, sy, text_w, h));
+                        p.text(cd.as_ptr(), label_x - off, detail_y, theme::size::CAPTION, sub, 0, 0);
+                    }
+                    return;
+                }
+                if focused {
+                    SUB_SLIDE.with(|c| c.release());
+                }
                 let detail = plx_gfx::text::elide_by(&row.detail, text_w, false, |t| {
                     measure.width_str(t, theme::size::CAPTION, false)
                 });
@@ -2504,7 +2615,7 @@ impl TableView {
         let pill = Rect::new(band.x, band.y + PILL_INSET, band.w, band.h - 2.0 * PILL_INSET);
         z.focus_shadow_outside(pill, self.pill_rad(), lift);
         if self.list_focused {
-            z.rrect(pill, self.pill_rad(), self.pill_rad(), crate::ACCENT);
+            z.rrect(pill, self.pill_rad(), self.pill_rad(), if self.plx() { look::ROW_FILL } else { crate::ACCENT });
         }
         z
     }

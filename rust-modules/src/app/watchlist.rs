@@ -384,6 +384,28 @@ impl Bridge<'_> {
         // Plan §1.9: a playable title (and a coming-soon one with a reachable copy, Q6) is a
         // card of that copy plus Remove; any other title gets the catalog rows.
         let playable = matches!(state, plx_data::watchlist::model::TileState::Available | plx_data::watchlist::model::TileState::ComingSoonMatched);
+        // PlxTizen: our options bar for every tile, with Remove (LG-WORKERS C3); a title on no server is its catalog
+        // guid, as on Home's Watchlist row.
+        if plx_ui::plx_look::OPTIONS_BAR {
+            let hex = hex_of_guid(guid)?;
+            let row = plx_data::pms::PmsMovie {
+                thumb: tile.row.thumb.clone(), year: tile.row.year.unwrap_or(0), guid: Some(hex),
+                ..match copy.filter(|_| playable) {
+                    Some(c) => self.matched_card(&tile.row, c),
+                    None => plx_data::pms::PmsMovie {
+                        sid: self.stores.watchlist.view().art_server().unwrap_or(plx_plex::plex::ServerId::UNSET),
+                        rk: guid.to_owned(), title: tile.row.title.clone(),
+                        kind: match tile.row.kind { plx_data::watchlist::model::Kind::Movie => 0, plx_data::watchlist::model::Kind::Show => 1 },
+                        ..Default::default()
+                    },
+                }
+            };
+            let mut arg = crate::app::bridge::card_menu_arg(&row, false, false, entry, focus, rect);
+            arg.watchlist = Some(plx_screens::item_menu::watchlist::Face {
+                hex, member: plx_data::catalog::Membership::On, kind: tile.row.kind, from_episode: false,
+            });
+            return Some(arg);
+        }
         // A Catalog menu carries no PMS identity at all (§1.9: sid UNSET, rk empty) even when a copy
         // is known, as for a ServerOffline tile: the cached copy must not reach a PMS row.
         let (kind, sid, rk) = match copy.filter(|_| playable) {
@@ -461,7 +483,7 @@ impl Bridge<'_> {
     pub(crate) fn watchlist_face(
         &self, hex: Option<[u8; 12]>, kind: plx_data::watchlist::model::Kind, from_episode: bool,
     ) -> Option<plx_screens::item_menu::watchlist::Face> {
-        let hex = hex?;
+        let hex = hex.filter(|_| plx_ui::plx_look::watchlist())?;
         let view = self.stores.watchlist.view();
         if matches!(view.status(), Status::NoAccount | Status::Failed(_)) {
             return None;

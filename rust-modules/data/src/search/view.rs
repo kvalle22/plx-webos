@@ -201,7 +201,7 @@ mod tests {
         }));
         let input = crate::search::fixture_input();
         crate::search::observe_inputs(&mut fx.state, &fx.adapter, &input.input());
-        crate::search::record_for_test(&mut fx.state, sid.raw() as usize, Some(answer));
+        crate::search::record_for_test(&mut fx.state, sid.raw() as usize, Some(super::super::Projection { hits: answer, ..Default::default() }));
         crate::search::rebuild_for_test(&mut fx.state);
         let next = fx.snapshot();
         assert_eq!(old.view().shelves()[0].items[0].title(), "Synthetic result");

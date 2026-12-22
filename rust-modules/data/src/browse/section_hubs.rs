@@ -78,6 +78,9 @@ use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
+#[path = "plx_rows.rs"]
+mod plx_rows; // PlxTizen fork: our tab's four rows
+
 /// Stable ARC cache key for a section shelf row.
 type SecRowKey = (String, String);
 
@@ -780,7 +783,8 @@ impl super::BrowseState {
         };
         if !st.hubs.armed {
             st.hubs.armed = true;
-            st.hubs.first_paint_left = FIRST_PAINT_FRAMES;
+            // ours is a page of these rows alone: it says it is loading for as long as it is
+            st.hubs.first_paint_left = if plx_rows::OUR_ROWS { u32::MAX } else { FIRST_PAINT_FRAMES };
             st.hubs.owed = true;
         }
         // Failing sections keep asking; a published, healthy one is owed nothing until something
@@ -896,11 +900,12 @@ impl super::BrowseState {
         let Some(key) = keys.key(sid) else {
             return;
         };
+        let show = self.section_kind(sec) == Some(super::SecKind::Show);
         let hold = self.states().get(sec).map_or((0, HOLD_ROWS - 1), |st| st.hubs.held());
         if let Some(st) = self.state_mut(sec) {
             st.hubs.owed = false;
         }
-        self.hubs_emit(adapter, jobs, sec, sid, key, Flight::List, Read::List { section, hold });
+        self.hubs_emit(adapter, jobs, sec, sid, key, Flight::List, Read::List { section, show, hold });
     }
 
     pub fn hubs_land(&mut self, adapter: &Arc<super::BrowseAdapter>,
@@ -1495,7 +1500,7 @@ pub(super) struct HubsFlight {
 /// What a [`BrowseHubsReq`] reads, captured whole by the step: a worker never reads the machine.
 enum Read {
     /// The section's whole hub list, with the rows the page holds cards for.
-    List { section: i64, hold: (usize, usize) },
+    List { section: i64, show: bool, hold: (usize, usize) },
     /// One row's window (`window` is the row as it stood when the step decided), moved by `ask`.
     Row { ask: RowAsk, window: Option<Shelf> },
 }
@@ -1503,7 +1508,7 @@ enum Read {
 impl PartialEq for Read {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Read::List { section: a, hold: b }, Read::List { section: c, hold: d }) => a == c && b == d,
+            (Read::List { section: a, hold: b, .. }, Read::List { section: c, hold: d, .. }) => a == c && b == d,
             (Read::Row { ask: a, window: w }, Read::Row { ask: b, window: v }) => a == b && match (w, v) {
                 (None, None) => true,
                 (Some(w), Some(v)) => w.is(&v.id, &v.key) && (w.offset, w.end, w.items.len()) == (v.offset, v.end, v.items.len()),
@@ -1517,7 +1522,7 @@ impl PartialEq for Read {
 impl std::fmt::Debug for Read {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Read::List { section, hold } => write!(f, "List(section {section}, hold {hold:?})"),
+            Read::List { section, hold, .. } => write!(f, "List(section {section}, hold {hold:?})"),
             Read::Row { ask, window } => write!(f, "Row({ask:?}, window {:?})",
                 window.as_ref().map(|w| (&w.id, &w.key, w.offset, w.end, w.items.len()))),
         }
@@ -1608,7 +1613,11 @@ fn browse_hubs_addr(generation: u32) -> Addr {
 pub fn finish_browse_hubs_job(port: &BrowseHubsPort, addr: Addr, client: &'static Client, req: BrowseHubsReq) {
     let BrowseHubsReq { sid, key, epoch, sec, read } = req;
     let outcome = match read {
-        Read::List { section, hold } => {
+        Read::List { section, show, .. } if plx_rows::OUR_ROWS => Outcome::List(catch_unwind(AssertUnwindSafe(|| {
+            plx_rows::rows(sid, section, show, crate::pms::tidy_episodes,
+                |key, start, size| client.hub_items_paged(key, start as i64, size as i64))
+        })).unwrap_or(None)),
+        Read::List { section, hold, .. } => {
             // `/hubs/sections/{id}` pages by hub (docs/pms-api.md, Paging, observed): the list is read
             // a window of hubs at a time and parsed into descriptors here, off the main thread, so
             // only the held rows and one window of 12-card previews are ever held.

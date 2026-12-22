@@ -126,16 +126,22 @@ use super::registry::{word, AppFx, AppLike, AppMsg, AuthLike};
 /// The verdict over the picker's failed read-out; the owner's `error` is the reason under it.
 /// The read-out's non-destructive way out: what the BACK key does, as a control on screen.
 
-const ROW_Y: f32 = 384.0;
+use plx_ui::plx_look::setup::{self as look, SIGN_IN};
+const ROW_Y: f32 = if SIGN_IN { 405.7 } else { 384.0 };
+/// The title's top and size, and how far down the focused name moves (style.css `.profiles`).
+const TITLE: (f32, i32) = if SIGN_IN { (208.0, 65) } else { (168.0, theme::size::HERO) };
+const NAME_SHIFT: f32 = if SIGN_IN { 16.2 } else { 0.0 };
+const NAME_SIZE: i32 = if SIGN_IN { 29 } else { theme::size::LABEL };
 /// Name band offset below `ROW_Y` — derived from the SAME numbers the shelf pops by, so raising
 /// the pop can't silently collide the name with the popped circle. Ported verbatim from
 /// `ui/profiles.rs`'s `NAME_DY`.
-const NAME_DY: f32 = AvatarRow::STYLE.h
+const NAME_DY: f32 = if SIGN_IN { AvatarRow::STYLE.h + 23.8 } else { NAME_DY_PLYN };
+const NAME_DY_PLYN: f32 = AvatarRow::STYLE.h
     + AvatarRow::STYLE.h * (AvatarRow::STYLE.focus_scale - 1.0) * 0.5
     + theme::space::MD;
 const PIN_LEN: usize = 4;
-const FOOTER_Y: f32 = 780.0;
-const FOOTER_H: f32 = 60.0;
+const FOOTER_Y: f32 = if SIGN_IN { 808.7 } else { 780.0 };
+const FOOTER_H: f32 = if SIGN_IN { 63.0 } else { 60.0 };
 /// The switch-failure message's vertical centre, below the pill with a full `space::XL` of air —
 /// see `ui/profiles.rs`'s own draw site for why it lives here rather than under the name band.
 const ERROR_Y: f32 = FOOTER_Y + FOOTER_H + theme::space::XL + theme::size::BODY as f32 * 0.5;
@@ -143,18 +149,18 @@ const ERROR_Y: f32 = FOOTER_Y + FOOTER_H + theme::space::XL + theme::size::BODY 
 // PIN pad geometry: the label, dots and keypad are ONE centred unit (`pad_geom`'s doc has the
 // reasoning, including why it is now `Measure`-driven rather than `plx_gfx::text::text_cap_band`-driven).
 const PAD_KEY: f32 = 108.0;
-const PAD_KGAP: f32 = 20.0;
+const PAD_KGAP: f32 = if SIGN_IN { 15.2 } else { 20.0 };
 const PAD_ROWS: usize = 4;
 const PAD_COLS: usize = 3;
 const PAD_GRID_H: f32 = PAD_ROWS as f32 * PAD_KEY + (PAD_ROWS - 1) as f32 * PAD_KGAP;
 const PAD_GRID_W: f32 = PAD_COLS as f32 * PAD_KEY + (PAD_COLS - 1) as f32 * PAD_KGAP;
-const PAD_TITLE_GRID: f32 = 152.0; // title draw-y → keypad top (the unit's overall pacing)
+const PAD_TITLE_GRID: f32 = if SIGN_IN { 107.0 } else { 152.0 }; // title draw-y → keypad top (the unit's overall pacing)
 const PAD_DOT: f32 = 18.0; // entry-dot diameter
 /// The gap above and below the entry-dot row: the air between the title and the keypad less the
 /// dots' own diameter, split evenly, so the dots stand centred in it (67: an off-ladder value, kept).
 const PAD_DOT_GAP: f32 = (PAD_TITLE_GRID - PAD_DOT) * 0.5;
 /// The air between neighbouring PIN entry dots.
-const PIN_DOT_GAP: f32 = 34.0;
+const PIN_DOT_GAP: f32 = if SIGN_IN { 28.0 } else { 34.0 };
 use plx_ui::error_flash::{lit as pin_flash, FLASH_S as PIN_ERR_S};
 
 /// Keypad layout: 4 rows × 3 cols. `b'D'` = delete (bottom-right, where every phone dial pad puts
@@ -323,6 +329,8 @@ struct Pad {
     /// Wrong-PIN flash: seconds still to run. Zero means no flash. While it runs the dot row
     /// blinks DANGER and the entry has already been restarted (`ProfilesScreen::tick`).
     error_s: f32,
+    /// The last PIN was refused: ours says so under the dots until the next key.
+    rejected: bool,
 }
 impl Pad {
     const fn new() -> Self {
@@ -332,6 +340,7 @@ impl Pad {
             entry: String::new(),
             submitting: false,
             error_s: 0.0,
+            rejected: false,
         }
     }
     fn opened(target: usize) -> Self {
@@ -1013,6 +1022,7 @@ impl ProfilesScreen {
             return;
         }
         self.pad.error_s = 0.0;
+        self.pad.rejected = false;
         if k == b'D' {
             self.pad.entry.pop();
             self.sync_pin_state();
@@ -1220,6 +1230,7 @@ impl ProfilesScreen {
                         self.pad.submitting = false;
                         self.pad.entry.clear();
                         self.pad.error_s = PIN_ERR_S;
+                        self.pad.rejected = true;
                         self.sync_pin_state();
                         fx.invalidate(Provenance::Input);
                     } else {
@@ -1297,17 +1308,24 @@ impl ProfilesScreen {
             &u.title,
             AvatarRow::STYLE.w + AvatarRow::STYLE.gap - 12.0,
             false,
-            |t| measure.width_str(t, theme::size::LABEL, focused),
+            |t| measure.width_str(t, NAME_SIZE, focused && !SIGN_IN),
         );
+        if SIGN_IN && u.thumb.is_empty() {
+            let initial: String = u.title.chars().take(1).flat_map(char::to_uppercase).collect();
+            if let Ok(c) = CString::new(initial) {
+                let y = plx_gfx::text::text_vcenter_y(119, 0, ROW_Y + AvatarRow::STYLE.h * 0.5);
+                p.text(c.as_ptr(), cx, y, 119, theme::TEXT_PRIMARY, 1, 0);
+            }
+        }
         if let Ok(nc) = CString::new(name) {
             p.text(
                 nc.as_ptr(),
                 cx,
-                ROW_Y + NAME_DY,
-                theme::size::LABEL,
+                ROW_Y + NAME_DY + if focused { NAME_SHIFT } else { 0.0 },
+                NAME_SIZE,
                 col,
                 1,
-                if focused { 1 } else { 0 },
+                if focused && !SIGN_IN { 1 } else { 0 },
             );
         }
     }
@@ -1358,17 +1376,27 @@ impl ProfilesScreen {
                 );
             }
         }
+        if SIGN_IN && self.pad.rejected {
+            let y = dots_y + PAD_DOT + PAD_DOT_GAP * 0.5;
+            if let Ok(t) = CString::new(look::words::wrong_pin()) {
+                p.text(t.as_ptr(), SCR_W as f32 * 0.5, plx_gfx::text::text_vcenter_y(27, 0, y), 27, look::ERROR_INK, 1, 0);
+            }
+        }
         for (r, row) in KEYS.iter().enumerate() {
             for (c, cell) in row.iter().enumerate() {
                 let Some(k) = cell else { continue };
                 let rect = pad_key_rect(f.measure, r, c);
                 let foc = cur == Some(pad_elem(r, c));
-                let (fill, ink) = if foc {
+                let (fill, ink) = if foc && SIGN_IN {
+                    (look::KEY_FILL, look::KEY_INK)
+                } else if foc {
                     (theme::ACCENT, theme::ACCENT_INK)
+                } else if SIGN_IN {
+                    (look::KEY_IDLE, theme::TEXT_PRIMARY)
                 } else {
                     (theme::CONTROL_IDLE_FILL, theme::CONTROL_IDLE_INK)
                 };
-                p.rect(rect, 18.0, fill, fill, 0.0);
+                p.rect(rect, if SIGN_IN { look::ROW_RAD } else { 18.0 }, fill, fill, 0.0);
                 if *k == b'D' {
                     // a real backspace glyph — the ⌫ codepoint is absent from appfont.ttf
                     let d = (rect.w * 0.42).round();
@@ -1870,8 +1898,8 @@ impl<H: AuthLike> Screen<H> for ProfilesScreen {
             p.text(
                 t.as_ptr(),
                 SCR_W as f32 * 0.5,
-                168.0,
-                theme::size::HERO,
+                TITLE.0,
+                TITLE.1,
                 theme::TEXT_PRIMARY,
                 1,
                 1,
@@ -1927,9 +1955,9 @@ impl<H: AuthLike> Screen<H> for ProfilesScreen {
                 AvatarRow::STYLE.w,
                 AvatarRow::STYLE.h,
             );
-            Self::draw_name(p, u, cx_, true, f.measure);
             // the click dip folds into the focused avatar's pop (1.0 when idle)
             let rect = self.row.draw(p, i, base, Self::avatar_art(u, H::screen_inputs(f.cx).current_server), true, f.measure, &f.press, &plx_machine::machine::FocusKey { entry: self.entry, elem: i as u32 });
+            Self::draw_name(p, u, cx_, true, f.measure);
             f.stop(
                 p,
                 Stop {

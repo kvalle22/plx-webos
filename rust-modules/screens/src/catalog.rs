@@ -62,6 +62,8 @@ use plx_ui::{detail_layout, theme, Env, Painter, Rect, View};
 
 use crate::registry::{AppFx, ContentLike, ContentReq};
 
+mod plx; // PlxTizen fork: our title page, for a title on no server
+
 
 /// Is the title on the Watchlist? `Unknown` wears the Add face (the PUT is idempotent).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -97,6 +99,8 @@ pub enum Load {
         /// `YYYY-MM-DD`.
         release_date: Option<String>,
         status: Status,
+        /// PlxTizen fork: the rest of our page.
+        more: Box<plx_data::catalog::CatalogPage>,
     },
     NotFound,
     Unreachable,
@@ -152,6 +156,7 @@ impl From<&plx_data::catalog::Load> for Load {
                 art_url: r.art_url.clone(),
                 release_date: r.release_date.clone(),
                 status: r.status.into(),
+                more: Box::new(r.more.clone()),
             },
         }
     }
@@ -316,6 +321,8 @@ pub struct CatalogScreen {
     /// A reachable server whose photo proxy fetches the discover art; `None` draws the neutral ground.
     art_server: Option<ServerId>,
     pop: CtlPop<1>,
+    /// PlxTizen fork: our page's own state.
+    plx: plx::Page,
 }
 
 impl CatalogScreen {
@@ -326,7 +333,7 @@ impl CatalogScreen {
 
     /// The conformance mount: the page of `hex`, loading, as the registry mounts it.
     pub fn new(entry: EntryId, hex: [u8; 12]) -> Self {
-        Self { entry, hex, vm: CatalogViewModel::default(), art_server: None, pop: CtlPop::new() }
+        Self { entry, hex, vm: CatalogViewModel::default(), art_server: None, pop: CtlPop::new(), plx: plx::Page::default() }
     }
 
     /// The app hands the page its store snapshot: on the first frames, and again whenever the
@@ -382,6 +389,11 @@ impl CatalogScreen {
     }
 
     fn activate<H: ContentLike>(&mut self, elem: u32, fx: &mut Effects<'_, H>) -> Handled {
+        if plx::ON && elem == plx::SUMMARY {
+            self.plx.about = true;
+            fx.invalidate(Provenance::Input);
+            return Handled::Yes;
+        }
         if elem != PILL_ELEM || !self.loaded() {
             return Handled::No;
         }
@@ -552,6 +564,7 @@ impl CatalogScreen {
     }
 
     fn tick(&mut self, t: Tick, focus: Option<FocusKey<u32>>) {
+        self.plx_tick(t);
         let focused = focus.is_some_and(|k| k.entry == self.entry && k.elem == PILL_ELEM) && self.loaded();
         self.pop.step(focused.then_some(0), t.dt());
     }
@@ -590,13 +603,15 @@ impl<H: ContentLike> Machine<H> for CatalogScreen {
         match ev {
             ScreenEvent::Tick(t) => {
                 self.tick(*t, cx.focus.current);
+                if self.plx.moving() { fx.note(plx_machine::present::PresentEvent::Motion) }
                 Handled::Yes
             }
             ScreenEvent::Enter(_) | ScreenEvent::Uncover | ScreenEvent::StoreChanged(..) => {
                 fx.invalidate(Provenance::Nav);
                 Handled::Yes
             }
-            ScreenEvent::FocusMoved { .. } => {
+            ScreenEvent::FocusMoved { to, .. } => {
+                if plx::ON && to.entry == self.entry { self.plx_focused(to.elem) }
                 fx.invalidate(Provenance::Input);
                 Handled::Yes
             }
@@ -606,6 +621,19 @@ impl<H: ContentLike> Machine<H> for CatalogScreen {
                 None => Handled::No,
             },
             ScreenEvent::Input(input) => match input.kind {
+                // the About sheet answers every key while it is up; Back and OK close it
+                InputKind::Key { key, edge, .. } if self.plx.about => {
+                    if edge == Edge::Down && matches!(key, Key::Back | Key::Ok) {
+                        self.plx.about = false;
+                        fx.invalidate(Provenance::Input);
+                    }
+                    Handled::Yes
+                }
+                InputKind::Key { key: Key::Back, edge: Edge::Down, .. } if plx::ON && self.loaded() && self.plx.scrolled() => {
+                    self.plx.to_button = true; // the first Back returns to the button
+                    fx.invalidate(Provenance::Input);
+                    Handled::Yes
+                }
                 InputKind::Key { key: Key::Back, edge: Edge::Down, .. } => {
                     fx.push(Fx::App(AppFx::Content(ContentReq::Back)));
                     Handled::Yes
@@ -629,17 +657,22 @@ impl<H: ContentLike> Focusable<H> for CatalogScreen {
             reachable: AxisMask::BOTH,
             edge: [EdgeRule::Stop; 4],
             extent: Rect::FULL,
-            len: 1,
+            len: if plx::ON { self.plx_elems().len() } else { 1 },
             elem: ElemKind::Control,
         });
     }
     fn group_of(&self, elem: &u32, _: &Cx<'_, H>) -> Option<GroupId> {
-        (*elem == PILL_ELEM && self.loaded()).then_some(GROUP)
+        ((*elem == PILL_ELEM || plx::ON && self.plx_elems().contains(elem)) && self.loaded()).then_some(GROUP)
     }
-    fn neighbour(&self, _: FocusKey<u32>, _: Dir, _: &Cx<'_, H>) -> Step<u32> {
-        Step::Edge
+    fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _: &Cx<'_, H>) -> Step<u32> {
+        self.plx_step(key.elem, dir).filter(|_| plx::ON).map_or(Step::Edge, |elem| Step::Move(FocusKey { entry: self.entry, elem }))
     }
     fn place(&self, elem: &u32, cx: &Cx<'_, H>, _: At) -> Option<Placed> {
+        if plx::ON {
+            let focused = cx.focus.current.is_some_and(|k| k.entry == self.entry && k.elem == PILL_ELEM);
+            let rect = self.plx_place(*elem, focused, cx.measure)?;
+            return Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) });
+        }
         if *elem != PILL_ELEM {
             return None;
         }
@@ -647,6 +680,7 @@ impl<H: ContentLike> Focusable<H> for CatalogScreen {
         Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) })
     }
     fn reconcile(&self, want: FocusKey<u32>, _: &Cx<'_, H>) -> FocusKey<u32> {
+        if plx::ON && self.loaded() && !self.plx.to_button && self.plx_elems().contains(&want.elem) { return want }
         if self.loaded() { self.key() } else { want }
     }
     fn seat(&self, _: GroupId, _: Placed, _: &Cx<'_, H>) -> FocusKey<u32> {
@@ -656,6 +690,10 @@ impl<H: ContentLike> Focusable<H> for CatalogScreen {
     /// (its group's `len`). The subject is the record's hex id, so a press can name the title it
     /// means (`CatalogScreen::hex_text`).
     fn a11y(&self, key: &u32, _: &Cx<'_, H>) -> Option<A11y<'_>> {
+        if let (true, Some((path, label))) = (plx::ON, self.plx_name(*key)) {
+            let a = A11y::new(path, A11yRole::Button).with_label(label);
+            return Some(if *key == PILL_ELEM { a.with_subject(self.hex_text()) } else { a });
+        }
         if *key != PILL_ELEM || !self.loaded() {
             return None;
         }
@@ -666,7 +704,9 @@ impl<H: ContentLike> Focusable<H> for CatalogScreen {
         })
     }
     fn a11y_elems(&self, g: GroupId, _: &Cx<'_, H>, out: &mut Vec<u32>) {
-        if g == GROUP && self.loaded() {
+        if g == GROUP && self.loaded() && plx::ON {
+            out.extend(self.plx_elems());
+        } else if g == GROUP && self.loaded() {
             out.push(PILL_ELEM);
         }
     }
@@ -685,6 +725,7 @@ impl<H: ContentLike> Screen<H> for CatalogScreen {
     fn prepare(&mut self, _: &mut plx_ui::frame::Budget, _: &Cx<'_, H>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>) {
         let p = f.painter.alpha(f.page_alpha);
+        if plx::ON && self.loaded() { return self.plx_draw(f, p) }
         self.draw_ground(p);
         match &self.vm.load {
             Load::Loaded { .. } => {
