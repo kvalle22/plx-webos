@@ -94,6 +94,8 @@ use crate::underlay::{FrameLatch, Grade, Role, UnderlayField};
 use crate::widgets::ControlPalette;
 use crate::{theme, Painter, Rect, Spring};
 
+use crate::plx_look::setup as look;
+
 /// The route family shares a reading column independent of full-bleed hero artwork.
 const NARRATIVE_W: f32 = theme::layout::ROUTE_COPY_W;
 /// Two visually separate columns need a region gap, not a row gap.  Expressed entirely on the
@@ -137,6 +139,12 @@ fn crumb_label_top(cy: f32, cap_h: f32) -> f32 {
 /// screen): the mark, the offsets and the type live here and nowhere else, so a page cannot carry a
 /// crumb of its own that drifts from the family's.
 pub fn draw_back_crumb(p: Painter, band: Rect, back_to: &str, measure: &dyn Measure) {
+    if look::PAGES {
+        let size = look::CRUMB_SIZE;
+        let y = band.y + (band.h - measure.cap_h(size)) * 0.5;
+        TextView::new(&format!("\u{2039} {back_to}"), size, look::SUB).max_lines(1).draw(p, Rect::new(band.x, y, band.w, band.h));
+        return;
+    }
     let cy = band.y + band.h * 0.5;
     // The mark by its INK, then the word `XS` off it. The mark's box stands on `band.x` (the stack
     // starts at the ink, a margin in), so the ink-less margin never moves the crumb.
@@ -278,8 +286,19 @@ impl RouteGround {
         result
     }
 
+    /// PlxTizen: every page of the family stands on the theme's gradient.
+    fn theme_wash() -> crate::widgets::AmbientWash {
+        let mut wash = crate::widgets::AmbientWash::flat(theme::SURFACE_APP);
+        wash.jump(crate::plx_look::themes::current().corners());
+        wash
+    }
+
     #[must_use = "pending ground readback must be scheduled by its frame owner"]
     pub fn draw_host(&mut self, p: Painter) -> bool {
+        if look::PAGES {
+            Self::theme_wash().draw(p, Rect::FULL);
+            return false;
+        }
         let pending = !p.is_recording()
             && !crate::frame::backdrop::source_walk()
             && !plx_gfx::gfx::blur_source_pass()
@@ -309,6 +328,10 @@ impl RouteGround {
     /// belong to the same route family, so they take the same broad graphite/amber envelope as an
     /// artwork-less first-run screen instead of inventing another flat background locally.
     pub fn draw_default(&mut self, p: Painter) {
+        if look::PAGES {
+            Self::theme_wash().draw(p, Rect::FULL);
+            return;
+        }
         self.latch_default();
         self.field.draw(p, Rect::FULL, Role::Ground, 1.0);
     }
@@ -324,6 +347,7 @@ impl RouteGround {
     /// draw falls back to — [`UnderlayField::sample`] has no such guard of its own (an unlatched
     /// field's cells are zero, not the surface), so it belongs here rather than being forwarded raw.
     pub fn sample(&self, x: f32, y: f32) -> [f32; 3] {
+        if look::PAGES { return Self::theme_wash().sample(Rect::FULL, x, y); }
         if self.field.is_latched() {
             self.field.sample(x, y)
         } else {
@@ -332,7 +356,10 @@ impl RouteGround {
     }
 
     pub fn palette(&self) -> ControlPalette {
-        ControlPalette::ambient(if self.field.is_latched() {
+        ControlPalette::ambient(if look::PAGES {
+            let [r, g, b, _] = crate::plx_look::themes::current().mid;
+            [r, g, b]
+        } else if self.field.is_latched() {
             self.field.key()
         } else {
             SURFACE_APP_RGB
@@ -982,6 +1009,19 @@ impl RouteLayout {
     /// to every route — so a retune of the copy column slides the content column and resizes it,
     /// and changes nothing else.
     pub fn screen_with_copy_w(copy_w: f32) -> Self {
+        if look::PAGES {
+            // ours: the rows run to the foot of the screen; `SIDE` is the air a table keeps outside its pill
+            let copy_w = if copy_w == NARRATIVE_W { look::SIDE_W } else { copy_w };
+            let foot = SAFE.y + SAFE.h;
+            let narrative = Rect::new(look::PAGE_X, look::PAGE_Y, copy_w, foot - look::PAGE_Y);
+            let x = narrative.x + copy_w + look::COLUMN_GAP - crate::table::SIDE;
+            let w = crate::consts::SCR_W - look::PAGE_RIGHT + crate::table::SIDE - x;
+            return Self {
+                narrative,
+                content: Rect::new(x, look::PAGE_Y, w, crate::consts::SCR_H - look::PAGE_Y),
+                action: Rect::new(narrative.x, foot - ACTION_H, copy_w, ACTION_H),
+            };
+        }
         let top = SAFE.y + TOP_INSET;
         let bottom = SAFE.y + SAFE.h;
         let narrative = Rect::new(SAFE.x, top, copy_w, bottom - top);
@@ -1044,7 +1084,7 @@ impl RouteLayout {
     /// as the narrative title.  Expanding the frame upward by the table-owned inset joins those
     /// two facts without either component copying the other's padding.
     pub fn sectioned_table(self) -> Rect {
-        let inset = crate::table::FIRST_HEADER_CAP_OFFSET;
+        let inset = if look::PAGES { crate::table::TOP_PAD } else { crate::table::FIRST_HEADER_CAP_OFFSET };
         Rect::new(
             self.content.x,
             self.content.y - inset,
@@ -1143,6 +1183,17 @@ impl RouteLayout {
     /// title. `title_h` is the title's measured height (the title's own top does not depend on it).
     /// [`Self::draw_narrative`] and [`Self::narrative_copy_frame`] both read these spans.
     fn narrative_flow(self, has_crumb: bool, title_h: f32) -> NarrativeFlow {
+        if look::PAGES {
+            // ours: the crumb pushes the title down
+            let y = self.narrative.y;
+            let title_y = y + if has_crumb { look::CRUMB_H } else { 0.0 };
+            let span = |i, y, h| VSpan { i, y, h, box_y: y };
+            return NarrativeFlow {
+                crumb: has_crumb.then_some(span(0, y, look::CRUMB_H - 6.5)),
+                title: span(0, title_y, title_h),
+                copy_top: title_y + title_h + look::TITLE_GAP,
+            };
+        }
         let items = [HItem::new(title_h), HItem::new(0.0)];
         let stack = VStack::new(&items, theme::space::MD, Anchor::Top(self.narrative.y));
         let mut spans = stack.placed();
@@ -1210,6 +1261,10 @@ impl RouteLayout {
     /// grades the constant. Building the view here lets it grade the thing that is drawn.
     /// App-owned titles and questions wrap completely; following content uses their measured height.
     pub fn narrative_title(title: &str) -> TextView<'_> {
+        if look::PAGES {
+            let size = look::title_size(title);
+            return TextView::new(title, size, theme::TEXT_PRIMARY).bold().break_long_words().leading(size as f32 * look::TITLE_LEADING);
+        }
         TextView::new(title, TITLE_SIZE, theme::TEXT_HEADING)
             .bold()
             .break_long_words()
@@ -1227,6 +1282,10 @@ impl RouteLayout {
     /// 1.05), which sets the cap top the half-leading plus the ascent above it below the box top
     /// ([`plx_gfx::text::css_cap_drop`], 7 px at 48/1.05).
     pub fn title_cap_drop(self, measure: &dyn Measure) -> f32 {
+        if look::PAGES {
+            let size = look::TITLE_SIZE;
+            return plx_gfx::text::css_cap_drop(size, size as f32 * look::TITLE_LEADING, measure.cap_h(size));
+        }
         plx_gfx::text::css_cap_drop(TITLE_SIZE, TITLE_LEADING, measure.cap_h(TITLE_SIZE))
     }
 
@@ -1234,12 +1293,18 @@ impl RouteLayout {
     /// `size + XS` (the board's `26/34`), at most twelve lines — for a screen that measures the
     /// copy's block (to hang something under it) without restating any of it.
     pub fn copy_view(copy: &str, ink: [f32; 4]) -> TextView<'_> {
+        if look::PAGES {
+            return TextView::new(copy, look::COPY_SIZE, if ink == theme::TEXT_READING { look::COPY_INK } else { ink }).leading(look::COPY_LEADING).max_lines(16);
+        }
         TextView::new(copy, COPY_SIZE, ink).leading(COPY_SIZE as f32 + theme::space::XS).max_lines(12)
     }
 
     /// The same for the copy under the title ([`COPY_SIZE`], [`theme::space::XS`] over it as the
     /// pitch, the board's `26/34`): the sentence sits where the board's CSS box puts it.
     pub fn copy_cap_drop(self, measure: &dyn Measure) -> f32 {
+        if look::PAGES {
+            return plx_gfx::text::css_cap_drop(look::COPY_SIZE, look::COPY_LEADING, measure.cap_h(look::COPY_SIZE));
+        }
         plx_gfx::text::css_cap_drop(COPY_SIZE, COPY_SIZE as f32 + theme::space::XS, measure.cap_h(COPY_SIZE))
     }
 

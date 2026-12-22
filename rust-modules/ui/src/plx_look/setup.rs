@@ -1,1 +1,173 @@
-//! Switches for Settings, sign-in, profiles and the name (worker D): plx-tizen docs/LG-WORKERS.md.
+//! Switches for Settings, the themes, sign-in, profiles and the first run (worker D): plx-tizen docs/LG-WORKERS.md.
+//! The sizes are the Samsung app's (`src/style.css` `.settings*`, `.profiles`, `.pin`, `.login`) at 1920x1080.
+
+/// Every Settings page as ours: a 461 px column with the title and a description, and rows with their
+/// own description, a switch, a value or a ›, over the theme's gradient. Reads in `table.rs` (a
+/// `TableView::page`), `route_screen.rs` and `table_screen.rs`.
+pub const PAGES: bool = true;
+/// Our rows in our order on the Settings root, with Płyń's own behind "LG playback" (LG-WORKERS D1).
+pub const ROOT_ROWS: bool = true;
+
+/// "Group editions" and "Friends' activity" are stored (`session::PlxPrefs`), but nothing reads them on LG yet: whoever
+/// builds the grouping (the grid and the title page) or the activity line turns their row on.
+pub const EDITIONS_ROW: bool = false;
+pub const FRIENDS_ROW: bool = false;
+
+/// The page: where the left column and the rows stand.
+pub const PAGE_X: f32 = 134.4;
+pub const PAGE_Y: f32 = 129.6;
+pub const SIDE_W: f32 = 460.8;
+pub const COLUMN_GAP: f32 = 96.0;
+pub const PAGE_RIGHT: f32 = 96.0;
+pub const TITLE_SIZE: i32 = 76;
+/// A title with a word that does not fit the column at [`TITLE_SIZE`] ("Configuración").
+pub const TITLE_SIZE_LONG: i32 = 56;
+pub const TITLE_LEADING: f32 = 1.15;
+pub const TITLE_GAP: f32 = 54.0;
+pub const COPY_SIZE: i32 = 28;
+pub const COPY_LEADING: f32 = 40.7;
+/// The "‹ Settings" line over a sub-page's title, its gap included.
+pub const CRUMB_H: f32 = 37.5;
+pub const CRUMB_SIZE: i32 = 26;
+
+/// A row, the 6.5 px between two rows included (the focus pill is inset by half of it).
+pub const ROW_TALL: f32 = 108.0;
+pub const ROW_PLAIN: f32 = 76.0;
+pub const ROW_PAD: f32 = 28.1;
+pub const ROW_RAD: f32 = 13.0;
+/// The title's baseline to the description's cap top.
+pub const ROW_SUB_GAP: f32 = 19.0;
+/// The value's column, and the switch in it.
+pub const VALUE_W: f32 = 307.2;
+pub const VALUE_GAP: f32 = 21.6;
+pub const SWITCH: (f32, f32) = (69.1, 38.9);
+pub const KNOB: f32 = 30.2;
+pub const HEADER_H: f32 = 45.0;
+pub const HEADER_LINE: f32 = 30.0;
+pub const HEADER_TRACK: f32 = 3.33;
+pub const DIVIDER_H: f32 = 44.0;
+/// The divider's place over the next section's header.
+pub const DIVIDER_DY: f32 = -27.0;
+/// How far the focused row stays from the list's edges while it scrolls.
+pub const SCROLL_MARGIN: f32 = 86.4;
+
+pub const ROW_FILL: [f32; 4] = [0.914, 0.910, 0.933, 1.0];
+pub const ROW_INK: [f32; 4] = [0.133, 0.133, 0.133, 1.0];
+pub const ROW_SUB_INK: [f32; 4] = [0.267, 0.267, 0.267, 1.0];
+pub const COPY_INK: [f32; 4] = [1.0, 1.0, 1.0, 0.85];
+pub const SUB: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
+pub const AMBER: [f32; 4] = [0.898, 0.627, 0.051, 1.0];
+
+/// The title size for `title`: the column is 461 px, which holds about 11 letters at the full size.
+// ponytail: counts letters; measure the longest word if a language breaks one in the middle.
+pub fn title_size(title: &str) -> i32 {
+    if title.split_whitespace().any(|w| w.chars().count() > 11) { TITLE_SIZE_LONG } else { TITLE_SIZE }
+}
+
+/// Our own words, English and Spanish (`src/i18n-es.ts`), where Płyń's catalogs say something else.
+pub mod words {
+    fn es() -> bool { plx_os::i18n::current().language() == plx_os::i18n::Language::Es }
+    macro_rules! words {
+        ($($name:ident: $en:literal, $es:literal;)*) => {$(
+            pub fn $name() -> &'static str { if es() { $es } else { $en } }
+        )*};
+    }
+    words! {
+        root_copy: "Settings apply to this Plex profile on this television. Appearance applies to every profile. You can return here from the profile menu at any time.",
+            "La configuración se aplica a este perfil de Plex en este televisor. La apariencia se aplica a todos los perfiles. Puedes volver aquí desde el menú de perfil en cualquier momento.";
+        home: "Home", "Inicio";
+        home_screen: "Home screen", "Pantalla de Inicio";
+        home_screen_sub: "Choose which libraries appear as tabs, shelves and in search.", "Elige qué bibliotecas aparecen como pestañas, filas y en la búsqueda.";
+        on_home: "What appears on Home?", "¿Qué aparece en Inicio?";
+        on_home_copy: "Choose which libraries appear on your Home screen, as tabs and as shelves, and in search.",
+            "Elige qué bibliotecas aparecen en tu pantalla de Inicio, como pestañas y como filas, y en la búsqueda.";
+        choose_libraries: "Choose your libraries", "Elige tus bibliotecas";
+        choose_libraries_copy: "Pick the libraries you want on Home, as tabs and shelves, and in search. You can change this later in Settings \u{2192} Home screen.",
+            "Elige las bibliotecas que quieres en Inicio, como pestañas y filas, y en la búsqueda. Puedes cambiarlo luego en Configuración \u{2192} Pantalla de Inicio.";
+        appearance: "Appearance", "Apariencia";
+        theme: "Theme", "Tema";
+        theme_sub: "The colors behind Settings, the libraries, Watchlist and Search.", "Los colores detrás de Configuración, las bibliotecas, Mi lista y la búsqueda.";
+        hero: "Hero rotation", "Rotación del carrusel";
+        hero_sub: "How long each featured title stays on Home before moving to the next.", "Cuánto tiempo se muestra cada título destacado en Inicio antes de pasar al siguiente.";
+        background: "Background", "Fondo";
+        background_sub: "Behind Movies, TV Shows and Home's rows: the selected title's art, this blurred. Off shows the theme.",
+            "Detrás de Películas, Series y las filas de Inicio: la imagen del título elegido, así de desenfocada. Desactivado muestra el tema.";
+        editions: "Group editions", "Agrupar ediciones";
+        editions_sub: "A movie with several editions (Director's Cut, Extended…) shows as one poster, and its page lets you pick the edition. Off lists each one.",
+            "Una película con varias ediciones (Director's Cut, Extendida…) aparece como un solo póster, y en su página eliges la edición. Desactivado muestra cada una.";
+        playback: "Playback", "Reproducción";
+        autoplay: "Autoplay next episode", "Reproducir el siguiente episodio";
+        autoplay_sub: "Start the next episode after a short countdown when an episode ends.", "Inicia el siguiente episodio tras una breve cuenta regresiva cuando termina uno.";
+        skip_intros: "Skip intros automatically", "Saltar intros automáticamente";
+        skip_intros_sub: "Jump past an episode's opening when the server has detected it.", "Salta la introducción de un episodio cuando el servidor la ha detectado.";
+        spoilers: "Hide spoilers", "Ocultar spoilers";
+        spoilers_sub: "Blur the pictures and summaries of episodes you haven't started.", "Difumina las imágenes y los resúmenes de los episodios que no has empezado.";
+        audio: "Audio language", "Idioma del audio";
+        audio_sub: "Start on this audio track when a title has it. Saved in your Plex account, for all your devices.",
+            "Empieza con esta pista de audio cuando el título la tenga. Se guarda en tu cuenta de Plex, para todos tus dispositivos.";
+        subtitles: "Subtitle language", "Idioma de los subtítulos";
+        subtitles_sub: "Start with these subtitles when a title has them. Saved in your Plex account, for all your devices.",
+            "Empieza con estos subtítulos cuando el título los tenga. Se guarda en tu cuenta de Plex, para todos tus dispositivos.";
+        subtitle_style: "Subtitle appearance", "Apariencia de subtítulos";
+        subtitle_style_sub: "Size and background of subtitles, with a live example.", "Tamaño y fondo de los subtítulos, con una vista previa.";
+        social: "Social", "Social";
+        friends: "Friends' activity", "Actividad de amigos";
+        friends_sub: "Each title's page shows who watched, rated or watchlisted it: you and your Plex friends.",
+            "La página de cada título muestra quién lo vio, calificó o añadió a su lista: tú y tus amigos de Plex.";
+        watchlist: "Watchlist", "Mi lista";
+        watchlist_sub: "A Watchlist tab and Home row, and a button to add or remove titles on their page.",
+            "Una pestaña y una fila en Inicio con Mi lista, y un botón para añadir o quitar títulos en su página.";
+        profile: "Profile", "Perfil";
+        remember: "Remember profile", "Recordar perfil";
+        language: "Language", "Idioma";
+        language_sub: "The app's language on this television. System follows the TV. It changes when the app starts again.",
+            "El idioma de la app en este televisor. Sistema sigue al televisor. Cambia al abrir la app de nuevo.";
+        lg: "LG TV", "Televisor LG";
+        lg_playback: "LG playback", "Reproducción en LG";
+        lg_playback_sub: "Quality, direct play, Dolby Vision, receiver sound, the player's look and more.",
+            "Calidad, reproducción directa, Dolby Vision, sonido al receptor, el aspecto del reproductor y más.";
+        lg_playback_copy: "Playback options for LG televisions, from the engine under PlxTizen. They apply to this profile.",
+            "Opciones de reproducción para televisores LG, del motor que usa PlxTizen. Se aplican a este perfil.";
+        system: "System", "Sistema";
+        about: "About PlxTizen", "Acerca de PlxTizen";
+        about_sub: "Version and project information.", "Versión e información del proyecto.";
+        off: "Off", "Desactivado";
+        no_blur: "No blur", "Sin desenfoque";
+        light: "Light", "Suave";
+        medium: "Medium", "Mediano";
+        strong: "Strong", "Fuerte";
+    }
+
+    pub fn remember_sub(name: &str) -> String {
+        if es() { format!("Abrir {name} al iniciar en lugar de preguntar quién está viendo.") } else { format!("Open {name} on launch instead of asking who's watching.") }
+    }
+    pub fn libraries(n: i64) -> String {
+        match (es(), n == 1) {
+            (true, true) => format!("{n} biblioteca"),
+            (true, false) => format!("{n} bibliotecas"),
+            (false, true) => format!("{n} library"),
+            (false, false) => format!("{n} libraries"),
+        }
+    }
+    pub fn every(seconds: u8) -> String {
+        if seconds == 0 { off().to_owned() } else if es() { format!("Cada {seconds} s") } else { format!("Every {seconds} s") }
+    }
+    pub fn blur(b: Option<u8>) -> &'static str {
+        match b { None => off(), Some(0) => no_blur(), Some(10) => light(), Some(25) => medium(), Some(_) => strong() }
+    }
+    pub fn theme_name(id: &str) -> &'static str {
+        let (en, spanish) = match id {
+            "amber" => ("Amber dusk", "Atardecer ámbar"),
+            "slate" => ("Slate violet", "Violeta pizarra"),
+            "midnight" => ("Midnight blue", "Azul medianoche"),
+            "ocean" => ("Ocean", "Océano"),
+            "teal" => ("Deep teal", "Verde azulado"),
+            "forest" => ("Forest night", "Bosque nocturno"),
+            "aubergine" => ("Aubergine", "Berenjena"),
+            "crimson" => ("Crimson night", "Carmesí nocturno"),
+            "indigo" => ("Electric indigo", "Índigo eléctrico"),
+            _ => ("Graphite", "Grafito"),
+        };
+        if es() { spanish } else { en }
+    }
+}

@@ -211,6 +211,25 @@ impl Marquee {
     }
 }
 
+/// **PlxTizen's Settings descriptions** (`src/ui/settings.ts` `slideSub`): a run too long for its window
+/// slides to its end and back at 60 px/s, resting 1.5 s at each end. The offset at `t_ms`, reported to
+/// the present gate like [`Marquee::report`].
+pub fn there_and_back(t_ms: f64, run_w: f32, window_w: f32) -> f32 {
+    const REST: f64 = 1500.0;
+    let over = f64::from(run_w - window_w).max(0.0);
+    let glide = over / 60.0 * 1000.0;
+    let leg = glide + 2.0 * REST; // out: rest, glide, rest; then the same back
+    let t = t_ms.max(0.0) % (2.0 * leg);
+    let into = if t < leg { t } else { 2.0 * leg - t };
+    let moved = ((into - REST) / glide.max(1.0)).clamp(0.0, 1.0);
+    if moved > 0.0 && moved < 1.0 {
+        plx_machine::motion::report::note_motion();
+    } else {
+        plx_machine::motion::report::note_wait();
+    }
+    (over * moved * moved * (3.0 - 2.0 * moved)) as f32
+}
+
 /// **Where a gliding run and its follower stand**, `off` px into the glide ([`Marquee::x_in`]):
 /// each one's left edge, measured from the window's left edge. A left-to-right run rests at the
 /// window's left edge and moves left, its follower [`GAP`] after its right end; a right-to-left run
@@ -324,6 +343,14 @@ mod tests {
         );
         assert!(!ROW.moving(ROW.hold_ms - 1.0, w, budget) && ROW.moving(ROW.hold_ms + 1.0, w, budget));
         assert_eq!(ROW.x(ROW.period(w) + 10.0, w, budget), ROW.x(10.0, w, budget), "loops");
+    }
+
+    #[test]
+    fn a_description_slides_to_its_end_and_back() {
+        let x = |t: f64| there_and_back(t, 320.0, 200.0); // 120 px over: 2 s each way
+        assert_eq!((x(0.0), x(1500.0), x(3500.0), x(5000.0), x(6500.0)), (0.0, 0.0, 120.0, 120.0, 120.0));
+        assert!((x(2500.0) - 60.0).abs() < 0.01 && (x(7500.0) - 60.0).abs() < 0.01);
+        assert_eq!(x(8500.0), 0.0);
     }
 
     #[test]
