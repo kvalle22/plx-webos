@@ -616,7 +616,12 @@ pub fn draw_playbar_look(p: Painter, bar: Playbar, look: PlaybarLook, measure: &
     // else a thin tick.
     let hx = sx + fw;
     let cy = sy + sh * 0.5;
-    if bar.knob == Knob::Focused {
+    // PlxTizen fork: a standing knob on a 6 px track is our package's bar
+    let ours = look.knob == KnobMode::Always && look.clocks != ClockMode::Ends && sh == plx_ui::plx_look::player::TRACK_H;
+    if ours && bar.knob == Knob::Focused {
+        let d = plx_ui::plx_look::player::KNOB;
+        p.rect(Rect::new(hx - d * 0.5, cy - d * 0.5, d, d), d * 0.5, white, white, 0.0);
+    } else if bar.knob == Knob::Focused {
         let glow = [1.0f32, 1.0, 1.0, 0.22];
         p.rect(
             Rect::new(hx - KNOB_GLOW_R, cy - KNOB_GLOW_R, 2.0 * KNOB_GLOW_R, 2.0 * KNOB_GLOW_R),
@@ -677,12 +682,14 @@ pub fn draw_playbar_look(p: Painter, bar: Playbar, look: PlaybarLook, measure: &
     });
     let rem_w = end.as_ref().map_or_else(|| width(&remaining), |(_, w)| *w);
     let rem_l = sx + sw - rem_w;
-    let rem_shown = rem_w < available;
+    // ours stands over the timeline's end, clear of the clock that follows the knob
+    let rem_y = if ours { sy - plx_ui::plx_look::player::REMAIN_UP } else { ty };
+    let rem_shown = ours || rem_w < available;
     if rem_shown {
         if let Some((time, _)) = end {
-            run.draw(p, &[remaining.as_str(), time.as_str()], rem_l, ty);
+            run.draw(p, &[remaining.as_str(), time.as_str()], rem_l, rem_y);
         } else if let Ok(cs) = CString::new(remaining) {
-            p.text(cs.as_ptr(), sx + sw, ty, look.clock_size, dim, 2, 0);
+            p.text(cs.as_ptr(), sx + sw, rem_y, look.clock_size, dim, 2, 0);
         }
     }
     // transport state indicator just past the elapsed clock — the four-state READ-OUT resolved by
@@ -735,7 +742,7 @@ pub fn draw_playbar_look(p: Painter, bar: Playbar, look: PlaybarLook, measure: &
         // it is leaving. The right-hand placement still falls back to the left when the remaining
         // label or the screen edge crowds it, which is the case this branch was originally for.
         let need = (ink.1 - ink.0) * bs + 6.0;
-        let room_right = el_r + GAP + need < if rem_shown { rem_l - 8.0 } else { sx + sw };
+        let room_right = el_r + GAP + need < if rem_shown && !ours { rem_l - 8.0 } else { sx + sw };
         let on_left = mark == TransportMark::Rewind || !room_right;
         // Placed by ink on whichever side it lands: the trailing edge sits GAP before the clock's
         // left, or the leading edge GAP after the clock's right.

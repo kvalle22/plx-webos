@@ -80,7 +80,9 @@ pub fn answers_every_frame(compiled: &Compiled) -> bool {
 /// return a `Result`: the bytes are `include_bytes!`'d and `classic_loads_with_no_findings_in_every_shipped_language`
 /// parses and compiles them in all fifteen languages, so a failure here is a build that no test passed.
 pub fn load_classic(app_version: &str, cx: &LocaleContext, measure: &dyn Measure) -> LoadedHud {
-    load(crate::hud_format::CLASSIC_PACKAGE, app_version, cx, measure).expect("the embedded builtin:classic parses")
+    let ours = plx_ui::plx_look::player::HUD && !cfg!(any(test, feature = "test-support"));
+    let package = if ours { crate::hud_format::PLX_PACKAGE } else { crate::hud_format::CLASSIC_PACKAGE };
+    load(package, app_version, cx, measure).expect("the embedded builtin:classic parses")
 }
 
 /// **`builtin:classic` for a test that builds a player page**: English on the fixture advances
@@ -279,6 +281,17 @@ mod tests {
             }
         }
         assert_eq!(asked, SHIPPED.len() * 3 * 2 * 2 * 2, "the fifteen languages x every combination");
+    }
+
+    /// PlxTizen fork: our own package, which the app draws, loads in every shipped language and answers every frame.
+    #[test]
+    fn our_package_loads_and_answers_every_frame() {
+        for language in SHIPPED {
+            let cx = LocaleContext::resolve(language, None, None, None, None);
+            let hud = load(crate::hud_format::PLX_PACKAGE, "1.0", &cx, &ShippedMeasure).expect("our package parses");
+            assert!(hud.compiled.findings().is_empty(), "{}: {:?}", language.tag(), hud.compiled.findings());
+            assert!(answers_every_frame(&hud.compiled), "{}", language.tag());
+        }
     }
 
     #[test]

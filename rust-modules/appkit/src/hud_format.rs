@@ -58,6 +58,9 @@ pub use reach::{check, Checked, Fold, Slot};
 /// **`builtin:classic`, as the bytes the app ships**: the one place the package is embedded
 /// (`include_str!`). The player compiles exactly these bytes ([`crate::player_hud::loaded`]), the
 /// tests parse exactly these bytes, and `--hud-export builtin:classic` prints exactly these bytes.
+/// PlxTizen fork: the Samsung app's player as a package (`fixtures/plxtizen`, packed with `plxnative-sim --hud-pack`).
+/// What the app draws where Płyń drew `builtin:classic`; the tests keep grading classic.
+pub const PLX_PACKAGE: &[u8] = include_bytes!("hud_format/fixtures/plxtizen.plxhud");
 pub const CLASSIC_PACKAGE: &[u8] = include_bytes!("hud_format/fixtures/classic.plxhud");
 
 #[cfg(any(test, feature = "test-support"))]

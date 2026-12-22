@@ -1,0 +1,19 @@
+{
+ "package_format": "1.0",
+ "id": "com.kvalle22.plxtizen",
+ "version": "1.0.0",
+ "name": "PlxTizen",
+ "author": "kvalle22",
+ "license": "GPL-3.0-or-later",
+ "hud": {
+  "format": "1.2",
+  "entry": "hud.json"
+ },
+ "resources": {
+  "subtitles": "assets/subtitles.svg",
+  "audio": "assets/audio.svg",
+  "speed": "assets/speed.svg",
+  "previous": "assets/previous.svg",
+  "next": "assets/next.svg"
+ }
+}

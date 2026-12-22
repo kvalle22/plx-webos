@@ -753,6 +753,9 @@ fn draw_title(f: &Frame<'_>, row: &mut HudMotion, q: Painter, kicker: Option<Tit
         return;
     }
     let Some(main) = main else { return };
+    if main.rect.h == plx_ui::plx_look::player::TITLE_LEAD && f.room_line.is_none() {
+        if draw_our_title(f, q, kicker, main) { row.reset_title(); return; }
+    }
     let classic = TitleLook::default();
     let look = TitleLook {
         x: main.rect.x,
@@ -791,6 +794,36 @@ fn draw_title(f: &Frame<'_>, row: &mut HudMotion, q: Painter, kicker: Option<Tit
             &row.title_clock,
         );
     }
+}
+
+/// PlxTizen fork: our line for what plays (plx-tizen `player.ts` `.osd-meta`): `S1 · E2 · Title · 14m`, a film's length.
+fn our_line(n: &plx_data::metadata::NowPlaying) -> String {
+    let address = if n.is_real_episode { plx_ui::fmt::episode_address(n.season, n.index) } else { String::new() };
+    let name = if n.is_real_episode { n.ep_title.clone() } else { String::new() };
+    let length = if n.dur_ms > 0 { plx_ui::fmt::duration(n.dur_ms) } else { String::new() };
+    [address, name, length].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
+}
+
+/// PlxTizen fork: the title's logo with our line under it, once the logo is here; until then (or without one) our line
+/// over the title in words. `false` leaves it to Płyń's title (a trailer, a file with no metadata).
+fn draw_our_title(f: &Frame<'_>, q: Painter, kicker: Option<TitleLine>, main: TitleLine) -> bool {
+    use plx_ui::plx_look::player as look;
+    let Some(n) = f.meta.now_playing().filter(|n| n.is_real_episode || n.is_movie) else { return false };
+    let Some(kicker) = kicker else { return false };
+    let line = our_line(n);
+    let foot = main.rect.y + main.rect.h;
+    let sid = f.meta.playing().map_or(0, |p| p.sid.raw());
+    let logo = n.detail_rk.as_str(); // the logo store takes a bare key
+    if !logo.is_empty() && plx_ui::tex::logo_src(sid, logo).is_some() {
+        let band = Rect::new(main.rect.x, foot - look::LINE_H - look::LOGO_GAP - look::LOGO_H, main.rect.w, look::LOGO_H);
+        let rung = plx_ui::hero_logo::LogoRung::Custom { area: 1.0e9, band_h: look::LOGO_H, w_max: look::LOGO_W, h_max: look::LOGO_H, fallback_sz: 54, descent_share: 1.0 };
+        crate::plx_hero::draw_logo(q, sid, logo, &n.title, rung, band, plx_ui::label::HAlign::Left, f.measure);
+        TitleLine { rect: Rect::new(kicker.rect.x, foot - look::LINE_H, kicker.rect.w, look::LINE_H), ..kicker }.draw(q, &line, f.measure);
+    } else {
+        kicker.draw(q, &line, f.measure);
+        main.draw(q, &n.title, f.measure);
+    }
+    true
 }
 
 /// The glyph a disc draws: one of the app's, or a package asset's SVG.
