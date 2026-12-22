@@ -188,7 +188,13 @@ impl DetailScreen {
             if let Some(i) = self.season_seat(d) { return self.key_of(Located::Episode(i, episodes::Row::Still)) }
         }
         if want.is_some_and(|at| self.season_valid(d, at, loading)) { return None }
-        self.key_of(Located::Season(d.cur_season))
+        // a press on the watched button turns it into its other face
+        if let Some(Located::Hero(ctl)) = want {
+            if ctl.is_watch() { return Some(Self::season_acts(d)[1].elem()) }
+        }
+        // an episode that is gone (a season's list lands before its rows have their keys): this season's
+        let row = if loading { None } else { self.season_seat(d) };
+        row.and_then(|i| self.key_of(Located::Episode(i, episodes::Row::Still))).or_else(|| self.key_of(Located::Season(d.cur_season)))
     }
 
     pub(super) fn season_group_seat(&self, d: &Detail, group: GroupId) -> Option<u32> {

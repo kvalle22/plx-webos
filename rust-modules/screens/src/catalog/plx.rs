@@ -304,7 +304,7 @@ impl CatalogScreen {
         let tag = TextView::new(&more.facts.tagline, 26, [1.0, 1.0, 1.0, 0.85]).with_measure(measure).leading(34.0).max_lines(3);
         let text_h = text.measure_h(w - 2.0 * pad);
         let tag_h = if more.facts.tagline.is_empty() { 0.0 } else { 25.9 + tag.measure_h(w - 2.0 * pad) };
-        let h = pad + 30.0 + 24.0 + text_h + tag_h + pad;
+        let h = pad + 30.0 + 24.0 + text_h + tag_h + 21.6 + 36.0 + pad;
         let r = Rect::new((plx_ui::consts::SCR_W - w) * 0.5, (plx_ui::consts::SCR_H - h) * 0.5, w, h);
         p.shadow(r, 25.9, 64.8, 21.6, [0.0, 0.0, 0.0, 0.5]);
         p.rrect(r, 25.9, 25.9, [0.16, 0.15, 0.21, 1.0]);
@@ -312,6 +312,8 @@ impl CatalogScreen {
         let y = r.y + pad + 54.0;
         text.draw(p, Rect::new(r.x + pad, y, w - 2.0 * pad, 0.0));
         if tag_h > 0.0 { tag.draw(p, Rect::new(r.x + pad, y + text_h + 25.9, w - 2.0 * pad, 0.0)); }
+        let hint = plx_ui::widgets::KeyHint::translated(plx_os::i18n::msg::widgets_hint_return("\u{fffc}"), c"BACK");
+        hint.draw(p, r.x + w - pad - hint.width(measure), r.y + h - pad - 18.0, measure);
     }
 }
 
