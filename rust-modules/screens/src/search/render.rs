@@ -6,6 +6,7 @@ use plx_ui::consts::{MARGIN_X, SCR_H};
 use plx_ui::label::{HAlign, Label, VAlign};
 use plx_ui::vstack::{Anchor, VStack};
 use plx_ui::widgets::{Art, Button, StatusKind, StatusOverlay};
+use plx_ui::plx_look::find::words;
 use plx_ui::{theme, Env, Painter, View};
 use std::ffi::{CStr, CString};
 
@@ -25,9 +26,9 @@ pub(super) struct Resources {
     scope_line: Option<CString>,
     recents: Option<plx_data::search::recents::RecentsSnapshot>,
     recent_runs: Vec<CString>,
-    titles: [CString; 5],
-    count_keys: [Option<(Kind, usize)>; 5],
-    counts: [CString; 5],
+    titles: [CString; 6],
+    count_keys: [Option<(Kind, usize)>; 6],
+    counts: [CString; 6],
     owner: CString,
 }
 
@@ -54,11 +55,12 @@ impl Resources {
             };
             let (_, head) = run_and_head(q, caret);
             self.head = cstring(head);
-            self.run_w = cx.measure.width(&self.run, theme::size::HERO, true);
+            let (size, bold) = if SEARCH_PAGE { (plx::FIELD_SIZE, false) } else { (theme::size::HERO, true) };
+            self.run_w = cx.measure.width(&self.run, size, bold);
             self.head_w = if q.trim().is_empty() {
                 0.0
             } else {
-                cx.measure.width(&self.head, theme::size::HERO, true)
+                cx.measure.width(&self.head, size, bold)
             };
         }
         let scope = H::search(cx).scope();
@@ -100,7 +102,7 @@ impl Resources {
             self.recents = Some(recents.clone());
         }
         let keys = count_keys(H::search(cx).shelves());
-        for (i, kind) in plx_data::search::KINDS.iter().enumerate() {
+        for (i, kind) in plx_data::search::KINDS.iter().chain([&Kind::Catalogue]).enumerate() {
             if self.titles[i].is_empty() {
                 self.titles[i] = cstring(kind.title());
             }
@@ -123,8 +125,8 @@ impl Resources {
 /// `shelves()` is compact: a kind with no results has no shelf at all. Filing counts by position in
 /// that list put every count after a missing kind one slot early, so a search with no TV Shows
 /// headed its Episodes shelf with the Cast & Crew count ("Episodes 2 people").
-fn count_keys(shelves: &[plx_data::search::Shelf]) -> [Option<(Kind, usize)>; 5] {
-    let mut keys = [None; 5];
+fn count_keys(shelves: &[plx_data::search::Shelf]) -> [Option<(Kind, usize)>; 6] {
+    let mut keys = [None; 6];
     for shelf in shelves {
         keys[layout::ordinal(shelf.kind) as usize] = Some((shelf.kind, shelf.items.len()));
     }
@@ -137,6 +139,8 @@ pub(super) fn draw<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '
     screen.ground.draw(p, Rect::FULL);
     field(screen, f, p);
     let p = p.alpha(screen.fade.alpha());
+    // PlxTizen: the field stands still and the rows are cut under it.
+    let _cut = SEARCH_PAGE.then(|| f.clip(p, Rect::new(0.0, layout::CUT, plx_ui::consts::SCR_W, SCR_H - layout::CUT)));
     if !screen.recents.is_empty() {
         recents(screen, f, p);
     } else if screen.rows.is_empty() {
@@ -157,6 +161,9 @@ pub(super) fn draw<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '
         let hy = top - shelf.heading_lift();
         if plx_ui::cards::heading_visible(p, hy) {
             let title = &screen.render.titles[slot];
+            if SEARCH_PAGE {
+                plx::row_title(p, title, MARGIN_X, hy);
+            } else {
             let source = if screen.owner_row == Some(i) && screen.owner_alpha.pos > OWNER_FLOOR {
                 screen.render.owner.as_c_str()
             } else {
@@ -172,6 +179,7 @@ pub(super) fn draw<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '
                 screen.owner_alpha.pos,
                 f.cx.measure,
             );
+            }
         }
         if let Some(src) = screen.row_cards(H::search(f.cx), i, crate::registry::captions::policy_for(H::screen_inputs(f.cx))) {
             shelf.draw(f, p, &src, frame);
@@ -192,6 +200,13 @@ fn field<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p: 
     );
     let blank = data.query.trim().is_empty();
     let hot = screen.hot.pos;
+    if SEARCH_PAGE {
+        let room = layout::FIELD.w - 2.0 * plx::FIELD_PAD;
+        let dx = run_layout(data.run_w, run_caret_w(blank, data.head_w), room, screen.editing);
+        let caret = caret_shown(screen.editing, screen.blink_us < super::BLINK_US);
+        plx::field(f, p, (&data.run, data.run_w), blank, dx, hot, caret);
+        return stop(screen, FIELD, ElemKind::Bare, f, p);
+    }
     let ink = if blank {
         theme::cross(theme::TEXT_TERTIARY, theme::TEXT_SECONDARY, hot)
     } else {
@@ -342,6 +357,15 @@ pub(super) fn fault_retry_rect(editing: bool, scroll: f32, measure: &dyn plx_mac
 
 fn empty<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p: Painter) {
     let state = H::search(f.cx).state();
+    if SEARCH_PAGE && !(state == plx_data::search::State::Failed && !screen.draft.pending()) {
+        use plx_data::search::State;
+        let q = screen.draft.query().trim();
+        let words = if !screen.real_query() { std::borrow::Cow::Borrowed(words::type_to_search()) }
+            else if screen.draft.pending() || matches!(state, State::Searching | State::Idle) { words::searching().into() }
+            else { words::no_results(q).into() };
+        // not faded with the results: "Searching…" stands exactly while they are out
+        return plx::message(f.painter.alpha(f.page_alpha), &words, f.cx.measure);
+    }
     if screen.draft.pending() {
         return;
     }

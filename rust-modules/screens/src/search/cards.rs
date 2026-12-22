@@ -7,6 +7,7 @@ use plx_machine::machine::Measure;
 use plx_ui::cards::TileLabel;
 use plx_ui::cards::{CardSource, Tile};
 use plx_ui::widgets::Art;
+use plx_ui::plx_look::find::SEARCH_PAGE;
 use plx_ui::Painter;
 
 /// Row `kind`'s cards. `items[i]` is shown as `elems[i]`; the two are built together by
@@ -40,9 +41,12 @@ impl<H: SearchLike> CardSource<H> for RowCards<'_> {
         self.elems.iter().position(|elem| elem == e).filter(|&i| i < self.items.len())
     }
     fn art(&self, i: usize) -> Art<'_> {
+        if let (true, Some(Item::Media(m))) = (SEARCH_PAGE, self.items.get(i)) { return Art::Poster(Some(tile_facts::of(m))); }
         self.items.get(i).map_or(Art::Poster(None), |item| render::tile_art(self.kind, item))
     }
+    fn a11y_title(&self, i: usize) -> Option<Cow<'_, str>> { self.items.get(i).map(|item| Cow::Borrowed(item.title())) }
     fn label(&self, i: usize) -> TileLabel {
+        if SEARCH_PAGE { return TileLabel::default(); } // `overlay` writes under every tile
         let Some(item) = self.items.get(i) else { return TileLabel::default() };
         let poster = match item {
             Item::Media(media) => Some(media),
@@ -68,7 +72,7 @@ impl<H: SearchLike> CardSource<H> for RowCards<'_> {
     }
     fn progress(&self, i: usize) -> Option<f32> {
         match self.items.get(i) {
-            Some(Item::Media(media)) if self.kind != Kind::Episode => media.resume_frac(),
+            Some(Item::Media(media)) if SEARCH_PAGE || self.kind != Kind::Episode => media.resume_frac(),
             _ => None,
         }
     }
@@ -87,6 +91,13 @@ impl<H: SearchLike> CardSource<H> for RowCards<'_> {
     fn page_epoch(&self) -> u32 { self.epoch }
     fn more_before(&self) -> bool { self.window.before }
     fn overlay(&self, p: Painter, i: usize, tile: &Tile, measure: &dyn Measure) {
+        if SEARCH_PAGE {
+            if let Some(Item::Media(m)) = self.items.get(i) {
+                let (title, sub) = plx::lines(m);
+                plx_ui::plx_widgets::small_tile(p, tile, title, &sub, measure);
+            }
+            return;
+        }
         if let (Kind::Episode, Some(Item::Media(media))) = (self.kind, self.items.get(i)) {
             plx_ui::widgets::still_overlay(p, &tile_facts::of(media), tile.rect, tile.radius, plx_ui::widgets::StillFooter::Shelf, measure);
         }

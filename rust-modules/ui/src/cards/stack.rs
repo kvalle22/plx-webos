@@ -302,6 +302,9 @@ pub trait StackPage<H: Host> {
             elem: ElemKind::Bare,
         }
     }
+    /// PlxTizen fork: whether shelf `k` comes to the top of its room ([`reveal_margin`](Self::reveal_margin)) when it
+    /// takes the focus, as far as the page's end allows, instead of the least scroll that shows it.
+    fn pinned(&self, _k: Self::Key) -> bool { false }
     /// When focus is on section `k`, the scroll reveals section `j`'s block instead: a focusable
     /// `Custom` that is part of a larger block (a header band holding two controls) names the block.
     fn reveal_with(&self, _k: Self::Key) -> Option<Self::Key> {
@@ -990,7 +993,7 @@ impl<K: Copy + Eq> Stack<K> {
         let max = self.max_with_focus(p, cx, i);
         let hi = if matches!(self.specs[j].kind, Kind::Shelf { .. }) { top - p.reveal_margin(self.specs[j].key) } else { top };
         // a page that sets the target itself reveals from where it is headed, not where it is
-        let from = if self.on_move { self.target } else { self.scroll.pos };
+        let from = if p.pinned(self.specs[j].key) { f32::INFINITY } else if self.on_move { self.target } else { self.scroll.pos };
         card_row::reveal(from, top + height - (SCR_H - MARGIN_Y), hi, max)
     }
 

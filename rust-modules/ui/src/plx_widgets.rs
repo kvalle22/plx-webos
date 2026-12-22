@@ -48,13 +48,20 @@ impl Pill<'_> {
     }
 }
 
-/// The two lines under a small tile (`RowStyle::PLX_SMALL`; style.css `.stile-title`, `.stile-sub`), each cut to the tile.
-pub fn small_label(p: Painter, tile: Rect, title: &str, sub: &str, measure: &dyn Measure) {
-    let mut y = tile.y + tile.h + 10.0;
+/// What a small tile (`RowStyle::PLX_SMALL`) wears besides its picture, for a source's `overlay`: the white ring
+/// outside the focused one and two lines under every one, each cut to the tile (style.css `.stile-*`).
+pub fn small_tile(p: Painter, tile: &crate::cards::Tile, title: &str, sub: &str, measure: &dyn Measure) {
+    const RING: f32 = 5.0;
+    let r = tile.rect;
+    if tile.focused {
+        p.rring(Rect::new(r.x - RING, r.y - RING, r.w + 2.0 * RING, r.h + 2.0 * RING), tile.radius + RING, RING, [1.0; 4]);
+    }
+    let w = crate::cards::RowStyle::PLX_SMALL.w; // at rest, so a zoom re-cuts nothing
+    let mut y = r.y + r.h + 10.0;
     for (text, size, ink) in [(title, 24, theme::TEXT_PRIMARY), (sub, 21, [1.0, 1.0, 1.0, 0.75])] {
         if !text.is_empty() {
-            let (run, _) = measure.fit_line_measured(text, tile.w, size, false);
-            p.text(run.as_ptr(), tile.x, y, size, ink, 0, 0);
+            let (run, _) = measure.fit_line_measured(text, w, size, false);
+            p.text(run.as_ptr(), r.x, y, size, ink, 0, 0);
         }
         y += size as f32 + 7.0;
     }

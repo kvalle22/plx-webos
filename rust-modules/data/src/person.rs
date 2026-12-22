@@ -2359,6 +2359,36 @@ pub fn filmography(p: &Person) -> Vec<Department> {
     kept
 }
 
+/// PlxTizen fork: the whole filmography as cards, films then shows, newest first, a title once whatever its credits
+/// (plx-tizen `community.ts` `personCredits`). A title a server holds is keyed as that server's, with its watch
+/// state; the rest keep their catalogue guid as key, and the origin server's photo proxy draws them.
+pub fn catalogue(p: &Person) -> [Vec<PmsMovie>; NSHELF] {
+    let mut seen = std::collections::HashSet::new();
+    let mut found: [Vec<(String, PmsMovie)>; NSHELF] = Default::default();
+    for it in p.credits.iter().flat_map(|g| &g.credits).filter_map(|c| c.item.as_ref()) {
+        let (k, kind) = match it.kind.as_str() { "movie" => (0, crate::pms::KIND_MOVIE), "show" => (1, crate::pms::KIND_SHOW), _ => continue };
+        let id = guid_tail(&it.rating_key);
+        let Some(guid) = crate::watchlist::decode_hex(id).filter(|guid| seen.insert(*guid)) else { continue };
+        let mut card = PmsMovie { sid: p.sid, rk: format!("plex://{}/{id}", it.kind), guid: Some(guid), kind,
+            title: it.title.clone(), year: it.year.clamp(0, i64::from(i32::MAX)) as i32, thumb: it.thumb.clone(), ..Default::default() };
+        if let Some((sid, rk)) = match_local(p, id) {
+            let held = p.srcs.iter().filter(|s| s.sid == sid).flat_map(|s| &s.shelves).flat_map(|s| &s.items).find(|m| m.rk == rk);
+            if let Some(m) = held {
+                (card.watched, card.unwatched, card.resume_ms, card.dur_ns) = (m.watched, m.unwatched, m.resume_ms, m.dur_ns);
+                if card.thumb.is_empty() { card.thumb = m.thumb.clone(); }
+            }
+            (card.sid, card.rk) = (sid, rk);
+        }
+        // compared as strings: a full date stands before a bare year of its own year
+        let date = if it.released.is_empty() && it.year > 0 { it.year.to_string() } else { it.released.clone() };
+        found[k].push((date, card));
+    }
+    found.map(|mut row| {
+        row.sort_by(|a, b| b.0.cmp(&a.0));
+        row.into_iter().map(|(_, card)| card).collect()
+    })
+}
+
 /// **How many credits the filmography holds, without building it.**
 ///
 /// The sum of the department counts — what the Filmography entry row states and what gates the row
@@ -4994,4 +5024,30 @@ fn sync_roster(&mut self) -> bool {
 fn reread(mail: &impl serde::Serialize) -> Option<serde_json::Value> {
     let text = serde_json::to_value(mail).ok()?.to_string();
     serde_json::from_str(&text).ok()
+}
+
+#[cfg(test)]
+mod plx_tests {
+    use super::*;
+    use plx_plex::plex::discover::{Credit, CreditGroup, CreditItem};
+
+    #[test]
+    fn a_filmography_is_one_card_a_title_newest_first_split_by_kind() {
+        let _serial = plx_base::testlock::serial();
+        let mut owner = PersonState::default();
+        let keys = plx_plex::plex::ClientKeys::default();
+        owner.open_for_test(&PersonAdapter::default(), ServerId::UNSET, "1", "", "P", &PersonInput { keys: &keys, session: None,
+            visible_generation: 0, profile_scope: 0, owner_epoch: 0, profile_generation: 0, tenure: 0, profile_key: "",
+            controlled: false, profile_refused: false, credits_refused: false, dev_bio: None, dev_credits: None });
+        let credit = |hex: char, kind: &str, released: &str| Credit { item: Some(CreditItem { kind: kind.into(), title: hex.to_string(),
+            rating_key: hex.to_string().repeat(24), released: released.into(), year: 2020, ..Default::default() }), ..Default::default() };
+        let group = |credits| CreditGroup { credits, ..Default::default() };
+        owner.current.as_mut().unwrap().credits = vec![
+            group(vec![credit('a', "movie", ""), credit('b', "movie", "2024-05-01"), credit('c', "show", "2001-01-01")]),
+            group(vec![credit('b', "movie", "2024-05-01"), credit('d', "movie", "2020-02-02"), credit('e', "episode", "2025-01-01")])];
+        let rows = catalogue(owner.current().unwrap());
+        let titles = |k: usize| rows[k].iter().map(|m| m.title.as_str()).collect::<Vec<_>>();
+        assert_eq!((titles(0), titles(1)), (vec!["b", "d", "a"], vec!["c"]));
+        assert_eq!(rows[0][0].rk, format!("plex://movie/{}", "b".repeat(24)));
+    }
 }

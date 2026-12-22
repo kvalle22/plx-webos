@@ -402,6 +402,7 @@ impl plx_screens::registry::LibraryLike for AppHost {
 
 impl plx_screens::registry::PersonLike for AppHost {
     fn person<'a>(cx: &Cx<'a, Self>) -> plx_data::person::PersonView<'a> { cx.views.person }
+    fn today(cx: &Cx<'_, Self>) -> Option<[i32; 3]> { cx.views.today }
 }
 
 impl plx_screens::registry::MetadataLike for AppHost {
