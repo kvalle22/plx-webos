@@ -411,6 +411,8 @@ pub struct MenuCore {
 /// `size` over `pill`, clear of `clear_y` when there is one.
 fn grow_over(pill: Rect, clear_y: Option<f32>, size: (f32, f32)) -> Rect {
     match clear_y {
+        // PlxTizen fork: under the pill, not over it
+        Some(y) if y > pill.y + pill.h - 1.0 => popover::cover_opener(Rect::new(pill.x, y, pill.w, pill.h), size, crate::consts::SAFE),
         Some(y) => popover::cover_opener_clear(pill, size, crate::consts::SAFE, y),
         None => popover::cover_opener(pill, size, crate::consts::SAFE),
     }
@@ -519,6 +521,8 @@ impl MenuCore {
                 // a host with a `clear_y` has text above its pill that a panel too tall for the room below covers
                 // by exactly its shortfall (the Detail hero's); every other one stays top-flush and scrolls
                 let room = match clear_y {
+                    // PlxTizen fork: a panel that hangs UNDER its pill scrolls in the room below it
+                    Some(y) if *y > pill.y + pill.h - 1.0 => (safe.y + safe.h - y).clamp(120.0, safe.h),
                     Some(_) => safe.h,
                     None => (safe.y + safe.h - pill.y).clamp(120.0, safe.h),
                 };

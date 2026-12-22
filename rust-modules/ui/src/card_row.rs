@@ -175,6 +175,18 @@ impl RowStyle {
         heading_rise: 15.0, // clear of the zoomed poster's top
         ..RowStyle::HOME
     };
+    /// PlxTizen fork: the posters of our grids (style.css `.ltile`): six columns of 252x378, 1.07 zoom, the title and
+    /// year centred under the focused one and room for them under every row, so nothing opens or moves.
+    pub const PLX_GRID: RowStyle = RowStyle {
+        w: 252.0,
+        h: 378.0,
+        gap: 42.24,
+        radius: 10.8,
+        focus_scale: 1.07,
+        label_drop: Some(32.0),
+        under_tile: 118.8,
+        ..RowStyle::HOME
+    };
     /// PlxTizen fork: the small tile of our Search and person page (style.css `.stile`): 182x274, 205 apart, a
     /// white ring and no zoom. Its two lines stand under EVERY tile: draw them with `plx_widgets::small_label`.
     pub const PLX_SMALL: RowStyle = RowStyle {

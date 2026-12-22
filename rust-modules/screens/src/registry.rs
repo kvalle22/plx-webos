@@ -507,6 +507,8 @@ pub enum LibraryReq {
         /// the menu is up (`Screen::opener`).
         control: u32 },
     Play { sid: plx_plex::plex::ServerId, rk: String, resume_ns: i64 },
+    /// PlxTizen fork: play `rk`, the first title of the shuffled play queue `queue`, and go on with the queue.
+    Shuffle { sid: plx_plex::plex::ServerId, rk: String, queue: i64 },
     /// Open the item's page. `from_deck` is the SHELF's answer (this library's own Continue
     /// Watching shelf): a deck episode opens its show, any other card its own page.
     Detail { sid: plx_plex::plex::ServerId, rk: String, from_deck: bool },
@@ -528,6 +530,8 @@ pub enum LibraryMenuKind {
     /// Favorite libraries block. `Sort`, `Filter` and
     /// `Type` remain as the single-purpose menus the scripted pipeline names.
     SortFilter,
+    /// PlxTizen fork: the other lists our Filter menu opens.
+    Country, Language, Critic, Audience,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -553,6 +557,8 @@ impl plx_machine::machine::LogicalState for LibraryMenuArg {
                 LibraryMenuKind::Sort => 0, LibraryMenuKind::Filter => 1,
                 LibraryMenuKind::Genre => 2, LibraryMenuKind::Sources => 3, LibraryMenuKind::Type => 4,
                 LibraryMenuKind::SortFilter => 5,
+                LibraryMenuKind::Country => 6, LibraryMenuKind::Language => 7,
+                LibraryMenuKind::Critic => 8, LibraryMenuKind::Audience => 9,
             });
         for value in self.anchor { c.u32(value); }
         c.seq(self.folded.len());

@@ -1266,6 +1266,11 @@ pub(crate) unsafe fn library_page_request(
         LibraryReq::PublishShelves { .. } => unreachable!("`library_command` publishes them"),
         LibraryReq::OpenListing { .. } | LibraryReq::BackToHome { .. } | LibraryReq::Tab(_) | LibraryReq::Account =>
             unreachable!("`library_navigation` performed it"),
+        LibraryReq::Shuffle { sid, rk, queue } => {
+            super::input::retire_menu_play_await(menu_play_await);
+            bridge.metadata_run(plx_data::stores::metadata::MetadataCmd::RequestDetail { sid, rk: rk.clone() });
+            *menu_play_await = Some(super::input::MenuPlayAwait::for_external_launch(sid, rk, false, None, Some(queue), false, now));
+        }
         LibraryReq::Menu { kind, anchor, target, folded, control } => {
             pages.nav.next_style = plx_ui::containers::modal::Style::Compact;
             pages.request(source, NavOp::Present(AppArg::LibraryMenu(LibraryMenuArg {
