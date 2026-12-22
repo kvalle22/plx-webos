@@ -24,10 +24,17 @@ pub const HOME_POSTER_ROWS: bool = true;
 /// Under the focused Home poster, from its left edge: the title (an episode's show) with an amber ▶
 /// once started, over `S1 · E3 · 23 min left`, the time left, or the year (LG-PLAN §3.5).
 pub const HOME_CAPTION: bool = true;
-/// How far that label hangs under the poster's resting bottom edge: clear of the 1.19 zoom.
-pub const HOME_LABEL_DROP: f32 = 44.0;
-/// Air added under each Home row: our rows are 505 px apart (LG-PLAN §3.5), Płyń's about 475.
-pub const HOME_ROW_AIR: f32 = 30.0;
+/// The label's metrics, from the Samsung app's `.row-label` (style.css): its title box starts this far
+/// under the poster's RESTING bottom edge (the 1.19 zoom takes the first 36 of it).
+pub const HOME_LABEL_DROP: f32 = 56.0;
+/// ...its lines' sizes (2.8vh, 2.4vh)...
+pub const HOME_TITLE_SIZE: i32 = 30;
+pub const HOME_SUB_SIZE: i32 = 26;
+/// ...and how much further apart they stand than Płyń's two caption lines.
+pub const HOME_SUB_DROP: f32 = 7.0;
+/// Air under each Home row, label included: every row is 602 px apart, focused or not (5vh title,
+/// 23.5vw posters, 9vh label), so nothing opens or moves when a row takes focus.
+pub const HOME_ROW_AIR: f32 = 127.0;
 /// The hero's two shades, from the foot and from the left (LG-PLAN §3.1), instead of the vignette.
 pub const HERO_SHADES: bool = true;
 /// The rows view stands on the Graphite gradient, not on the focused poster's colours (LG-PLAN §3.1).

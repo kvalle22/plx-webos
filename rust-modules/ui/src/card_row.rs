@@ -2182,15 +2182,17 @@ fn draw_label_block(
     let _label_scope = crate::draw_census::label_scope();
     let within_tile = label.within_tile;
     let full = under_budget(sty);
-    let csz = theme::size::CAPTION;
+    // PlxTizen's Home label: our sizes, from the ZOOMED poster's left edge (plx_look).
+    let ours = sty.label_drop == Some(crate::plx_look::HOME_LABEL_DROP);
+    let csz = if ours { crate::plx_look::HOME_SUB_SIZE } else { theme::size::CAPTION };
     let (title_size, title_bold) = label.title_face.map_or((theme::size::LABEL, true), |f| (f.size, f.bold));
     // Measured once and threaded through: the title's drawn width feeds both how wide the block
     // is asked to be and (unchanged) how title_marquee decides plain vs. looping.
     let title_w_val = label.title.as_ref().map(|t| measure.fit_line_measured(
         &t.to_string_lossy(), f32::INFINITY, title_size, title_bold).1);
     // PlxTizen: the ▶ of a started title and its gap are part of the title's run.
-    const MARK: f32 = 22.0;
-    let mark_w = if label.started { MARK + theme::space::XS } else { 0.0 };
+    const MARK: f32 = 26.0;
+    let mark_w = if label.started { MARK } else { 0.0 };
     let title_run = title_w_val.map_or(0.0, |w| (w + mark_w).min(full));
     let caption_str = label.caption.as_ref().map(|c| c.to_string_lossy());
     let caption_w = caption_str.as_ref().map_or(0.0, |s| measure.fit_line_measured(s, f32::INFINITY, csz, false).1);
@@ -2198,11 +2200,13 @@ fn draw_label_block(
     // …and the UNCAPPED widest run, which only a block that reaches left of its card may use
     // ([`anchor_label`]).
     let want = title_w_val.map_or(0.0, |w| w + mark_w).max(caption_run);
-    let at = if within_tile {
+    let mut at = if within_tile {
         tile_window_from(sty.label_start, rect.cx() - sty.w * 0.5 + label.title_face.map_or(0.0, |f| f.offset_x), label.title_face.map_or(sty.w, |f| f.width), want)
     } else {
         place_label_wide(p, rect, sty, title_run.max(caption_run.min(full)), want, label.settle_lag)
     };
+    if ours { at.x -= sty.w * (sty.focus_scale - 1.0) * 0.5; }
+    let at = at;
     #[cfg(feature = "devtriggers")]
     {
         let placed = p.to_screen(Rect::new(at.x, 0.0, at.w, 1.0)).0;
@@ -2229,8 +2233,8 @@ fn draw_label_block(
     if let (Some(t), Some(line)) = (&label.title, title_line) {
         let mut at = at;
         if label.started {
-            let y = bottom + line.top + (UNDER_LINE_H - MARK) * 0.5;
-            crate::icons::draw(p.alpha(line.alpha), crate::icons::Icon::Play, Rect::new(at.x, y, MARK, MARK), theme::RESUME_FILL);
+            let y = bottom + line.top + 5.0;
+            crate::icons::draw(p.alpha(line.alpha), crate::icons::Icon::Play, Rect::new(at.x - 6.0, y, MARK, MARK), theme::RESUME_FILL);
             at.x += mark_w;
             at.w -= mark_w;
             // a title that fits must still fit after the subtraction's rounding: the marquee draws nothing for it
@@ -2241,7 +2245,7 @@ fn draw_label_block(
             label.title_face.filter(|f| f.size != theme::size::LABEL).map_or(UNDER_LINE_H, |f| measure.line_h(f.size)));
     }
     if let (Some(tc), Some(line)) = (&label.caption, caption_line) {
-        let (p, y) = (p.alpha(line.alpha), bottom + line.top);
+        let (p, y) = (p.alpha(line.alpha), bottom + line.top + if ours { crate::plx_look::HOME_SUB_DROP } else { 0.0 });
         if let Some(block) = block.as_ref().filter(|_| caption_over) {
             let x0 = at.x;
             let caption_rtl = plx_gfx::text::is_rtl_paragraph(&tc.to_string_lossy());
