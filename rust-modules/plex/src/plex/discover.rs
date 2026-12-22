@@ -346,6 +346,9 @@ pub struct CreditItem {
     /// shipped with no posters at all. Nothing was measured before that claim was written down.
     #[serde(default)]
     pub thumb: String,
+    /// PlxTizen fork: `YYYY-MM-DD`, what our person page orders a filmography by.
+    #[serde(rename = "originallyAvailableAt", default)]
+    pub released: String,
 }
 
 #[cfg(test)]
