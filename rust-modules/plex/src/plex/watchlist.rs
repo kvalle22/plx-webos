@@ -459,6 +459,21 @@ impl AccountClient {
         })
     }
 
+    /// PlxTizen fork: films and shows of Plex's whole catalogue by name, on any server or none (plx-tizen
+    /// `community.ts` `searchCatalogue`). The answer's shape isn't documented; both layouts seen are read.
+    pub fn catalog_search(&self, query: &str, req: WatchTransport) -> Result<Vec<WatchItem>, WatchlistError> {
+        let path = super::client::QueryBuilder::new("/library/search").str("query", query).int("limit", 30)
+            .str("searchTypes", "movies,tv").str("searchProviders", "discover").int("includeMetadata", 1).build();
+        let response = call(req, "GET", format!("{}{path}", discover()))?;
+        let body = parse(&response)?;
+        let c = container(&body)?;
+        let array = |v: &Value, key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+        let found = array(c, "Metadata").into_iter().chain(array(c, "SearchResults").into_iter()
+            .flat_map(|group| array(&group, "SearchResult")).filter_map(|hit| hit.get("Metadata").cloned()));
+        Ok(found.filter_map(|m| item_from(&m, None))
+            .filter(|m| matches!(m.kind, Some(WatchKind::Movie | WatchKind::Show))).collect())
+    }
+
     /// `PUT /actions/addToWatchlist?ratingKey=<hex>`.
     pub fn watchlist_add(&self, hex: &str, req: WatchTransport) -> Result<(), WatchlistError> {
         self.write_action("addToWatchlist", hex, req)
@@ -738,6 +753,18 @@ mod tests {
         assert_eq!(out, Err(WatchlistError::Unreadable));
         let (out, _) = run(vec![status(404)], |c, t| c.user_state(HEX, t));
         assert_eq!(out, Err(WatchlistError::NotFound));
+    }
+
+    #[test]
+    fn a_catalog_search_reads_both_layouts_and_keeps_films_and_shows() {
+        let hit = |hex: &str, kind: &str| format!(r#"{{"ratingKey":"{hex}","type":"{kind}","title":"T"}}"#);
+        let body = format!(r#"{{"MediaContainer":{{"Metadata":[{}],"SearchResults":[{{"SearchResult":[{{"Metadata":{}}},{{"Metadata":{}}}]}}]}}}}"#,
+            hit(HEX, "movie"), hit(HEX2, "show"), hit(HEX2, "person"));
+        let mut url = String::new();
+        let got = client().catalog_search("tom & jerry", &mut |r| { url = r.url.clone(); ok(&body) }).unwrap();
+        assert_eq!(got.iter().map(|m| m.guid.as_str()).collect::<Vec<_>>(),
+            [format!("plex://movie/{HEX}"), format!("plex://show/{HEX2}")]);
+        assert!(url.contains("/library/search?query=tom%20%26%20jerry&limit=30&searchTypes=movies"), "{url}");
     }
 
     #[test]

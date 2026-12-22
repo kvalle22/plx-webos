@@ -7,6 +7,7 @@ mod draft;
 // which otherwise has no path to this module's geometry. Replaces the deleted legacy Search
 // renderer's own `FIELD`/`CONTENT_TOP` module-level constants.
 pub mod layout;
+mod plx;
 mod render;
 mod memory;
 #[cfg(test)]
@@ -31,6 +32,7 @@ use plx_ui::screen::{At, Dir, DrawFrame, EdgeRule, ElemKind, Enter, FocusTarget,
     Link, Placed, RenderStrategy, Screen, ScreenEvent, Seat, AxisMask};
 use plx_ui::{Rect, Spring};
 use draft::Draft;
+use plx_ui::plx_look::find::SEARCH_PAGE;
 
 const FIELD: u32 = 1;
 const CLEAR: u32 = 2;
@@ -119,7 +121,7 @@ pub struct SearchScreen {
     /// [`layout::ordinal`]. Not part of the state hash. It only records the last ask so a
     /// `PageCancel` can name its window: every ask the shelf emits is forwarded, a repeat
     /// included. The shelf paces the repeats and the store takes an identical ask idempotently.
-    page_sent: [Option<(usize, bool, usize)>; 5],
+    page_sent: [Option<(usize, bool, usize)>; 6],
 }
 
 impl SearchScreen {
@@ -131,7 +133,7 @@ impl SearchScreen {
             fade: plx_ui::xfade::Xfade::new(), ground: plx_ui::widgets::PageGround::new(),
             owner_row: None, owner: String::new(), owner_alpha: Spring::at(0.0), restored: None, render: Default::default(),
             notices: 0, caption_policy: crate::registry::caption_policy_of(plx_plex::plex::session::UnderPosters::DEFAULT),
-            page_sent: [None; 5] }
+            page_sent: [None; 6] }
     }
     fn key(&self, elem: u32) -> FocusKey<u32> { FocusKey { entry: self.entry, elem } }
     fn real_query(&self) -> bool { plx_data::search::terms(self.draft.query()).is_some() }
@@ -187,7 +189,7 @@ impl SearchScreen {
         if !self.rows.is_empty() {
             self.rows.clear();
             self.rows_gen = self.rows_gen.wrapping_add(1);
-            self.page_sent = [None; 5];
+            self.page_sent = [None; 6];
         }
     }
 
@@ -342,6 +344,11 @@ impl SearchScreen {
             let Some(shelf) = view.shelves().get(row_index) else { return Handled::No };
             let Some(item) = shelf.items.get(col) else { return Handled::No };
             match item {
+                // PlxTizen: a "More on Plex" title opens its catalogue page; it has no options.
+                Item::Media(media) if media.rk.starts_with("plex://") => if let (false, Some(hex)) = (held, media.guid) {
+                    self.remember(fx);
+                    fx.push(Fx::App(AppFx::Content(crate::registry::ContentReq::Push(crate::registry::ContentArg::Catalog { hex }))));
+                }
                 Item::Media(media) if !media.rk.is_empty() => {
                     self.remember(fx);
                     fx.push(Fx::App(AppFx::Search(if held {
@@ -714,7 +721,7 @@ impl<H: SearchLike> StackPage<H> for SearchScreen {
             out.push(SectionSpec::new(Sec::Retry, plx_ui::cards::Kind::Custom { height: 0.0, focusable: true }, RETRY_GROUP).named("retry"));
         }
         for row in &self.rows {
-            let elem = if matches!(row.kind, Kind::Movie | Kind::Show | Kind::Episode) { ElemKind::Card } else { ElemKind::Bare };
+            let elem = if matches!(row.kind, Kind::Movie | Kind::Show | Kind::Episode | Kind::Catalogue) { ElemKind::Card } else { ElemKind::Bare };
             // Search owns the vertical model: explicit links between rows and a seat projected from
             // where the move came from, not the shelf's remembered card.
             out.push(SectionSpec::new(Sec::Row(row.kind, self.rows_gen),
@@ -729,6 +736,7 @@ impl<H: SearchLike> StackPage<H> for SearchScreen {
     /// The poster rows follow the Under posters setting; the Episode still row and the Person
     /// headshot row are not posters and keep the legacy band.
     fn caption_policy(&self, cx: &Cx<'_, H>, k: Sec) -> Option<plx_ui::caption_policy::CaptionPolicy> {
+        if SEARCH_PAGE { return Some(crate::registry::captions::plx_poster_policy()); }
         matches!(k, Sec::Row(kind, _) if layout::is_poster(kind)).then(|| crate::registry::captions::policy_for(H::screen_inputs(cx)))
     }
     fn cards<'a>(&'a self, cx: &'a Cx<'_, H>, k: Sec) -> Option<RowCards<'a>> {
@@ -773,6 +781,7 @@ impl<H: SearchLike> StackPage<H> for SearchScreen {
             Sec::Recents => layout::recent(0, layout::CONTENT_TOP - section.y),
             Sec::Clear => layout::clear_below(section.y, cx.measure),
             Sec::Retry => render::fault_retry_rect(self.editing, layout::CONTENT_TOP - section.y, cx.measure),
+            _ if SEARCH_PAGE => layout::FIELD, // it stays while the rows scroll
             _ => Rect::new(layout::FIELD.x, layout::FIELD.y + section.y, layout::FIELD.w, layout::FIELD.h),
         }
     }
@@ -808,7 +817,8 @@ impl<H: SearchLike> StackPage<H> for SearchScreen {
     /// rests at its top.
     fn reveal_with(&self, k: Sec) -> Option<Sec> { matches!(k, Sec::Recents | Sec::Clear | Sec::Retry).then_some(Sec::Head) }
     fn reveal_margin(&self, _k: Sec) -> f32 { layout::CONTENT_TOP }
-    fn shelf_foot(&self, _cx: &Cx<'_, H>, _k: Sec) -> f32 { plx_ui::consts::UNDER_LABEL_AIR }
+    fn pinned(&self, k: Sec) -> bool { SEARCH_PAGE && matches!(k, Sec::Row(..)) }
+    fn shelf_foot(&self, _cx: &Cx<'_, H>, _k: Sec) -> f32 { if SEARCH_PAGE { return plx_ui::plx_look::find::ROW_FOOT; } plx_ui::consts::UNDER_LABEL_AIR }
     fn wide_extent(&self, _k: Sec) -> bool { false }
     /// A shown element that went away is replaced by the one now at its slot (the last of a
     /// shrunken group), else the field.

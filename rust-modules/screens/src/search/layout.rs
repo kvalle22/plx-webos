@@ -3,23 +3,26 @@ use plx_data::search::Kind;
 use plx_ui::cards::RowStyle;
 use plx_ui::consts::{CARD_H, CARD_W, MARGIN_X, SCR_H, SCR_W};
 use plx_machine::machine::GroupId;
+use plx_ui::plx_look::find::{self, SEARCH_PAGE};
 use plx_ui::Rect;
 
 /// `pub`, alongside this module itself (`screens/search/mod.rs`'s `pub mod layout`)
 /// so `ui::consts`'s overscan-rects audit can reach it as `crate::search::layout::FIELD`
 /// — the deleted legacy Search renderer's own `FIELD`/`CONTENT_TOP` this replaces.
-pub const FIELD: Rect = Rect {
+pub const FIELD: Rect = if SEARCH_PAGE { Rect { x: MARGIN_X, y: 162.0, w: 576.0, h: 69.0 } } else { Rect {
     x: MARGIN_X,
     y: 138.0,
     w: SCR_W - 2.0 * MARGIN_X,
     h: 80.0,
-};
+} };
 pub(super) const SCOPE_Y: f32 = FIELD.y + FIELD.h + 12.0;
 /// See [`FIELD`]'s doc: also reachable as `crate::search::CONTENT_TOP`. Value pinned at
 /// 300.0 — the overscan audit and the page's `Head` section height (`Stack` stacks the shelves
 /// below it) both depend on it.
-pub const CONTENT_TOP: f32 = 300.0;
-pub(super) const HEAD_TO_ROW: f32 = 60.0;
+pub const CONTENT_TOP: f32 = if SEARCH_PAGE { 257.0 } else { 300.0 };
+/// PlxTizen fork: rows going up are cut here, under the field.
+pub(super) const CUT: f32 = 240.0;
+pub(super) const HEAD_TO_ROW: f32 = if SEARCH_PAGE { find::ROW_TITLE_H } else { 60.0 };
 pub(super) const KEYBOARD_H: f32 = plx_ui::consts::KEYBOARD_H;
 pub(super) const SCOPE_H: f32 = plx_ui::theme::size::CAPTION as f32 * 1.35;
 pub(super) const CLEAR_H: f32 = 60.0;
@@ -32,6 +35,7 @@ pub(super) fn ordinal(kind: Kind) -> u32 {
         Kind::Episode => 2,
         Kind::Person => 3,
         Kind::Collection => 4,
+        Kind::Catalogue => 5,
     }
 }
 pub(super) fn group(kind: Kind) -> GroupId {
@@ -47,16 +51,19 @@ pub(super) fn name(kind: Kind) -> &'static str {
         Kind::Episode => "episodes",
         Kind::Person => "people",
         Kind::Collection => "collections",
+        Kind::Catalogue => "more",
     }
 }
 static EPISODE: RowStyle = RowStyle { w: 420.0, h: 236.0, ..RowStyle::HOME };
 static PERSON: RowStyle = RowStyle { w: 250.0, h: 250.0, circular: true, ..RowStyle::HOME };
+static SMALL: RowStyle = RowStyle::PLX_SMALL;
 static POSTER: RowStyle = RowStyle { w: CARD_W, h: CARD_H, ..RowStyle::HOME };
 
 /// The row style of `kind`'s shelf: the poster shelf's, with the still and the headshot sized to
 /// their own aspect.
 pub(super) fn style(kind: Kind) -> &'static RowStyle {
     match kind {
+        _ if SEARCH_PAGE => &SMALL,
         Kind::Episode => &EPISODE,
         Kind::Person => &PERSON,
         _ => &POSTER,
@@ -76,6 +83,7 @@ pub(super) fn block_h(kind: Kind, band: f32) -> f32 {
     HEAD_TO_ROW + style(kind).h + caption_band(band)
 }
 pub(super) fn caption_band(band: f32) -> f32 {
+    if SEARCH_PAGE { return find::ROW_FOOT + band; }
     plx_ui::consts::UNDER_LABEL_AIR + band
 }
 pub(super) fn recent(slot: usize, scroll: f32) -> Rect {
