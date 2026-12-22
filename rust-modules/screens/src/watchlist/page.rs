@@ -43,6 +43,7 @@ use super::header::{self, Count};
 use super::options::{ShowFilter, TypeFilter, WatchlistOptionsState};
 use super::readout::{draw_readout, unreachable_overlay, Readout};
 use super::tiles;
+use plx_ui::plx_look::find::{self, WATCHLIST_PLAIN};
 use crate::registry::{AppFx, ContentArg, ContentLike, ContentReq, HomeTab};
 
 /// One row of the snapshot the page draws: the stored row, its committed tile state and the
@@ -153,6 +154,7 @@ fn grid_style() -> plx_ui::cards::RowStyle {
 /// comes to rest with its posters at the first row's y (`GRID_TOP`, 244), held by the document's end
 /// (`GridSpec::resting`).
 fn grid_spec() -> GridSpec {
+    if WATCHLIST_PLAIN { return GridSpec::resting(find::GRID_TOP).columns(COLS, find::GRID_STYLE, MARGIN_X); }
     GridSpec::resting(GRID_TOP).columns(COLS, grid_style(), MARGIN_X)
 }
 
@@ -183,6 +185,7 @@ fn reserved_elem(i: usize) -> u32 {
 const GRID_GROUP: GroupId = GroupId(0);
 const HEADER_GROUP: GroupId = GroupId(1);
 const STATUS_GROUP: GroupId = GroupId(2);
+const TAIL_GROUP: GroupId = GroupId(3);
 
 /// The page's sections, in document order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,6 +196,8 @@ enum Sec {
     Items,
     /// The full-screen read-outs (not focusable).
     Status,
+    /// PlxTizen fork ([`WATCHLIST_PLAIN`]): room under the grid, so the last row comes to the top too.
+    Tail,
 }
 
 /// One title's derived drawing facts, rebuilt when the snapshot or the facts move.
@@ -333,7 +338,7 @@ impl Page {
             };
             let src = t.copy.map(|c| c.server_id).or(self.art_server.filter(|_| !thumb.is_empty())).map_or(0, |s| s.raw());
             // One corner mark per tile: an unplayable mark replaces the watched tick.
-            let watched = facts.is_some_and(|f| f.watched) && !tiles::owns_corner(t.state);
+            let watched = facts.is_some_and(|f| f.watched) && (WATCHLIST_PLAIN || !tiles::owns_corner(t.state));
             self.cells.push(Cell {
                 elem,
                 src,
@@ -368,8 +373,9 @@ impl Page {
     /// not the arrival), and the tiles that land seat the first one unless the reader moved first.
     fn regions(&self) -> PageRegions<'static> {
         PageRegions {
-            header: Some(HEADER_GROUP),
-            content: if self.cells.is_empty() { &[] } else { &[GRID_GROUP] },
+            header: (!WATCHLIST_PLAIN).then_some(HEADER_GROUP),
+            content: if WATCHLIST_PLAIN && self.list == ListState::Failed { &[STATUS_GROUP] }
+                else if self.cells.is_empty() { &[] } else { &[GRID_GROUP] },
             rail: None,
             back_walks_header: false,
             arrival: Arrival::Content,
@@ -529,14 +535,23 @@ impl<H: ContentLike> CardSource<H> for Titles<'_> {
         }
     }
     fn label(&self, i: usize) -> TileLabel {
+        // PlxTizen: `overlay` draws our own label.
+        if WATCHLIST_PLAIN { return TileLabel::default(); }
         self.page.label(i, &self.policy)
+    }
+    fn a11y_title(&self, i: usize) -> Option<std::borrow::Cow<'_, str>> {
+        self.page.tiles.get(i).map(|t| std::borrow::Cow::Borrowed(t.row.title.as_str()))
     }
     fn progress(&self, i: usize) -> Option<f32> {
         self.page.cells.get(i)?.resume
     }
-    fn overlay(&self, p: Painter, i: usize, tile: &Tile, _measure: &dyn plx_machine::machine::Measure) {
+    fn overlay(&self, p: Painter, i: usize, tile: &Tile, measure: &dyn plx_machine::machine::Measure) {
         if let Some(t) = self.page.tiles.get(i) {
-            tiles::paint(p, t.state, tile);
+            if !WATCHLIST_PLAIN { return tiles::paint(p, t.state, tile); }
+            if tile.focused {
+                let year = t.row.year.map_or_else(String::new, |y| y.to_string());
+                find::grid_label(p, tile.rect.scaled(1.0 / tile.scale), &t.row.title, &year, measure);
+            }
         }
     }
     /// Every cell is painted: a reserved one, whose row has not landed, as the skeleton poster
@@ -609,15 +624,15 @@ impl<H: ContentLike> CardSource<H> for GhostTitles<'_> {
     /// Read only for the focused card's ghost, which keeps its caption until the landing steps.
     fn label(&self, i: usize) -> TileLabel {
         match self.tiles.get(i).copied().flatten() {
-            Some((t, c)) => caption::label(&t.row, t.state, &self.policy, &c.listing),
-            None => TileLabel::default(),
+            Some((t, c)) if !WATCHLIST_PLAIN => caption::label(&t.row, t.state, &self.policy, &c.listing),
+            _ => TileLabel::default(),
         }
     }
     fn progress(&self, i: usize) -> Option<f32> {
         self.tiles.get(i).copied().flatten().and_then(|(_, c)| c.resume)
     }
     fn overlay(&self, p: Painter, i: usize, tile: &Tile, _measure: &dyn plx_machine::machine::Measure) {
-        if let Some((t, _)) = self.tiles.get(i).copied().flatten() {
+        if let Some((t, _)) = self.tiles.get(i).copied().flatten().filter(|_| !WATCHLIST_PLAIN) {
             tiles::paint(p, t.state, tile);
         }
     }
@@ -636,7 +651,7 @@ impl<H: ContentLike> StackPage<H> for Page {
 
     fn sections(&self, cx: &Cx<'_, H>, out: &mut Vec<SectionSpec<Sec>>) {
         out.push(
-            SectionSpec::new(Sec::Head, Kind::Custom { height: GRID_TOP, focusable: true }, HEADER_GROUP)
+            SectionSpec::new(Sec::Head, Kind::Custom { height: grid_spec().top, focusable: !WATCHLIST_PLAIN }, HEADER_GROUP)
                 .ranked(1)
                 .named("header"),
         );
@@ -646,6 +661,10 @@ impl<H: ContentLike> StackPage<H> for Page {
             Kind::Grid { spec: grid_spec().animate_landings(true) },
             GRID_GROUP,
         ).seated(plx_ui::page_regions::CONTENT_HEAD_SEAT).named("grid"));
+        if WATCHLIST_PLAIN {
+            out.push(SectionSpec::new(Sec::Tail, Kind::Custom { height: SCR_H - find::GRID_TOP - find::GRID_STYLE.h, focusable: false }, TAIL_GROUP)
+                .ranked(3).named("tail"));
+        }
         // The unreachable read-out's Try again is the one focusable thing in the status section.
         let retry = (self.list == ListState::Failed)
             .then(|| unreachable_overlay().action_frame_measured(cx.measure))
@@ -675,7 +694,7 @@ impl<H: ContentLike> StackPage<H> for Page {
         match k {
             Sec::Head => Some(PILL_ELEM),
             Sec::Status => (self.list == ListState::Failed).then_some(RETRY_ELEM),
-            Sec::Items => None,
+            Sec::Items | Sec::Tail => None,
         }
     }
 
@@ -686,7 +705,7 @@ impl<H: ContentLike> StackPage<H> for Page {
         match k {
             Sec::Head => Some("sort"),
             Sec::Status => Some("retry"),
-            Sec::Items => None,
+            Sec::Items | Sec::Tail => None,
         }
     }
 
@@ -703,7 +722,7 @@ impl<H: ContentLike> StackPage<H> for Page {
                 let plate = self.header_row(cx.measure).plate();
                 Rect::new(plate.x, plate.y + section.y, plate.w, plate.h)
             }
-            Sec::Items | Sec::Status => section,
+            Sec::Items | Sec::Status | Sec::Tail => section,
         }
     }
 
@@ -722,6 +741,7 @@ impl<H: ContentLike> StackPage<H> for Page {
 
     /// The grid's focused band follows the Under posters setting, as the Library's does.
     fn caption_policy(&self, cx: &Cx<'_, H>, k: Sec) -> Option<plx_ui::caption_policy::CaptionPolicy> {
+        if WATCHLIST_PLAIN && k == Sec::Items { return Some(crate::registry::captions::plx_poster_policy()); }
         (k == Sec::Items).then(|| crate::registry::captions::status_policy(&crate::registry::captions::policy_for(H::screen_inputs(cx))))
     }
 
@@ -754,6 +774,7 @@ impl<H: ContentLike> StackPage<H> for Page {
     fn custom_draw(&self, k: Sec, f: &mut DrawFrame<'_, '_, H>, r: Rect, _scroll: f32) {
         let p = f.painter.alpha(f.page_alpha);
         match k {
+            Sec::Head if WATCHLIST_PLAIN => {}
             Sec::Head => {
                 // The row rides the page: its frame is the section's own top, scroll included.
                 // While the Sort & Filter menu is up the control is the opener lift's (its `opener`,
@@ -779,7 +800,7 @@ impl<H: ContentLike> StackPage<H> for Page {
                 Some(readout) => draw_readout(readout, p, Rect::FULL),
                 None => {}
             },
-            Sec::Items => {}
+            Sec::Items | Sec::Tail => {}
         }
     }
 }
@@ -1253,6 +1274,10 @@ impl WatchlistScreen {
     /// **BACK**, decided by [`PageRegions::back`] and executed here: a scrolled page first returns
     /// to its top, on the first row in the column focus was in; from there it leaves for Home.
     fn back<H: ContentLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+        if WATCHLIST_PLAIN {
+            self.route(WatchlistOut::Back, fx);
+            return Handled::Yes;
+        }
         let focus = cx.focus.current.filter(|key| key.entry == self.page.entry);
         let step = self.with_regions(|regions| {
             let at = focus.and_then(|key| regions.region_of(key.elem, Focusable::<H>::group_of(self, &key.elem, cx)));
@@ -1323,6 +1348,7 @@ impl WatchlistScreen {
     /// target (the first scrolled rest is a whole row, one pitch, down) and run on the swap clock.
     /// The header row leaves with it, on the same clock; this page has no capsule to hand over to.
     fn tuck(&self) -> f32 {
+        if WATCHLIST_PLAIN { return 0.0; } // our header never leaves
         self.page.handoff.tuck()
     }
 
@@ -1686,6 +1712,15 @@ impl<H: ContentLike> Screen<H> for WatchlistScreen {
         plx_gfx::gfx::frame_clear(theme::CLEAR_RGB.0, theme::CLEAR_RGB.1, theme::CLEAR_RGB.2);
         let p = f.painter.alpha(f.page_alpha);
         self.ground.draw(p, Rect::FULL);
+        if WATCHLIST_PLAIN {
+            if let ListState::Ready { total } = self.page.list {
+                find::draw_count(p, &find::words::titles(total.max(self.page.tiles.len())), f.measure);
+            }
+            #[cfg(feature = "devtriggers")]
+            if self.page.dev_blocked { header::draw_dev_blocked(p, 0.0); }
+            let _cut = f.clip(p, Rect::new(0.0, find::GRID_CUT, SCR_W, SCR_H - find::GRID_CUT));
+            return self.stack.view(&self.page).paint(f);
+        }
         self.stack.view(&self.page).paint(f);
         self.draw_chrome(f);
     }
