@@ -291,10 +291,11 @@ impl DetailScreen {
             return;
         }
         let _clip = f.clip(p, Rect::new(0.0, LIST_Y - 5.0, plx_ui::consts::SCR_W, plx_ui::consts::SCR_H - LIST_Y + 5.0));
+        let hide = hide_spoilers(f.cx);
         for i in visible(self.season_scroll.pos, d.episodes.len()) {
             let r = row_rect(i, self.season_scroll.pos);
             match d.episodes.get(i) {
-                Some(e) => draw_episode(p, d, e, r, matches!(focus, Some(Located::Episode(j, _)) if j == i), measure),
+                Some(e) => draw_episode(p, d, e, r, matches!(focus, Some(Located::Episode(j, _)) if j == i), hide, measure),
                 None => p.rrect(Rect::new(r.x + PAD, r.y + PAD, STILL_W, STILL_H), 10.8, 10.8, [1.0, 1.0, 1.0, 0.1]),
             }
         }
@@ -309,6 +310,10 @@ impl DetailScreen {
 
     pub(super) fn season_label(ctl: HeroCtl) -> String { Self::act_label(ctl).to_owned() }
 }
+
+/// **The one place "Hide spoilers" (Settings, worker D) reaches the title page's module.** The lead connects it: read
+/// `H::screen_inputs(cx)`'s `session.plx().hide_spoilers` here; off is the default.
+fn hide_spoilers<H: ContentLike>(_cx: &Cx<'_, H>) -> bool { false }
 
 fn logo_band(lift: f32) -> Rect { Rect::new(X, HEAD_Y - lift, LOGO_W, HEAD_H) }
 
@@ -325,7 +330,9 @@ fn draw_ground(p: Painter, sid: u16, path: &str) {
     p.grad4(Rect::new(half, 0.0, half, plx_ui::consts::SCR_H), [ink(0.6), ink(0.3), ink(0.3), ink(0.6)]);
 }
 
-fn draw_episode(p: Painter, d: &Detail, e: &Episode, r: Rect, focused: bool, measure: &dyn Measure) {
+/// One row. `hide`: the viewer wants no spoilers, so an episode not started yet shows its still blurred and its summary unread.
+fn draw_episode(p: Painter, d: &Detail, e: &Episode, r: Rect, focused: bool, hide: bool, measure: &dyn Measure) {
+    let hide = hide && !e.watched && e.resume_ms <= 0;
     if focused { p.rrect(r, 17.3, 17.3, [1.0, 1.0, 1.0, 0.12]) }
     let still = Rect::new(r.x + PAD, r.y + PAD, STILL_W, STILL_H);
     if focused { p.rring(Rect::new(still.x - 4.9, still.y - 4.9, still.w + 9.8, still.h + 9.8), 15.7, 4.9, [1.0; 4]) }
@@ -334,7 +341,13 @@ fn draw_episode(p: Painter, d: &Detail, e: &Episode, r: Rect, focused: bool, mea
         sid: d.sid, rk: e.rk.clone(), kind: plx_data::pms::KIND_EPISODE, thumb: e.thumb.clone(), still: e.thumb.clone(), art: d.art.clone(),
         watched: e.watched && !started, resume_ms: e.resume_ms, dur_ns: e.dur_ms * 1_000_000, ..Default::default()
     };
-    plx_ui::widgets::card(p, still, Art::Still(Some(crate::registry::tile_facts::of(&row))), 10.8, false, 1.0, 0.0);
+    if hide {
+        p.rrect(still, 10.8, 10.8, [1.0, 1.0, 1.0, 0.1]);
+        let (tex, w, _) = plx_ui::widgets::resolve_tex_wh_on(d.sid.raw(), &e.thumb, 32, 18, 0);
+        if tex != 0 && w > 0.0 { p.tex(tex, still, 10.8, [1.0; 4]) }
+    } else {
+        plx_ui::widgets::card(p, still, Art::Still(Some(crate::registry::tile_facts::of(&row))), 10.8, false, 1.0, 0.0);
+    }
     // the mark at a poster's size, in the still's corner
     if row.watched { plx_ui::widgets::watched_mark(p, Rect::new(still.x + still.w - 250.0, still.y, 250.0, still.h), 10.8) }
     if started {
@@ -355,7 +368,9 @@ fn draw_episode(p: Painter, d: &Detail, e: &Episode, r: Rect, focused: bool, mea
         .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
     let end = x + line(p, &meta, x, y + 45.5, 30.0, 25, [1.0, 1.0, 1.0, 0.75], false, measure);
     plx_appkit::plx_hero::draw_scores(p, &e.ratings, end + 28.1, y + 45.5 + 15.0, 25, 0.9, measure);
-    if !e.summary.is_empty() {
+    if hide {
+        for i in 0..summary.line_count(w).min(2) { p.rrect(Rect::new(x, y + 45.5 + 30.0 + 10.8 + 9.0 + i as f32 * 34.7, w * 0.9, 16.0), 8.0, 8.0, [1.0, 1.0, 1.0, 0.14]) }
+    } else if !e.summary.is_empty() {
         summary.draw(p, Rect::new(x, y + 45.5 + 30.0 + 10.8 + (34.7 - measure.cap_h(25)) * 0.5, w, 0.0));
     }
 }
