@@ -23,7 +23,7 @@ type Key = (u16, String, i32, i32);
 
 /// `art` as the image store's key for a blurred copy; `Client::image_transcode_path` turns the mark into
 /// the transcoder's own `blur`.
-fn blurred(art: &str, blur: u8) -> String { format!("{art}#blur={blur}") }
+pub fn blurred(art: &str, blur: u8) -> String { format!("{art}#blur={blur}") }
 
 #[derive(Default)]
 pub struct FocusArt {

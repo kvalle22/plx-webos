@@ -1631,6 +1631,11 @@ impl<H: LibraryLike> Screen<H> for RecommendedScreen {
     fn render(&self) -> RenderStrategy { RenderStrategy::Page }
     fn memory(&self) -> PageMemory { PageMemory::Library(self.page_memory()) }
     fn links(&self, out: &mut Vec<Link>) {
+        // PlxTizen fork: Down from the tabs goes past the pills to the first row (the first matching link wins); Up from
+        // the row still stops on them.
+        if let Some(first) = self.shelves.first().filter(|_| OURS) {
+            out.push(Link { from: STRIP, dir: Dir::Down, to: first.heading.map_or(first.group, |(heading, _)| heading) });
+        }
         // The column: bar, crumb, then the rows (a linked heading above its cards).
         self.with_regions(|regions| regions.links(out));
     }

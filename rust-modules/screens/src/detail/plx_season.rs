@@ -7,6 +7,7 @@ use super::*;
 use plx_data::metadata::Episode;
 use plx_machine::machine::Measure;
 use plx_ui::icons::Icon;
+use plx_ui::plx_look::backdrop::blurred;
 use plx_ui::text_view::TextView;
 use plx_ui::widgets::Art;
 use look::words;
@@ -316,11 +317,10 @@ fn hide_spoilers<H: ContentLike>(cx: &Cx<'_, H>) -> bool { H::screen_inputs(cx).
 
 fn logo_band(lift: f32) -> Rect { Rect::new(X, HEAD_Y - lift, LOGO_W, HEAD_H) }
 
-/// The show's art, softened, under our shade from the left.
+/// The show's art, blurred by the server (plx-tizen `main.ts`), under our shade from the left.
 fn draw_ground(p: Painter, sid: u16, path: &str) {
     if !path.is_empty() {
-        // ponytail: a small copy stretched, the same stand-in for a blur as the title page's
-        let (tex, w, h) = plx_ui::widgets::resolve_tex_wh_on(sid, path, 160, 90, 0);
+        let (tex, w, h) = plx_ui::widgets::resolve_tex_wh_on(sid, &blurred(path, 12), 1280, 720, 0);
         if tex != 0 && w > 0.0 { p.tex(tex, Rect::FULL.cover(w, h), 0.0, [1.0; 4]) }
     }
     let ink = |a: f32| [0.078, 0.063, 0.125, a];
@@ -342,8 +342,10 @@ fn draw_episode(p: Painter, d: &Detail, e: &Episode, r: Rect, focused: bool, hid
     };
     if hide {
         p.rrect(still, 10.8, 10.8, [1.0, 1.0, 1.0, 0.1]);
-        let (tex, w, _) = plx_ui::widgets::resolve_tex_wh_on(d.sid.raw(), &e.thumb, 32, 18, 0);
-        if tex != 0 && w > 0.0 { p.tex(tex, still, 10.8, [1.0; 4]) }
+        if !e.thumb.is_empty() {
+            let (tex, w, _) = plx_ui::widgets::resolve_tex_wh_on(d.sid.raw(), &blurred(&e.thumb, 10), 400, 225, 0);
+            if tex != 0 && w > 0.0 { p.tex(tex, still, 10.8, [1.0; 4]) }
+        }
     } else {
         plx_ui::widgets::card(p, still, Art::Still(Some(crate::registry::tile_facts::of(&row))), 10.8, false, 1.0, 0.0);
     }

@@ -272,8 +272,7 @@ pub fn draw_backdrop(p: Painter, sid: u16, path: &str, scrolled: f32) {
             let (tex, w, h) = plx_ui::widgets::resolve_tex_wh_on(sid, path, SCR_W as i32, SCR_H as i32, 0);
             if tex != 0 { p.tex(tex, whole(w, h), 0.0, WHITE); }
         }
-        // ponytail: the blur is a tiny copy stretched over the screen; a real blur needs the photo request to carry one
-        let (tex, w, h) = plx_ui::widgets::resolve_tex_wh_on(sid, path, 64, 36, 0);
+        let (tex, w, h) = plx_ui::widgets::resolve_tex_wh_on(sid, &plx_ui::plx_look::backdrop::blurred(path, 40), 640, 360, 0);
         if tex != 0 && scrolled > 0.0 { p.tex(tex, whole(w, h), 0.0, white(scrolled)); }
     }
     let ink = |a: f32| [0.047, 0.039, 0.086, a * (1.0 - scrolled)];
