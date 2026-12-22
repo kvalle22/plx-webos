@@ -2087,7 +2087,7 @@ impl HomeScreen {
             self.live_clock_stamp = live_stamp;
             fx.invalidate(Provenance::Input);
         }
-        if self.plaintext_alert.is_open()
+        if self.plaintext_alert.is_open() && !self.plaintext_alert.exiting()
             && !(status_read(view).is_some_and(|(_, kind, _)| kind == StatusKind::Failed)
                 && self.plaintext_alert.subject() == self.plaintext.verdict().map(|v| v.machine_id.as_str())
                 && plaintext_question::asks(self.plaintext.verdict()))
@@ -3738,6 +3738,7 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
                 if let Some(cmd) = cmd {
                     fx.push(Fx::App(AppFx::Session(cmd)));
                 }
+                if self.plaintext_alert.take_exit() { fx.push(Fx::App(AppFx::Loop(LoopReq::Quit))); }
                 self.reseat(FocusTarget::ContainerGroup(HERO_GROUP), cx, fx);
                 fx.invalidate(Provenance::Input);
                 return Handled::Yes;
@@ -4041,6 +4042,9 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
                         .filter(|key| key.entry == self.entry)
                         .map(|_| HERO_PLAY_ELEM);
                     fx.push(Fx::App(AppFx::Home(HomeReq::FoldToHero)));
+                    fx.invalidate(Provenance::Input);
+                } else if plx_ui::plx_look::EXIT_QUESTION {
+                    self.plaintext_alert.open_exit(MachineId::Instance(self.instance), fx);
                     fx.invalidate(Provenance::Input);
                 } else {
                     fx.push(Fx::App(AppFx::Loop(LoopReq::BackAtRoot)));

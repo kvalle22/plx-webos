@@ -230,7 +230,7 @@ fn account_form(inputs: &AccountInputs) -> (String, Form<Action, Action, Infalli
     // The chip this menu hangs from already says who the account is (N-c): a head that only repeats
     // it is dropped (an empty header draws no header row), so the panel opens on its first action.
     // Signed out, the chip reads "Sign in" and the head "Account": different words, so it stays.
-    let repeats_chip = header == chip_text(inputs.name.as_deref(), inputs.signed_in);
+    let repeats_chip = !plx_ui::plx_look::AVATAR_MENU && header == chip_text(inputs.name.as_deref(), inputs.signed_in);
     let mut head = Section::new(if repeats_chip { String::new() } else { header.clone() });
     if inputs.name.is_some() && !repeats_chip {
         head = head.server_header();
@@ -241,9 +241,9 @@ fn account_form(inputs: &AccountInputs) -> (String, Form<Action, Action, Infalli
     // one Down from where the menu opens and never beside the row a stray press would mean.
     let rows = [
         (Action::ChangeProfile, signed_in && inputs.can_switch),
-        (Action::WatchParty, signed_in && inputs.party.is_some()),
+        (Action::WatchParty, signed_in && inputs.party.is_some() && !plx_ui::plx_look::AVATAR_MENU),
         (Action::SignIn, !signed_in),
-        (Action::Update, inputs.update_latest.is_some()),
+        (Action::Update, inputs.update_latest.is_some() && !plx_ui::plx_look::AVATAR_MENU),
         (Action::Settings, true),
         (Action::SendDiagnostics, inputs.lab),
     ];
@@ -310,6 +310,9 @@ fn action_row(a: Action) -> Row {
 /// No `fill`: the chip is itself a glass capsule at every focus, with no flat focused fill for the close's blob to
 /// whiten toward. `chip` is the resting circle before the first draw hands in the live rect.
 fn account_host(chip: Rect) -> Host {
+    if plx_ui::plx_look::AVATAR_MENU {
+        return Host::Sheet { anchor: [chip.x, chip.y, chip.w, chip.h].map(f32::to_bits) };
+    }
     Host::Grows { pill: chip, clear_y: None, fill: None, morph: Morph::Fade, width: GrowWidth::Catch }
 }
 

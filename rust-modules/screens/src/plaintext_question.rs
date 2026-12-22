@@ -168,9 +168,35 @@ pub struct PlaintextAlert {
     affirm: u32,
     /// The answers' rects as last drawn — the `Focusable` hooks answer with `&self`.
     frames: Cell<Option<(Rect, Rect)>>,
+    /// PlxTizen fork: the alert is asking "Exit PlxTizen?" ([`Self::open_exit`]), and that it was answered Exit.
+    exiting: bool,
+    exit: bool,
+    /// ...and the words it is drawn with, its fade out included.
+    exit_words: bool,
 }
 
 impl PlaintextAlert {
+    /// PlxTizen fork: ask "Exit PlxTizen?" on this alert, seated on *Cancel*.
+    pub fn open_exit<H: Host>(&mut self, to: MachineId, fx: &mut Effects<'_, H>) {
+        self.alert.set_tone(Tone::Neutral);
+        self.alert.open(plx_ui::plx_look::words::exit_question());
+        self.exiting = true;
+        self.exit_words = true;
+        enter_group(fx, to, self.group);
+    }
+    pub fn exiting(&self) -> bool { self.exiting }
+    /// Was the exit question just answered *Exit*? Read once.
+    pub fn take_exit(&mut self) -> bool { std::mem::take(&mut self.exit) }
+
+    fn answer(&mut self, affirm: bool) -> Option<SessionCmd> {
+        if std::mem::take(&mut self.exiting) {
+            self.exit = affirm;
+            self.alert.dismiss();
+            return None;
+        }
+        self.question.answer(&mut self.alert, affirm)
+    }
+
     pub fn new(group: GroupId, cancel: u32, affirm: u32) -> Self {
         Self {
             alert: DecisionAlert::new(),
@@ -179,6 +205,9 @@ impl PlaintextAlert {
             cancel,
             affirm,
             frames: Cell::new(None),
+            exiting: false,
+            exit: false,
+            exit_words: false,
         }
     }
 
@@ -207,6 +236,7 @@ impl PlaintextAlert {
     pub fn open<H: Host>(&mut self, machine_id: &str, sid: Option<ServerId>, to: MachineId,
         fx: &mut Effects<'_, H>) {
         self.question.open(&mut self.alert, machine_id, sid);
+        self.exit_words = false;
         enter_group(fx, to, self.group);
     }
 
@@ -233,7 +263,7 @@ impl PlaintextAlert {
         if !self.is_open() || !self.owns(elem) {
             return None;
         }
-        Some(self.question.answer(&mut self.alert, elem == self.affirm))
+        Some(self.answer(elem == self.affirm))
     }
 
     /// BACK while open: *Not now*. `None` when the alert is not open (BACK is the host's).
@@ -241,7 +271,7 @@ impl PlaintextAlert {
         if !self.is_open() {
             return None;
         }
-        Some(self.question.answer(&mut self.alert, false))
+        Some(self.answer(false))
     }
 
     /// **Route one screen event through the alert first.** While it is open the alert answers
@@ -400,7 +430,11 @@ impl PlaintextAlert {
             return;
         }
         self.alert.draw_scrim(f);
-        let (cancel, affirm) = PlaintextQuestion::verbs();
+        let (cancel, affirm) = if self.exit_words {
+            (plx_ui::plx_look::words::cancel(), plx_ui::plx_look::words::exit())
+        } else {
+            PlaintextQuestion::verbs()
+        };
         self.alert.draw(cancel, affirm, f.measure, f.route_navigation(), f.press);
         let frames = self.alert.frames(f.measure);
         self.frames.set(Some(frames));

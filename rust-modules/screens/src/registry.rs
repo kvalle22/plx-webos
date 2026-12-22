@@ -1986,6 +1986,8 @@ pub enum LoopReq {
     /// BACK at a root the platform owns (Home, the FIRST consent question): hand the screen to
     /// the television. Retires with the Navigation root rule (phase 12).
     BackAtRoot,
+    /// PlxTizen fork: "Exit PlxTizen?" was answered Exit; the app closes, as on the remote's EXIT key.
+    Quit,
     /// Privacy & data → Delete all local data, confirmed: erase, sign out, land on sign-in.
     /// Retires when Session owns the sign-in (phase 6).
     DeleteAllLocalData,

@@ -69,6 +69,7 @@
 pub mod hold;
 /// The Watchlist rows of the card / episode / season menus and the Catalog menu's membership row.
 pub mod watchlist;
+mod bar;
 mod media_delete;
 
 use std::borrow::Cow;
@@ -828,6 +829,9 @@ impl PageSource<'_> {
     /// The menu's own rows, by what it is about.
     fn root_form(&self) -> ItemForm {
         let arg = self.arg;
+        if let (true, ItemMenuKind::Card { row, from_deck }) = (plx_ui::plx_look::OPTIONS_BAR, &arg.kind) {
+            return bar::form(row, *from_deck, self.face);
+        }
         let form = match &arg.kind {
             ItemMenuKind::WatchlistAdd { hex } => build_watchlist_add(*hex),
             ItemMenuKind::Card { row, from_deck } => {
@@ -1003,6 +1007,14 @@ impl ItemMenuScreen {
     pub fn with_watchlist(mut self, face: Option<watchlist::Face>) -> Self {
         self.face = face;
         self
+    }
+
+    /// PlxTizen fork: is this menu our bar along the bottom ([`bar`])? The card it is about, when so.
+    fn bar(&self) -> Option<&PmsMovie> {
+        match &self.arg.kind {
+            ItemMenuKind::Card { row, .. } if plx_ui::plx_look::OPTIONS_BAR => Some(row),
+            _ => None,
+        }
     }
 
     /// The panel's table and cursor.
@@ -1195,7 +1207,7 @@ impl<H: AppLike + crate::registry::MetadataLike + crate::registry::ScreenInputsL
         // it. A FRESH press is never swallowed by the cadence of the press before it: it is acted on
         // unconditionally by falling through to `Handled::No`, and `rearm` records it as the step it is.
         if let ScreenEvent::Input(input) = ev {
-            if let InputKind::Key { key: Key::Up | Key::Down, edge, .. } = input.kind {
+            if let InputKind::Key { key: Key::Up | Key::Down | Key::Left | Key::Right, edge, .. } = input.kind {
                 match edge {
                     Edge::Down => self.repeat.rearm(input.at.ms),
                     Edge::Repeat if !self.repeat.ready_every(input.at.ms, PANEL_REPEAT_MS) => return Handled::Yes,
@@ -1222,6 +1234,20 @@ impl plx_ui::menu::HasMenu for ItemMenuScreen {
 impl<H: AppLike> Focusable<H> for ItemMenuScreen {
     fn groups(&self, cx: &Cx<'_, H>, out: &mut Vec<GroupSpec>) {
         if self.deletion.groups(cx, out) { return; }
+        if self.bar().is_some() {
+            let n = self.menu.focusable().count();
+            out.push(GroupSpec {
+                id: GroupId(0),
+                kind: plx_ui::screen::GroupKind::Row { wrap: false },
+                seat: plx_ui::screen::Seat::Nearest,
+                reachable: plx_ui::screen::AxisMask::BOTH,
+                edge: [plx_ui::screen::EdgeRule::Stop; 4],
+                extent: bar::extent(n),
+                len: n,
+                elem: plx_ui::screen::ElemKind::Control,
+            });
+            return;
+        }
         self.menu.groups(GroupId(0), cx.measure, out);
     }
     fn group_of(&self, elem: &u32, _: &Cx<'_, H>) -> Option<GroupId> {
@@ -1230,10 +1256,25 @@ impl<H: AppLike> Focusable<H> for ItemMenuScreen {
     }
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _: &Cx<'_, H>) -> Step<u32> {
         if self.deletion.visible() { return self.deletion.neighbour(key, dir); }
+        if self.bar().is_some() {
+            let keys: Vec<u32> = self.menu.focusable().collect();
+            let at = keys.iter().position(|k| *k == key.elem);
+            let to = match (dir, at) {
+                (Dir::Left, Some(at)) => at.checked_sub(1),
+                (Dir::Right, Some(at)) => Some(at + 1),
+                _ => None,
+            };
+            return to.and_then(|i| keys.get(i)).map_or(Step::Edge, |elem| Step::Move(FocusKey { entry: self.entry, elem: *elem }));
+        }
         self.menu.neighbour(self.entry, key, dir)
     }
     fn place(&self, elem: &u32, cx: &Cx<'_, H>, _: At) -> Option<Placed> {
         if self.deletion.visible() { return self.deletion.place(*elem, cx); }
+        if self.bar().is_some() {
+            let i = self.menu.focusable().position(|k| k == *elem)?;
+            let rect = bar::button(i, self.menu.focusable().count());
+            return Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(i as u32) });
+        }
         self.menu.place(elem, cx.measure)
     }
     fn reconcile(&self, want: FocusKey<u32>, _: &Cx<'_, H>) -> FocusKey<u32> {
@@ -1298,6 +1339,8 @@ impl<H: AppLike> Focusable<H> for ItemMenuScreen {
 
 impl<H: AppLike + crate::registry::MetadataLike + crate::registry::ScreenInputsLike> Screen<H> for ItemMenuScreen {
     fn opener(&self) -> Option<(EntryId, Option<FocusKey<u32>>)> {
+        // our bar leaves the page as it is: no card is lifted out of the dim
+        if self.bar().is_some() { return None }
         Some(ItemMenuScreen::opener(self))
     }
     fn opener_alpha(&self) -> f32 {
@@ -1316,6 +1359,8 @@ impl<H: AppLike + crate::registry::MetadataLike + crate::registry::ScreenInputsL
         self.deletion.draw(self.entry, f);
     }
     fn scrim(&self) -> Scrim {
+        // the bar draws its own fade
+        if self.bar().is_some() { return Scrim { alpha: 0.0, ..self.menu.scrim() } }
         self.menu.scrim()
     }
     fn prepare(&mut self, _: &mut Budget, cx: &Cx<'_, H>) {
@@ -1331,6 +1376,23 @@ impl<H: AppLike + crate::registry::MetadataLike + crate::registry::ScreenInputsL
             return;
         }
         let entry = self.entry;
+        if let Some(item) = self.bar() {
+            let form = self.menu.form();
+            let keys: Vec<u32> = self.menu.focusable().collect();
+            let rows: Vec<_> = keys.iter().filter_map(|key| {
+                let i = form.index_of_key(RowKey(*key))?;
+                Some((form.id_at(i)?, plx_ui::geom::table_row(&form.table, i)?.label.as_str(), form.table.sel == i as i32))
+            }).collect();
+            bar::draw(f.painter, f.page_alpha, item, &rows, f.measure);
+            for (i, key) in keys.iter().enumerate() {
+                let rect = bar::button(i, keys.len());
+                f.stop(f.painter, plx_ui::screen::Stop {
+                    key: FocusKey { entry, elem: *key }, rect, rest_rect: rect, clip: Rect::FULL,
+                    hover: plx_ui::screen::Hover::Focus, activate: plx_ui::screen::Activate::Immediate,
+                });
+            }
+            return;
+        }
         plx_ui::profile::phase("dt.item_menu", || self.menu.draw(f, entry))
     }
     fn as_any(&self) -> Option<&dyn std::any::Any> {

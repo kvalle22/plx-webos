@@ -48,3 +48,20 @@ pub const GRAPHITE_FOOT: [f32; 4] = [0.102, 0.106, 0.122, 1.0];
 pub const WATCHED_DISC: bool = true;
 /// The Watchlist as Home's last row (LG-PLAN §3.4), in the slot upstream gives Live TV's recent channels.
 pub const HOME_WATCHLIST_ROW: bool = true;
+/// Holding OK on a card opens our bar along the bottom (LG-PLAN §3.7), not the panel beside the card.
+pub const OPTIONS_BAR: bool = true;
+/// The avatar's menu hangs under the avatar with the profile's name on top (LG-PLAN §3.8). Płyń's own
+/// Watch Party (not our Watch together) and its updater (it installs stock Płyń) are left out.
+pub const AVATAR_MENU: bool = true;
+/// Back on the hero asks "Exit PlxTizen?" (LG-PLAN §3.9) instead of showing the TV's own Home.
+pub const EXIT_QUESTION: bool = true;
+/// Back held this long goes Home from anywhere (LG-PLAN §3.10).
+pub const HOLD_BACK_HOME_MS: u32 = 3_000;
+
+/// Our own words, where Płyń's locales have none: English, and Spanish as the Samsung app has it.
+pub mod words {
+    fn es() -> bool { plx_os::i18n::current().language() == plx_os::i18n::Language::Es }
+    pub fn exit_question() -> &'static std::ffi::CStr { if es() { c"¿Salir de PlxTizen?" } else { c"Exit PlxTizen?" } }
+    pub fn exit() -> &'static std::ffi::CStr { if es() { c"Salir" } else { c"Exit" } }
+    pub fn cancel() -> &'static std::ffi::CStr { if es() { c"Cancelar" } else { c"Cancel" } }
+}

@@ -117,6 +117,7 @@ pub(crate) unsafe fn run(app: &mut App) {
     let mut server_security_notice = super::server_security_notice::ServerSecurityNotice::default();
     let mut hint_taught = super::hint_taught::HintTaught::new(app.pages.input.hold_hint);
     while app.running {
+        plx_back::frame(app);
         watchdog.advance();
         let fr = Frame::begin(&app.player.session, app.runtime.metadata_view());
         let mut runtime = ProductFrameRuntime { app, fr, clock_notice: &mut clock_notice,
@@ -1589,6 +1590,59 @@ unsafe fn host_foreground(app: &mut App, edge: Lifecycle, playing: bool,
     }
 }
 
+/// PlxTizen fork: Back held for `plx_look::HOLD_BACK_HOME_MS` goes Home from anywhere, and the exit
+/// question's Exit (plx-tizen `src/main.ts`, "held Back").
+mod plx_back {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+
+    pub(super) static QUIT: AtomicBool = AtomicBool::new(false);
+    /// When Back went down (0: it is up, or this hold has had its answer), and its last sign of life.
+    static DOWN: AtomicU32 = AtomicU32::new(0);
+    static ALIVE: AtomicU32 = AtomicU32::new(0);
+    static UP_SEEN: AtomicBool = AtomicBool::new(false);
+    /// A held key repeats every ~50 ms; silent this long, only a remote that reports key-ups can still hold it.
+    const REPEAT_GAP_MS: u32 = 600;
+
+    pub(super) fn down(ms: u32) { DOWN.store(ms.max(1), Relaxed); ALIVE.store(ms, Relaxed); }
+    pub(super) fn repeat(ms: u32) { ALIVE.store(ms, Relaxed); }
+    pub(super) fn up() { DOWN.store(0, Relaxed); UP_SEEN.store(true, Relaxed); }
+
+    fn due(now: u32, down: u32, alive: u32, up_seen: bool) -> bool {
+        down != 0 && now.wrapping_sub(down) >= plx_ui::plx_look::HOLD_BACK_HOME_MS
+            && (up_seen || now.wrapping_sub(alive) < REPEAT_GAP_MS)
+    }
+
+    pub(super) fn frame(app: &mut App) {
+        if QUIT.swap(false, Relaxed) {
+            log("exit question: terminating");
+            app.running = false;
+        }
+        if !due(clock::now(), DOWN.load(Relaxed), ALIVE.load(Relaxed), UP_SEEN.load(Relaxed)) { return; }
+        DOWN.store(0, Relaxed);
+        if super::super::bridge::player(&app.pages).is_some() {
+            exit_player(&mut app.player, &mut app.adapters.player, &mut app.repause_at, &mut app.refresh_hubs, &mut app.pages);
+        } else if !matches!(app.pages.top_arg(), Some(AppArg::Home | AppArg::Library | AppArg::Search
+            | AppArg::Watchlist | AppArg::LiveTv | AppArg::Content(_))) {
+            return; // sign-in, the profile picker, first run: there is no Home to go to
+        }
+        log("held Back: Home");
+        super::super::bridge::dismiss_surfaces_now(&mut app.pages);
+        super::super::bridge::nav_tab(&mut app.pages, &mut app.runtime.bridge(&mut app.bridge),
+            plx_screens::registry::HomeTab::Home, None, None);
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_hold_is_due_at_three_seconds_and_a_lost_key_up_is_not_a_hold() {
+        assert!(!due(3_099, 100, 3_050, false));
+        assert!(due(3_100, 100, 3_050, false));
+        assert!(!due(3_100, 100, 100, false), "no repeat and no key-up ever seen: a tap whose release was eaten");
+        assert!(due(3_100, 100, 100, true));
+        assert!(!due(9_000, 0, 9_000, true));
+    }
+}
+
 /// One key edge, and the loop's whole reaction to it: the ladder every press goes through.
 ///
 /// The ladder reads the key's raw `(sym, wcode)` pair, as it always has: a press with no [`Action`]
@@ -1661,12 +1715,14 @@ unsafe fn ingest_key(app: &mut App, press: KeyPress) {
         // issued two seeks. The publish that followed went with it: nothing here moves a
         // published field any more.
         on_key_up(sym, &mut app.down_sym);
+        if key == Key::Back { plx_back::up(); }
         return;
     }
     // A repeat is only a repeat if we watched the key go down. See `App::down_sym`:
     // the system keyboard eats key-ups, so the driver stamps 0x100 on presses that are
     // the FIRST of their own gesture, and dropping those loses one press in two.
     if state & 0x100 != 0 && sym == app.down_sym {
+        if key == Key::Back { plx_back::repeat(tree_tick.ms); }
         if tree_owns_key {
             // **Item 13 survives the migration, and only the DIRECTIONS are gated.**
             // A held key repeats every ~50 ms; a settings row or a line of reading
@@ -1688,6 +1744,7 @@ unsafe fn ingest_key(app: &mut App, press: KeyPress) {
         return;
     }
     // From here down this IS a fresh press, whatever the driver stamped on it.
+    if key == Key::Back { plx_back::down(tree_tick.ms); }
     app.last_input = clock::now();
     // The press that pays for a decoder-release restore also says which clock it restores
     // (`wake_input`): PLAY plays, the PLAYPAUSE toggle plays a park saved Paused, and every
@@ -3617,6 +3674,7 @@ pub(super) fn reduce_navigation_request(request: plx_screens::registry::LoopReq,
     match request {
         // Root BACK belongs to platform Home; first-run Onboard BACK has an in-app destination.
         plx_screens::registry::LoopReq::BackAtRoot => back_at_root(),
+        plx_screens::registry::LoopReq::Quit => plx_back::QUIT.store(true, std::sync::atomic::Ordering::Relaxed),
         plx_screens::registry::LoopReq::OnboardBack => enter_profiles_from_onboard(pages),
         other => return Err(other),
     }
@@ -3636,7 +3694,7 @@ pub(super) fn execute_loop_command(
             Err(req) => req,
         };
         match req {
-            plx_screens::registry::LoopReq::BackAtRoot |
+            plx_screens::registry::LoopReq::BackAtRoot | plx_screens::registry::LoopReq::Quit |
             plx_screens::registry::LoopReq::OnboardBack => unreachable!("root request reduced above"),
             plx_screens::registry::LoopReq::DeleteAllLocalData => {
                 resources.theme_music.stop_immediate();
