@@ -65,6 +65,8 @@ pub const COPY_INK: [f32; 4] = [1.0, 1.0, 1.0, 0.85];
 pub const SUB: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
 /// The focused key of the PIN pad.
 pub const KEY_FILL: [f32; 4] = [0.945, 0.925, 0.914, 1.0];
+pub const KEY_IDLE: [f32; 4] = [1.0, 1.0, 1.0, 0.12];
+pub const ERROR_INK: [f32; 4] = [1.0, 0.816, 0.816, 1.0];
 pub const KEY_INK: [f32; 4] = [0.067, 0.067, 0.067, 1.0];
 pub const AMBER: [f32; 4] = [0.898, 0.627, 0.051, 1.0];
 
@@ -148,7 +150,7 @@ pub mod words {
         strong: "Strong", "Fuerte";
         language_copy: "The app's language on this television. System follows the TV. A change shows the next time PlxTizen opens: press Back on Home and choose Exit.",
             "El idioma de la app en este televisor. Sistema sigue al televisor. El cambio se ve la próxima vez que abras PlxTizen: pulsa Atrás en Inicio y elige Salir.";
-        continue_: "Continue", "Continuar";
+        wrong_pin: "Incorrect PIN. Try again.", "PIN incorrecto. Inténtalo de nuevo.";
         sign_in: "Sign in to your Plex account", "Inicia sesión en tu cuenta de Plex";
         visit_link: "Visit this link in a browser", "Visita este enlace en un navegador";
         enter_code: "enter this code", "e ingresa este código";

@@ -1830,7 +1830,7 @@ impl Machine<InnerHost> for RootPage {
                         fx.push(Fx::App(AppFx::Preferences(super::registry::PreferenceCmd::EnsureMarkerAccess)));
                     }
                     self.account.tick(&self.inputs.profile, fx);
-                    let now = plx::Values::read(&self.inputs, marker, self.account.names());
+                    let now = plx::Values::read(&self.inputs, marker, self.account.values(&self.inputs));
                     landed |= super::registry::moved(&mut self.state.plx, now);
                 }
                 if let Some((value, ticket)) = &self.pending_auto {

@@ -161,7 +161,7 @@
     "description": "Settings, account, onboarding or privacy UI: settings.onboard.title"
   },
   "settings.onboard.start": {
-    "value": "Start watching",
+    "value": "Continue",
     "description": "Settings, account, onboarding or privacy UI: settings.onboard.start"
   },
   "settings.done": {

@@ -41,7 +41,7 @@
   "settings.profiles.title": "¿Quién está viendo?",
   "settings.profiles.pin": "Ingresa el PIN de {name}",
   "settings.onboard.title": "¿Qué bibliotecas quieres?",
-  "settings.onboard.start": "Empezar a ver",
+  "settings.onboard.start": "Continuar",
   "settings.done": "Listo",
   "settings.retry": "Reintentar",
   "settings.onboard.failed": "No se pudieron cargar las bibliotecas",

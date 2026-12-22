@@ -23,6 +23,8 @@ pub(super) enum Id {
     SubtitleStyle,
     Friends,
     Watchlist,
+    SubtitleMode,
+    Forced,
 }
 
 impl Id {
@@ -43,6 +45,8 @@ impl Id {
             Id::SubtitleStyle => "subtitle_style",
             Id::Friends => "friends",
             Id::Watchlist => "watchlist",
+            Id::SubtitleMode => "subtitle_mode",
+            Id::Forced => "forced_subtitles",
         }
     }
 }
@@ -53,19 +57,19 @@ pub(super) struct Values {
     plx: PlxPrefs,
     autoplay: bool,
     marker: MarkerPrefsView,
-    /// The Plex account's audio and subtitle language, once loaded.
-    languages: Option<(String, String)>,
+    /// The Plex account's audio language, subtitle language, subtitle mode and forced subtitles, once loaded.
+    account: Option<[String; 4]>,
     subtitle_style: String,
     profile: String,
 }
 
 impl Values {
-    pub(super) fn read(inputs: &crate::registry::ScreenInputs, marker: MarkerPrefsView, languages: Option<(String, String)>) -> Self {
+    pub(super) fn read(inputs: &crate::registry::ScreenInputs, marker: MarkerPrefsView, account: Option<[String; 4]>) -> Self {
         Self {
             plx: inputs.session.plx().clone(),
             autoplay: inputs.preference::<NextEpisodeModePref>() != NextEpisodeMode::Off,
             marker,
-            languages,
+            account,
             subtitle_style: super::super::preferences::subtitle_summary(inputs),
             profile: inputs.session.account(inputs.profile.user.as_ref()).name.unwrap_or_default(),
         }
@@ -106,7 +110,7 @@ pub(super) fn form(inputs: &RootInputs, v: &Values, plaintext: Item) -> Form<Roo
     let s = toggle(section(words::playback()).visible(on), true, Id::Autoplay, words::autoplay(), words::autoplay_sub(), v.autoplay);
     let s = toggle(s, v.marker.intro_granted, Id::SkipIntros, words::skip_intros(), words::skip_intros_sub(), v.marker.intro == MarkerSkipMode::Automatic);
     let s = toggle(s, true, Id::Spoilers, words::spoilers(), words::spoilers_sub(), v.plx.hide_spoilers);
-    let (audio, subtitles) = v.languages.clone().unwrap_or_default();
+    let [audio, subtitles, mode, forced] = v.account.clone().unwrap_or_default();
     let s = nav(s, Id::Audio, SettingsPage::Picker(PickerKind::AudioLanguage), words::audio(), words::audio_sub(), &audio);
     let s = nav(s, Id::Subtitles, SettingsPage::Picker(PickerKind::SubtitleLanguage), words::subtitles(), words::subtitles_sub(), &subtitles);
     let playback = nav(s, Id::SubtitleStyle, SettingsPage::SubtitleStyle, words::subtitle_style(), words::subtitle_style_sub(), &v.subtitle_style);
@@ -122,6 +126,10 @@ pub(super) fn form(inputs: &RootInputs, v: &Values, plaintext: Item) -> Form<Roo
         words::language(), words::language_sub(), preference_name(inputs.language));
 
     let s = door(section(words::lg()), RootId::Playback, SettingsPage::Playback, words::lg_playback(), words::lg_playback_sub(), "");
+    let s = if on {
+        let s = nav(s, Id::SubtitleMode, SettingsPage::Picker(PickerKind::SubtitleMode), msg::settings_audio_subtitles(), msg::settings_audio_account_note(), &mode);
+        nav(s, Id::Forced, SettingsPage::Picker(PickerKind::ForcedSubtitles), msg::settings_audio_forced_subtitles(), msg::settings_audio_account_note(), &forced)
+    } else { s };
     let lg = s.item_if(on && inputs.resolution_offered, RootId::Resolution, RowKind::Nav(SettingsPage::Picker(PickerKind::UiResolution)), Action::Door,
         Row::new(msg::settings_resolution_title()).detail(msg::settings_resolution_detail())
             .value(super::super::preferences::resolution_label(inputs.resolution)).chevron(true));
@@ -152,7 +160,31 @@ pub(super) fn flip(id: Id, v: &Values, fx: &mut Effects<'_, InnerHost>) {
         Id::Spoilers => plx(|p, on| p.hide_spoilers = on == 1, v.plx.hide_spoilers, reply),
         Id::Friends => plx(|p, on| p.friends_activity = on == 1, v.plx.friends_activity, reply),
         Id::Watchlist => plx(|p, on| p.watchlist = on == 1, v.plx.watchlist, reply),
-        Id::Theme | Id::Hero | Id::Background | Id::Audio | Id::Subtitles | Id::SubtitleStyle => return,
+        Id::Theme | Id::Hero | Id::Background | Id::Audio | Id::Subtitles | Id::SubtitleStyle | Id::SubtitleMode | Id::Forced => return,
     };
     fx.push(Fx::App(AppFx::Preferences(cmd)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plx_ui::form::RowKeys;
+
+    /// Our rows, in the Samsung app's order, each reachable by a key of its own.
+    #[test]
+    fn the_root_lists_our_rows_in_order() {
+        let mut inputs = super::super::text_fit_tests::base_root_inputs();
+        inputs.multi_user = true;
+        inputs.resolution_offered = false;
+        let marker = MarkerPrefsView { intro_granted: true, ..Default::default() };
+        let mut table = FormTable::<RootId, Action, SettingsPage>::page(crate::registry::BAND);
+        table.set(form(&inputs, &Values { marker, ..Values::default() }, plaintext_section(&inputs)), None);
+        let rows = 0..table.table.n_rows() as usize;
+        let names: Vec<_> = rows.clone().map(|i| table.a11y_name(i).unwrap()).collect();
+        assert_eq!(names, ["favourites", "theme", "hero", "background", "autoplay", "skip_intros", "spoilers", "audio_language",
+            "subtitle_language", "subtitle_style", "watchlist", "auto_sign_in", "language", "playback", "subtitle_mode",
+            "forced_subtitles", "about", "diagnostics", "legal"]);
+        let keys: std::collections::BTreeSet<u32> = rows.map(|i| table.key_at(i).unwrap().0).collect();
+        assert_eq!(keys.len(), names.len(), "no two rows share a key");
+    }
 }

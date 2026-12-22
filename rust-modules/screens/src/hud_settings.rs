@@ -215,7 +215,7 @@ pub struct HudPage {
 /// The crumb over the title: the page this one is pushed from, Video & playback (the Playback page's Player HUD row
 /// opens it), as `PickerKind::parent_title` names it for a picker on that page.
 fn parent_title() -> &'static str {
-    plx_os::i18n::msg::settings_playback_title()
+    if plx_ui::plx_look::setup::ROOT_ROWS { plx_ui::plx_look::setup::words::lg_playback() } else { plx_os::i18n::msg::settings_playback_title() }
 }
 
 /// The package row's name: the built-in is "Built-in" (the app's own word for itself, and the one string its row says),

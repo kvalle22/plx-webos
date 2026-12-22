@@ -329,6 +329,8 @@ struct Pad {
     /// Wrong-PIN flash: seconds still to run. Zero means no flash. While it runs the dot row
     /// blinks DANGER and the entry has already been restarted (`ProfilesScreen::tick`).
     error_s: f32,
+    /// The last PIN was refused: ours says so under the dots until the next key.
+    rejected: bool,
 }
 impl Pad {
     const fn new() -> Self {
@@ -338,6 +340,7 @@ impl Pad {
             entry: String::new(),
             submitting: false,
             error_s: 0.0,
+            rejected: false,
         }
     }
     fn opened(target: usize) -> Self {
@@ -1019,6 +1022,7 @@ impl ProfilesScreen {
             return;
         }
         self.pad.error_s = 0.0;
+        self.pad.rejected = false;
         if k == b'D' {
             self.pad.entry.pop();
             self.sync_pin_state();
@@ -1226,6 +1230,7 @@ impl ProfilesScreen {
                         self.pad.submitting = false;
                         self.pad.entry.clear();
                         self.pad.error_s = PIN_ERR_S;
+                        self.pad.rejected = true;
                         self.sync_pin_state();
                         fx.invalidate(Provenance::Input);
                     } else {
@@ -1305,6 +1310,13 @@ impl ProfilesScreen {
             false,
             |t| measure.width_str(t, NAME_SIZE, focused && !SIGN_IN),
         );
+        if SIGN_IN && u.thumb.is_empty() {
+            let initial: String = u.title.chars().take(1).flat_map(char::to_uppercase).collect();
+            if let Ok(c) = CString::new(initial) {
+                let y = plx_gfx::text::text_vcenter_y(119, 0, ROW_Y + AvatarRow::STYLE.h * 0.5);
+                p.text(c.as_ptr(), cx, y, 119, theme::TEXT_PRIMARY, 1, 0);
+            }
+        }
         if let Ok(nc) = CString::new(name) {
             p.text(
                 nc.as_ptr(),
@@ -1364,6 +1376,12 @@ impl ProfilesScreen {
                 );
             }
         }
+        if SIGN_IN && self.pad.rejected {
+            let y = dots_y + PAD_DOT + PAD_DOT_GAP * 0.5;
+            if let Ok(t) = CString::new(look::words::wrong_pin()) {
+                p.text(t.as_ptr(), SCR_W as f32 * 0.5, plx_gfx::text::text_vcenter_y(27, 0, y), 27, look::ERROR_INK, 1, 0);
+            }
+        }
         for (r, row) in KEYS.iter().enumerate() {
             for (c, cell) in row.iter().enumerate() {
                 let Some(k) = cell else { continue };
@@ -1373,6 +1391,8 @@ impl ProfilesScreen {
                     (look::KEY_FILL, look::KEY_INK)
                 } else if foc {
                     (theme::ACCENT, theme::ACCENT_INK)
+                } else if SIGN_IN {
+                    (look::KEY_IDLE, theme::TEXT_PRIMARY)
                 } else {
                     (theme::CONTROL_IDLE_FILL, theme::CONTROL_IDLE_INK)
                 };
@@ -1935,9 +1955,9 @@ impl<H: AuthLike> Screen<H> for ProfilesScreen {
                 AvatarRow::STYLE.w,
                 AvatarRow::STYLE.h,
             );
-            Self::draw_name(p, u, cx_, true, f.measure);
             // the click dip folds into the focused avatar's pop (1.0 when idle)
             let rect = self.row.draw(p, i, base, Self::avatar_art(u, H::screen_inputs(f.cx).current_server), true, f.measure, &f.press, &plx_machine::machine::FocusKey { entry: self.entry, elem: i as u32 });
+            Self::draw_name(p, u, cx_, true, f.measure);
             f.stop(
                 p,
                 Stop {

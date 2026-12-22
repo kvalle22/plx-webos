@@ -49,6 +49,12 @@ const BLUR_OFF: u8 = u8::MAX;
 
 /// The Plex account's audio and subtitle language for the Settings root, from the same confirmed snapshot
 /// Audio & subtitles and its lists share ([`Txn`]): read, never written here.
+/// PlxTizen offers the languages the Samsung app does (`src/langs.ts`), not Plex's whole catalog, whose names in
+/// scripts the TV's font lacks are boxes. A language already chosen elsewhere is still listed.
+fn offered(code: &str) -> bool {
+    !look::ROOT_ROWS || matches!(code.split('-').next(), Some("en" | "es" | "fr" | "de" | "it" | "pt" | "ja" | "ko" | "zh" | "ru"))
+}
+
 pub struct AccountLanguages { txn: Txn, io: Io }
 impl AccountLanguages {
     pub fn new(profile: &plx_plex::plex::session::CurrentProfile) -> Self {
@@ -61,12 +67,11 @@ impl AccountLanguages {
         if self.txn.snapshot.is_none() && self.txn.pending.is_none() && self.io.status.is_empty() { self.txn.load(&mut self.io, fx); }
         self.txn.poll(&mut self.io, fx, profile);
     }
-    pub fn names(&self) -> Option<(String, String)> {
-        let prefs = self.txn.prefs()?;
-        let name = |code: &Option<String>, none: &str| code.as_deref().filter(|c| !c.is_empty())
-            .map_or_else(|| none.to_owned(), |c| plx_plex::plex::languages::label(plx_plex::plex::languages::canonical(c)).to_string());
-        Some((name(&prefs.stated_language, plx_os::i18n::msg::settings_audio_original()),
-            name(&prefs.subtitle_language, plx_os::i18n::msg::settings_audio_no_preference())))
+    /// What the four account rows read: audio language, subtitle language, when subtitles show, forced ones.
+    pub fn values(&self, inputs: &crate::registry::ScreenInputs) -> Option<[String; 4]> {
+        let prefs = Some(self.txn.prefs()?);
+        Some([PickerKind::AudioLanguage, PickerKind::SubtitleLanguage, PickerKind::SubtitleMode, PickerKind::ForcedSubtitles]
+            .map(|field| field_readout(field, Quality::Original, DirectPlayMode::Auto, prefs, inputs)))
     }
 }
 
@@ -144,7 +149,7 @@ impl PickerKind {
     }
     /// The crumb over this field's picker: the title of the page it was opened from.
     fn parent_title(self) -> &'static str {
-        if look::ROOT_ROWS && matches!(self, Self::AudioLanguage | Self::SubtitleLanguage) { return plx_os::i18n::msg::settings_title(); }
+        if look::ROOT_ROWS && self.is_account() { return plx_os::i18n::msg::settings_title(); }
         self.kind().map_or(plx_os::i18n::msg::settings_title(), Kind::title)
     }
 }
@@ -772,7 +777,7 @@ fn field_options_with_offer(
             .into_iter().enumerate().map(|(i, s)| (s.into(), Value::Forced(i as i64))).collect(),
         PickerKind::AudioLanguage | PickerKind::SubtitleLanguage => {
             let mut result = vec![(if field == PickerKind::AudioLanguage { plx_os::i18n::msg::settings_audio_original() } else { plx_os::i18n::msg::settings_audio_no_preference() }.into(), Value::Language(String::new()))];
-            result.extend(plx_plex::plex::languages::picker()
+            result.extend(plx_plex::plex::languages::picker().filter(|l| offered(l.code))
                 .map(|l| (l.name.to_string(), Value::Language(l.code.to_string()))));
             let current = Value::Language(prefs.and_then(|p| if field == PickerKind::AudioLanguage { p.stated_language.as_deref() } else { p.subtitle_language.as_deref() }).map(plx_plex::plex::languages::canonical).unwrap_or_default().to_string());
             if !result.iter().any(|(_, v)| *v == current) {
@@ -853,7 +858,7 @@ fn field_form(inputs: &FieldListInputs<'_>) -> Form<RowId, Action, SettingsPage>
         // The Player HUD page closes the Player group.
         if inputs.kind == Kind::Playback && index == 1 {
             section = section.item(RowId::PlayerHud, RowKind::Nav(SettingsPage::PlayerHud), Action::Open,
-                Row::new(msg::settings_hud_title()).chevron(true).dim(inputs.busy))
+                Row::new(msg::settings_hud_title()).detail(if look::PAGES { msg::settings_hud_copy() } else { "" }).chevron(true).dim(inputs.busy))
                 .disabled(inputs.read_only);
         }
         // Style: the Style editor row opens the Subtitle style page, this app's own per-profile picks, so it never waits for the
