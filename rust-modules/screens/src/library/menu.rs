@@ -26,6 +26,11 @@ use std::convert::Infallible;
 use plx_ui::table::MENU_MAX_W;
 use plx_ui::Rect;
 use std::borrow::Cow;
+use plx_data::browse::plx_terms::{PlxEdit, PlxList};
+use plx_ui::plx_look::library as look;
+
+/// PlxTizen fork: our two menus (plx-tizen `src/ui/library.ts` `menuRows`), Sort and Filter, each under its pill.
+const OURS: bool = look::ROWS_FIRST;
 
 
 pub const SHAPE: [&str; 2] = [
@@ -447,6 +452,114 @@ fn sort_filter_draft(
 }
 
 
+/// PlxTizen fork: our Sort menu, the sorts this library offers in our order. The one in force wears a tick and an
+/// arrow for its direction, and picking it again turns it round.
+fn our_sort_draft(sorts: &[SortEntry], sort_index: usize, sort_desc: bool) -> MenuDraft {
+    let current = sorts.get(sort_index).and_then(|sort| look::Sort::of(&sort.key)).map(|sort| sort.key);
+    let mut stamp = Stamp::default();
+    stamp.tag(20);
+    stamp.str(current.unwrap_or(""));
+    stamp.bool(sort_desc);
+    let mut section = MenuSection::new(look::words::sort_by());
+    let mut selected = None;
+    for ours in &look::SORTS {
+        let Some(entry) = sorts.iter().find(|sort| look::Sort::of(&sort.key).is_some_and(|found| found.key == ours.key)) else { continue };
+        let active = current == Some(ours.key);
+        let identity = format!("sort:{}", ours.key);
+        let mut row = Row::new(ours.label()).checked(active);
+        let mut desc = ours.desc;
+        if active {
+            selected = Some(identity.clone());
+            if ours.key != "random" {
+                row = row.ticon(if sort_desc { plx_ui::icons::Icon::ChevronDown } else { plx_ui::icons::Icon::ChevronUp });
+                desc = !sort_desc;
+            }
+        }
+        stamp.str(ours.key);
+        section = choice(section, identity, Action::Edit(QueryEdit::Sort { key: entry.key.clone(), desc }), row);
+    }
+    MenuDraft { stamp: stamp.finish(), form: MenuForm::new().section(section), selected, title: String::new() }
+}
+
+/// PlxTizen fork: our Filter menu: the Unwatched switch, then a row per list with its choice.
+fn our_filter_draft(unwatched: bool, listing: plx_data::stores::browse::ListingView<'_>) -> MenuDraft {
+    use look::words;
+    let plx = listing.plx().cloned().unwrap_or_default();
+    let least = |n: u8| if n > 0 { format!("{n}+") } else { words::all().to_owned() };
+    let titled = |entry: Option<&GenreEntry>| entry.map_or_else(|| words::all().to_owned(), |entry| entry.title.clone());
+    let mut stamp = Stamp::default();
+    stamp.tag(21);
+    stamp.bool(unwatched);
+    let mut section = MenuSection::new(words::filter()).item_keyed("unwatched".into(), RowKey(0), RowKind::Toggle,
+        Action::Edit(QueryEdit::Unwatched(!unwatched)), Row::new(words::unwatched_only()).toggle(unwatched));
+    for (id, kind, label, value, server) in [
+        ("genre", LibraryMenuKind::Genre, words::genre(), titled(listing.genre()), listing.genre().is_some()),
+        ("country", LibraryMenuKind::Country, words::country(), titled(plx.country.as_ref()), plx.country.is_some()),
+        ("language", LibraryMenuKind::Language, words::language(), titled(plx.language.as_ref()), plx.language.is_some()),
+        ("critic", LibraryMenuKind::Critic, words::critic(), least(plx.critic), false),
+        ("audience", LibraryMenuKind::Audience, words::audience(), least(plx.audience), false),
+    ] {
+        stamp.str(&value);
+        let mut row = Row::new(label).value(value);
+        if server { row = row.server_value(); }
+        // the menu pushes the list itself, so the action is never picked
+        section = section.item_keyed(id.into(), RowKey(0), RowKind::Nav(kind), Action::Genre, row);
+    }
+    MenuDraft { stamp: stamp.finish(), form: MenuForm::new().section(section), selected: None, title: String::new() }
+}
+
+/// PlxTizen fork: one of the lists our Filter menu opens: `all` first, then `rows` (id, words, its edit), the one
+/// named `current` ticked. `server`: the words are Plex's.
+fn our_list_draft(list: &'static str, title: &str, all: (&str, QueryEdit), rows: Vec<(String, String, QueryEdit)>,
+    current: Option<&str>, server: bool) -> MenuDraft {
+    let mut stamp = Stamp::default();
+    stamp.tag(22);
+    stamp.str(list);
+    stamp.str(current.unwrap_or(""));
+    let mut selected = format!("{list}:all");
+    let mut section = choice(MenuSection::new(""), selected.clone(), Action::Edit(all.1), Row::new(all.0).checked(current.is_none()));
+    for (id, words, edit) in rows {
+        let active = current == Some(id.as_str());
+        let identity = format!("{list}:{id}");
+        if active { selected = identity.clone(); }
+        stamp.str(&id);
+        let mut row = Row::new(&words).checked(active);
+        if server { row = row.server_label(); }
+        section = choice(section, identity, Action::Edit(edit), row);
+    }
+    MenuDraft { stamp: stamp.finish(), form: MenuForm::new().section(section), selected: Some(selected), title: title.to_owned() }
+}
+
+/// PlxTizen fork: the page of ours that `kind` shows, `None` for Płyń's own menus.
+fn our_draft(kind: LibraryMenuKind, desired_unwatched: Option<bool>, listing: plx_data::stores::browse::ListingView<'_>) -> Option<MenuDraft> {
+    use look::words;
+    let plx = listing.plx();
+    let values = |list: &[GenreEntry], edit: fn(Option<String>) -> QueryEdit| list.iter()
+        .map(|entry| (entry.id.clone(), entry.title.clone(), edit(Some(entry.id.clone())))).collect::<Vec<_>>();
+    let least = |list, title, current: u8, edit: fn(u8) -> PlxEdit| our_list_draft(list, title, (words::all(), QueryEdit::Plx(edit(0))),
+        look::RATINGS.iter().map(|&n| (n.to_string(), format!("{n}+"), QueryEdit::Plx(edit(n)))).collect(),
+        Some(current.to_string()).filter(|_| current > 0).as_deref(), false);
+    Some(match kind {
+        LibraryMenuKind::Sort => our_sort_draft(listing.sorts(), listing.sort_index(), listing.sort_desc()),
+        LibraryMenuKind::Filter => our_filter_draft(desired_unwatched.unwrap_or(listing.unwatched()), listing),
+        LibraryMenuKind::Genre => {
+            let mut genres = listing.genres().to_vec();
+            genres.sort_by_cached_key(|genre| genre.title.to_lowercase());
+            our_list_draft("genre", words::genre(), (words::all_genres(), QueryEdit::Genre(None)),
+                values(&genres, QueryEdit::Genre), listing.genre().map(|genre| genre.id.as_str()), true)
+        }
+        LibraryMenuKind::Country => our_list_draft("country", words::country(), (words::all_countries(), QueryEdit::Plx(PlxEdit::Country(None))),
+            values(plx.and_then(|plx| plx.countries.as_ref()).map_or(&[], |list| list.as_slice()), |id| QueryEdit::Plx(PlxEdit::Country(id))),
+            plx.and_then(|plx| plx.country.as_ref()).map(|entry| entry.id.as_str()), true),
+        LibraryMenuKind::Language => our_list_draft("language", words::language(), (words::all_languages(), QueryEdit::Plx(PlxEdit::Language(None))),
+            values(plx.and_then(|plx| plx.languages.as_ref()).map_or(&[], |list| list.as_slice()), |id| QueryEdit::Plx(PlxEdit::Language(id))),
+            plx.and_then(|plx| plx.language.as_ref()).map(|entry| entry.id.as_str()), true),
+        LibraryMenuKind::Critic => least("critic", words::critic(), plx.map_or(0, |plx| plx.critic), PlxEdit::Critic),
+        LibraryMenuKind::Audience => least("audience", words::audience(), plx.map_or(0, |plx| plx.audience), PlxEdit::Audience),
+        LibraryMenuKind::Sources | LibraryMenuKind::Type | LibraryMenuKind::SortFilter => return None,
+    })
+}
+
 fn genre_draft(genres: &[GenreEntry], current: Option<&GenreEntry>) -> MenuDraft {
     // the page's header band names it ("‹ GENRE", the menu's), so its one section carries no heading of its own
     let mut section = choice(
@@ -494,6 +607,7 @@ fn draft_for(
     listing: plx_data::stores::browse::ListingView<'_>,
     directory: plx_data::stores::browse::DirectoryView<'_>,
 ) -> MenuDraft {
+    if OURS { if let Some(draft) = our_draft(kind, desired_unwatched, listing) { return draft; } }
     let title = match kind {
         LibraryMenuKind::Type => plx_os::i18n::msg::browse_library_filter_by(),
         LibraryMenuKind::Sort => plx_os::i18n::msg::browse_library_sort_by(),
@@ -501,6 +615,8 @@ fn draft_for(
         LibraryMenuKind::Genre => plx_os::i18n::msg::browse_library_genre(),
         LibraryMenuKind::Sources => plx_os::i18n::msg::browse_library_libraries(),
         LibraryMenuKind::SortFilter => plx_os::i18n::msg::library_header_sort_filter(),
+        // ours, answered above
+        LibraryMenuKind::Country | LibraryMenuKind::Language | LibraryMenuKind::Critic | LibraryMenuKind::Audience => "",
     };
     let mut section = MenuSection::new(title);
     match kind {
@@ -516,6 +632,7 @@ fn draft_for(
                 listing.sort_index(), listing.sort_desc(), listing.genre(),
                 desired_unwatched.unwrap_or(listing.unwatched()), directory);
         }
+        LibraryMenuKind::Country | LibraryMenuKind::Language | LibraryMenuKind::Critic | LibraryMenuKind::Audience => {}
         LibraryMenuKind::Genre => {
             return genre_draft(listing.genres(), listing.genre());
         }
@@ -583,7 +700,11 @@ impl LibraryMenu {
             LibraryMenuKind::Sources => GrowWidth::Names { ceiling: plx_ui::page_header::TEXT_X1 - 96.0 },
             _ => GrowWidth::Catch,
         };
-        let menu = Menu::from_header_pill(pill_of(&arg), crate::registry::BAND, width);
+        let menu = if OURS && matches!(arg.kind, LibraryMenuKind::Sort | LibraryMenuKind::Filter) {
+            // ours hangs under the pill, which stays in view
+            Menu::new(plx_ui::menu::Host::Grows { pill: pill_of(&arg), clear_y: Some(look::MENU_Y),
+                fill: Some(plx_ui::plx_look::FOCUS_FILL), morph: plx_ui::menu::Morph::FromPill, width }, plx_ui::menu::Class::Action, crate::registry::BAND)
+        } else { Menu::from_header_pill(pill_of(&arg), crate::registry::BAND, width) };
         Self {
             entry,
             arg,
@@ -769,6 +890,15 @@ impl<H: LibraryLike> Machine<H> for LibraryMenu {
             }
             ScreenEvent::Tick(_) => {
                 self.refresh(cx);
+                if let Some(list) = match self.kind() {
+                    LibraryMenuKind::Country => Some(PlxList::Countries),
+                    LibraryMenuKind::Language => Some(PlxList::Languages),
+                    _ => None,
+                } {
+                    fx.push(Fx::App(AppFx::Store(StoreId::Browse, StoreCmd::Browse(BrowseCmd::Addressed {
+                        target: self.arg.target, work: LibraryWork::PlxList(list),
+                    }))));
+                }
                 if self.kind() == LibraryMenuKind::Genre {
                     fx.push(Fx::App(AppFx::Store(
                         StoreId::Browse,
@@ -851,23 +981,32 @@ fn row_path(form: &MenuTable, id: &String) -> A11yPath {
             "favourites" => word("favourites"),
             "unwatched" => word("unwatched"),
             "genre" => word("genre"),
+            "country" => word("country"),
+            "language" => word("language"),
+            "critic" => word("critic"),
+            "audience" => word("audience"),
             _ => unknown(),
         };
     };
-    if (list, rest) == ("genre", "all") {
-        return word("genre").name("all");
+    let ours = ["genre", "country", "language", "critic", "audience"].into_iter().find(|ours| *ours == list);
+    if let (Some(list), "all") = (ours, rest) {
+        return word(list).name("all");
     }
     let (name, ours) = match list {
         "section" => ("library", "section:"),
         "sort" => ("sort", "sort:"),
         "type" => ("type", "type:"),
         "genre" => ("genre", "genre:"),
+        "country" => ("country", "country:"),
+        "language" => ("language", "language:"),
+        "critic" => ("critic", "critic:"),
+        "audience" => ("audience", "audience:"),
         _ => return unknown(),
     };
     // the rows of this list above this one (the Genre page's *All genres* row is named, not counted)
     let before = (0..here)
         .filter_map(|i| form.id_at(i))
-        .filter(|other| other.starts_with(ours) && other.as_str() != "genre:all")
+        .filter(|other| other.starts_with(ours) && !other.ends_with(":all"))
         .count();
     word(name).index(before)
 }
@@ -2137,5 +2276,24 @@ impl LibraryLike for HostFixture {
             }
         }
         plx_ui::table::assert_no_fit_failures(&out);
+    }
+}
+
+/// PlxTizen fork.
+#[cfg(test)]
+mod our_menu_tests {
+    use super::*;
+
+    #[test]
+    fn our_sorts_come_in_our_order_and_the_one_in_force_turns_round() {
+        let entry = |key: &str| SortEntry { key: key.into(), desc_key: String::new(), title: key.into(), default_desc: false };
+        // a TV library: tables before the fields, one of its own, no Duration and no Resolution
+        let sorts = [entry("show.titleSort"), entry("episode.addedAt"), entry("random"), entry("addedAt"), entry("rating")];
+        let draft = our_sort_draft(&sorts, 3, true);
+        let picks: Vec<(String, bool)> = draft.form.slots().into_iter().flatten().filter_map(|slot| match &slot.action {
+            Action::Edit(QueryEdit::Sort { key, desc }) => Some((key.clone(), *desc)), _ => None }).collect();
+        let picks: Vec<(&str, bool)> = picks.iter().map(|(key, desc)| (key.as_str(), *desc)).collect();
+        assert_eq!(picks, [("show.titleSort", false), ("rating", true), ("addedAt", false), ("random", false)]);
+        assert_eq!(draft.selected.as_deref(), Some("sort:addedAt"));
     }
 }

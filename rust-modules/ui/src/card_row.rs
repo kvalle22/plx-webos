@@ -181,6 +181,18 @@ impl RowStyle {
         heading_rise: 15.0, // clear of the zoomed poster's top
         ..RowStyle::HOME
     };
+    /// PlxTizen fork: the posters of our grids (style.css `.ltile`): six columns of 252x378, 1.07 zoom, the title and
+    /// year centred under the focused one and room for them under every row, so nothing opens or moves.
+    pub const PLX_GRID: RowStyle = RowStyle {
+        w: 252.0,
+        h: 378.0,
+        gap: 42.24,
+        radius: 10.8,
+        focus_scale: 1.07,
+        label_drop: Some(32.0),
+        under_tile: 118.8,
+        ..RowStyle::HOME
+    };
     /// PlxTizen fork: the small tile of our Search and person page (style.css `.stile`): 182x274, 205 apart, 1.07
     /// under focus. Its white ring and the two lines under EVERY tile are the source's `overlay`:
     /// `plx_widgets::small_tile`. A row of them keeps the focused tile first until its end is on screen.
@@ -2198,6 +2210,13 @@ fn draw_label_block(
     // Every run of the block is a label block's to a recording census, whatever its ink.
     #[cfg(any(test, feature = "test-support"))]
     let _label_scope = crate::draw_census::label_scope();
+    // PlxTizen's grid label keeps to its poster, centred: a longer title ends in an ellipsis (style.css `.ltile-label-title`).
+    let fitted = (sty.label_drop == RowStyle::PLX_GRID.label_drop).then(|| label.title.as_ref()).flatten().map(|title| {
+        let face = label.title_face.map_or((theme::size::LABEL, true), |f| (f.size, f.bold));
+        let run = measure.fit_line_measured(&title.to_string_lossy(), sty.w, face.0, face.1).0;
+        TileLabel { title: Some((*run).to_owned()), ..label.clone() }
+    });
+    let label = fitted.as_ref().unwrap_or(label);
     let within_tile = label.within_tile;
     let full = under_budget(sty);
     // PlxTizen's Home label: our sizes, from the ZOOMED poster's left edge (plx_look).

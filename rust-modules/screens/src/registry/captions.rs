@@ -247,6 +247,14 @@ pub fn plx_poster_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
     TileLabel { started, title_face: Some(face), ..TileLabel::from_lines([Some(title.clone()), Some(sub).filter(|s| !s.is_empty())]) }
 }
 
+/// PlxTizen fork: the label under a grid's focused poster (`RowStyle::PLX_GRID`): the title over the year, centred.
+pub fn plx_grid_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
+    let face = plx_ui::cards::LabelFace { size: 29, bold: false, ink: plx_ui::theme::TEXT_PRIMARY,
+        width: plx_ui::cards::RowStyle::PLX_GRID.w, offset_x: 0.0, offset_y: 0.0 };
+    let sub = (item.year > 0).then(|| item.year.to_string());
+    TileLabel { title_face: Some(face), within_tile: true, ..TileLabel::from_lines([Some(item.title.clone()), sub]) }
+}
+
 /// **A landscape STILL's focused block** (an episode's 16:9 art): NOT a poster and so off the Under
 /// posters policy, in its own legacy band (114 px, [`plx_ui::cards::LEGACY_BAND_H`]: this 92 px
 /// block and its air), under every setting except while the Library's Episodes view shows its sort

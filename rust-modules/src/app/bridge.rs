@@ -1511,6 +1511,8 @@ impl Bridge<'_> {
     }
 
     fn remembered_library_child(&mut self, kind: plx_data::browse::SecKind) -> Option<(AppArg, &'static str, i64)> {
+        // PlxTizen fork: a tab always opens on its rows.
+        if plx_ui::plx_look::library::ROWS_FIRST { return None; }
         let directory = self.retained.directory.view();
         let (machine, key) = Self::library_identity(directory.sections().get(directory.preferred(kind)?)?)?;
         let section = u32::try_from(key).ok()?;

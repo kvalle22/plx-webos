@@ -30,6 +30,7 @@ use super::layout::{GridBand, Layout, CONTENT_TOP, GRID_RIGHT, MAX_GRID_BANDS};
 
 pub(super) const GRID_GROUP: GroupId = GroupId(0x4c49_4201);
 pub(super) const RAIL_GROUP: GroupId = GroupId(0x4c49_4202);
+const OURS: bool = plx_ui::plx_look::library::ROWS_FIRST;
 const NO_HOLES: &[(usize, usize)] = &[];
 
 pub(super) fn grid_art(item: &plx_data::pms::PmsMovie) -> Art<'_> {
@@ -46,6 +47,7 @@ pub(super) fn caption_policy() -> CaptionPolicy { crate::registry::captions::pol
 /// legacy band ([`captions::still_label`](crate::registry::captions::still_label)).
 pub(super) fn grid_label(item: &plx_data::pms::PmsMovie, policy: &CaptionPolicy) -> ui_cards::TileLabel {
     if item.kind == 3 { return crate::registry::captions::still_label(item, ""); }
+    if OURS && item.kind != plx_data::pms::KIND_COLLECTION { return crate::registry::captions::plx_grid_label(item); }
     crate::registry::captions::label(policy, &tile_facts::caption_facts(item), None)
 }
 
@@ -580,6 +582,8 @@ impl GridPart {
 
 /// The content panel the grid's stops are clipped to.
 fn grid_clip() -> Rect {
+    // ours: under the bar, from side to side
+    if OURS { return Rect::new(0.0, plx_ui::plx_look::library::GRID_CLIP, plx_ui::consts::SCR_W, SCR_H - plx_ui::plx_look::library::GRID_CLIP); }
     Rect::new(MARGIN_X - 32.0, CONTENT_TOP, GRID_RIGHT - MARGIN_X + 32.0, SCR_H - CONTENT_TOP)
 }
 
@@ -823,6 +827,7 @@ impl<H: LibraryLike> Part<H> for GridPart {
         // default), whose own slots the source protects. The grid also registers the stops of the
         // cards it draws.
         let p = Self::painter(f);
+        let _clip = OURS.then(|| f.clip(f.painter, grid_clip()));
         if self.grid.has_ghosts() {
             // Under the cards that slide over their cells.
             let view = H::listing(f.cx);

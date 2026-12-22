@@ -4,6 +4,10 @@ use plx_ui::consts::{CARD_W, MARGIN_X, MARGIN_Y, SCR_H, SCR_W};
 use plx_ui::cards::RowStyle;
 use plx_ui::theme;
 
+use plx_ui::plx_look::library as look;
+
+/// PlxTizen fork: our grid (style.css `.lib-grid`), a fixed bar over six columns.
+const OURS: bool = look::ROWS_FIRST;
 pub(super) const COLS: usize = 6;
 const EPISODE_COLS: usize = 4;
 pub(super) use plx_ui::cards::{GridBand, MAX_GRID_BANDS};
@@ -28,7 +32,9 @@ pub(super) const RAIL_PITCH: f32 = 32.0;
 pub(super) const RAIL_MIN_PITCH: f32 = 26.0;
 pub(super) const RAIL_CAP_PAD: f32 = 10.0;
 pub(super) const RAIL_BAND: f32 = RAIL_TRACK_W + theme::space::XS;
-pub(super) const GRID_RIGHT: f32 = SCR_W - MARGIN_X - RAIL_BAND;
+pub(super) const GRID_RIGHT: f32 = if OURS { MARGIN_X + 6.0 * RowStyle::PLX_GRID.w + 5.0 * RowStyle::PLX_GRID.gap } else { BANDS_LEFT };
+/// Where the posters end in Płyń's grid, which the band rail is measured from.
+const BANDS_LEFT: f32 = SCR_W - MARGIN_X - RAIL_BAND;
 pub(super) const GRID_GAP: f32 =
     (GRID_RIGHT - MARGIN_X - COLS as f32 * CARD_W) / (COLS as f32 - 1.0);
 
@@ -128,7 +134,7 @@ impl Layout {
             let w = (GRID_RIGHT - MARGIN_X - (EPISODE_COLS - 1) as f32 * base.gap)
                 / EPISODE_COLS as f32;
             RowStyle { w, h: w * base.h / base.w, ..base }
-        } else { RowStyle { gap: GRID_GAP, ..RowStyle::HOME } };
+        } else if OURS { RowStyle::PLX_GRID } else { RowStyle { gap: GRID_GAP, ..RowStyle::HOME } };
         style.with_right_reserve(SCR_W - GRID_RIGHT)
     }
 
@@ -137,6 +143,7 @@ impl Layout {
     pub(super) fn card_h(&self) -> f32 { self.style().h }
 
     pub(super) fn grid_pitch(&self) -> f32 {
+        if OURS && !self.episodes { return self.card_h() + RowStyle::PLX_GRID.under_tile; }
         self.card_h() + if self.value_line { plx_ui::cards::SORT_VALUE_ROW_GAP }
             else { plx_ui::cards::LABEL_BAND_COLLAPSED + plx_ui::consts::UNDER_LABEL_AIR }
     }
@@ -147,7 +154,7 @@ impl Layout {
     }
 
     pub(super) fn library_h(&self) -> f32 {
-        if self.libraries { LIBRARY_ROW_H } else { 0.0 }
+        if OURS { look::GRID_Y - CONTENT_TOP } else if self.libraries { LIBRARY_ROW_H } else { 0.0 }
     }
 
     pub(super) fn grid_top(&self) -> f32 {
@@ -163,6 +170,8 @@ impl Layout {
     pub(super) fn doc_h(&self) -> f32 { self.row_top(self.rows) }
 
     pub(super) fn max_scroll(&self) -> f32 {
+        // ours: the last row comes to the top as well
+        if OURS { return self.row_top(self.rows.saturating_sub(1)) - self.grid_top(); }
         (self.doc_h() - (SCR_H - CONTENT_TOP) + MARGIN_Y).max(0.0)
     }
 
@@ -231,6 +240,7 @@ pub(super) const RAIL_CX: f32 = 1844.0;
 /// between [`RAIL_TOP_HIGH`] and the bottom margin without scrolling. The rail starts higher
 /// first; the pitch shrinks only once even that is full.
 pub(super) fn rail_pitch(n: usize) -> f32 {
+    if OURS { return look::JUMP_PITCH.min((look::JUMP_H - 2.0 * look::JUMP_PAD) / n.max(1) as f32); }
     (RAIL_AVAIL / n.max(1) as f32).clamp(RAIL_MIN_PITCH, RAIL_PITCH)
 }
 
@@ -239,6 +249,7 @@ pub(super) fn rail_pitch(n: usize) -> f32 {
 pub(super) fn rail_geom(n: usize) -> (f32, f32, f32, f32) {
     let pitch = rail_pitch(n);
     let all = n as f32 * pitch;
+    if OURS { return (look::JUMP_Y + look::JUMP_PAD, look::JUMP_X + look::JUMP_W * 0.5, all, 0.0); }
     if all <= RAIL_AVAIL + 0.01 {
         // bottom-anchored between the two tops: a short alphabet sits under the header at the
         // grid's top, a full one climbs as far as RAIL_TOP_HIGH.
@@ -277,7 +288,7 @@ pub(super) const BAND_PILL_PAD: f32 = 12.0;
 pub(super) const BAND_PILL_PAD_MIN: f32 = 4.0;
 /// The widest the rail of bands may be, pill and all: its left edge stays clear of the posters,
 /// which end at [`GRID_RIGHT`] (the grid does not move for it).
-pub(super) const BAND_TRACK_LIMIT_W: f32 = 2.0 * (BAND_RAIL_CX - GRID_RIGHT);
+pub(super) const BAND_TRACK_LIMIT_W: f32 = 2.0 * (BAND_RAIL_CX - BANDS_LEFT);
 
 /// The air each side of a label `label_w` wide inside its pill: [`BAND_PILL_PAD`], or what the track limit
 /// leaves of it for a label too wide to have that much, never under [`BAND_PILL_PAD_MIN`]. So a label up to
@@ -559,5 +570,23 @@ mod sort_value_layout_tests {
         let layout = value_layout(17, true).with_grid_focus(Some(16));
         assert!(layout.row_y(16, layout.max_scroll()) + layout.card_h() + plx_ui::cards::SORT_VALUE_REACH
             <= SCR_H - MARGIN_Y + 0.01);
+    }
+}
+
+/// PlxTizen fork.
+#[cfg(test)]
+mod our_grid_tests {
+    use super::*;
+
+    #[test]
+    fn every_row_rests_at_the_top_and_the_letters_fit_the_screen() {
+        if !OURS { return; }
+        let layout = Layout::new(true, 4).with_band_h(0.0);
+        for row in 0..4 { assert!((layout.row_y(row, layout.row_reveal(row)) - look::GRID_Y).abs() < 0.1, "row {row}"); }
+        assert!((layout.row_y(1, 0.0) - 739.8).abs() < 0.1);
+        assert!((GRID_RIGHT - 1819.2).abs() < 0.1 && GRID_RIGHT < look::JUMP_X);
+        assert_eq!(rail_pitch(27), look::JUMP_PITCH);
+        let (top, _, height, scroll) = rail_geom(40);
+        assert!(scroll == 0.0 && top + height <= look::JUMP_Y + look::JUMP_H);
     }
 }

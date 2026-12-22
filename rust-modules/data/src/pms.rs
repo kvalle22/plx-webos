@@ -253,6 +253,15 @@ fn tidy_recent(shelf: &mut Shelf, count: &mut dyn FnMut(&str, i64) -> Option<u32
     if !paired { shelf.positions = positions; }
 }
 
+/// PlxTizen fork: [`tidy_recent`] over loose cards (a library's own Recently Added episodes).
+pub(crate) fn tidy_episodes(items: Vec<PmsMovie>) -> Vec<PmsMovie> {
+    let mut shelf = Shelf { title: String::new(), hub_id: "home.television.recent".into(), key: String::new(),
+        items: items.into_iter().map(Arc::new).collect(), positions: Vec::new(), total: 0, offset: 0, end: 0, more: false,
+        shown: 0, row: Default::default(), epoch: 0, library: ShelfLibrary::Unknown, shape: ShelfShape::Unknown };
+    tidy_recent(&mut shelf, &mut |_, _| None);
+    shelf.items.into_iter().map(|item| Arc::try_unwrap(item).unwrap_or_else(|shared| (*shared).clone())).collect()
+}
+
 // Remote derive keeps the field rules in one place while allowing non-inlined trait entry
 // points. The retained stores and recording adapters otherwise inline separate copies of this
 // large row's typed codec into their generic visitors (tens of KB in the ARM release binary).

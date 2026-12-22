@@ -43,6 +43,7 @@ struct ListingData {
     sort_idx: usize,
     sort_desc: bool,
     genre: Option<Arc<GenreEntry>>,
+    plx: Arc<super::plx_terms::PlxTerms>,
     unwatched: bool,
     membership_stale: bool,
     relist: bool,
@@ -223,6 +224,7 @@ impl ListingSnapshot {
                 sort_idx: 0,
                 sort_desc: false,
                 genre: None,
+                plx: Arc::default(),
                 unwatched: false,
                 membership_stale: false,
                 relist: false,
@@ -321,6 +323,8 @@ impl<'a> ListingView<'a> {
         data.library_type.filters().then_some(())?;
         data.genre.as_deref()
     }
+    /// PlxTizen fork: our own filters, their value lists and the last shuffled queue.
+    pub fn plx(self) -> Option<&'a super::plx_terms::PlxTerms> { self.0.data.as_ref().map(|s| &*s.plx) }
     /// The Unwatched filter AS APPLIED — `false` while collections are listed, even though the
     /// section keeps the switch for when its own type is listed again.
     pub fn unwatched(self) -> bool {
@@ -432,6 +436,7 @@ impl super::BrowseState {
                     sort_idx: state.sort_idx,
                     sort_desc: state.sort_desc,
                     genre: state.genre.clone(),
+                    plx: state.plx.clone(),
                     unwatched: state.unwatched,
                     membership_stale: state.membership_stale,
                     relist: state.relist,
