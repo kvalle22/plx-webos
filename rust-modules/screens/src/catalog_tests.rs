@@ -46,6 +46,7 @@ fn loaded(status: Status, release: Option<&str>) -> Load {
         art_url: String::new(),
         release_date: release.map(str::to_owned),
         status,
+        more: Default::default(),
     }
 }
 
