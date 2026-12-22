@@ -116,6 +116,10 @@ pub enum PickerKind {
     RemoteControl = 20,
     /// Opt-in receiver audio passthrough (Off / DTS 5.1 core).
     ReceiverAudio = 21,
+    /// PlxTizen's own lists on the Settings root (`session::PlxPrefs`).
+    Theme = 30,
+    HeroSeconds = 31,
+    Background = 32,
 }
 
 impl SettingsPage {
@@ -191,7 +195,7 @@ impl PickerKind {
         match self {
             PickerKind::Quality | PickerKind::DirectPlay | PickerKind::HdrOverlay | PickerKind::NextEpisode | PickerKind::DeckPress | PickerKind::SkipInterval | PickerKind::InstantDpadSeeking | PickerKind::UriEngine | PickerKind::ReceiverAudio | PickerKind::DolbyVision | PickerKind::IntroSkip | PickerKind::CreditsSkip | PickerKind::RemoteControl => SettingsPage::Playback,
             PickerKind::AudioLanguage | PickerKind::SubtitleMode | PickerKind::SubtitleLanguage | PickerKind::ForcedSubtitles => SettingsPage::AudioSubtitles,
-            PickerKind::UiResolution | PickerKind::DetailAutoplay => SettingsPage::Root,
+            PickerKind::UiResolution | PickerKind::DetailAutoplay | PickerKind::Theme | PickerKind::HeroSeconds | PickerKind::Background => SettingsPage::Root,
         }
     }
 }
