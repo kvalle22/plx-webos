@@ -116,7 +116,9 @@ impl SecState {
     /// up, so the sum moves whenever either does, and an unfiltered or genre-only list is left alone
     /// by a watch.
     fn key_gen(&self, viewing: bool) -> u32 {
-        if viewing { self.letters_gen.wrapping_add(self.viewing_gen) } else { self.letters_gen }
+        // our own filters are terms too, and no field of the key holds them
+        let gen = self.letters_gen.wrapping_add(self.plx.stamp());
+        if viewing { gen.wrapping_add(self.viewing_gen) } else { gen }
     }
 
     /// The key a letters read asked NOW would carry.

@@ -161,6 +161,9 @@ impl LibraryScreen {
             plx_ui::placeholder::note(f.painter, plx_ui::placeholder::Reason::LibrarySpinner, "");
             plx_ui::widgets::Spinner::new(SCR_W * 0.5, SCR_H * 0.52, 26.0)
                 .phase(f.cx.tick.ms).draw(&env, f.painter.alpha(f.page_alpha));
+        } else if self.readout == Readout::Empty && self.our_bar() {
+            let p = f.painter.alpha(f.page_alpha * self.page_fade.alpha() * self.grid_fade.alpha());
+            p.text(plx_ui::plx_look::library::words::nothing_matches().as_ptr(), 96.0, plx_gfx::text::text_vcenter_y(32, 0, 343.0), 32, [1.0, 1.0, 1.0, 0.8], 0, 0);
         } else if self.readout != Readout::Grid {
             let (text, reason) = self.status_text(f.cx);
             let status = self.status_overlay(f.cx, &text, reason.as_deref());

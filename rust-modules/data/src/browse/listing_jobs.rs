@@ -44,6 +44,10 @@ pub(super) enum Directory {
     /// `/library/sections/{key}/all`, count-only, once per band edge of a value sort: the A-Z rail's
     /// bands and where they start ([`finish_bands_with`]).
     Bands,
+    /// PlxTizen fork: `/country`, `/audioLanguage`, and a shuffled play queue of the listing.
+    Countries,
+    Languages,
+    Shuffle,
 }
 
 impl Directory {
@@ -52,15 +56,21 @@ impl Directory {
         match self {
             Self::Genres => "genre",
             Self::Letters => "firstCharacter",
-            Self::Bands => "all",
+            Self::Bands | Self::Shuffle => "all",
+            Self::Countries => "country",
+            Self::Languages => "audioLanguage",
         }
     }
+
+    /// The slot of one of our reads among the adapter's `plx` ones.
+    fn plx(self) -> usize { match self { Self::Countries => 0, Self::Languages => 1, _ => 2 } }
 
     pub(super) fn busy(self, adapter: &super::BrowseAdapter) -> bool {
         match self {
             Self::Genres => adapter.genres.busy(),
             Self::Letters => adapter.letters.busy(),
             Self::Bands => adapter.bands.busy(),
+            _ => adapter.plx[self.plx()].busy(),
         }
     }
 
@@ -69,6 +79,7 @@ impl Directory {
             Self::Genres => adapter.genres.claim(id),
             Self::Letters => adapter.letters.claim(id),
             Self::Bands => adapter.bands.claim(id),
+            _ => adapter.plx[self.plx()].claim(id),
         }
     }
 
@@ -77,6 +88,7 @@ impl Directory {
             Self::Genres => adapter.genres.refuse_for(id),
             Self::Letters => adapter.letters.refuse_for(id),
             Self::Bands => adapter.bands.refuse_for(id),
+            _ => adapter.plx[self.plx()].refuse_for(id),
         }
     }
 }
@@ -160,6 +172,7 @@ impl Port<BrowseDirectoryAnswer> for BrowseDirectoryPort {
     /// directory is out at a time (its claim), so the answer replaces whatever is waiting.
     fn done(&self, _addr: Addr, out: BrowseDirectoryAnswer) {
         match out.0 {
+            DirectoryAnswer::Genres(result) if self.which != Directory::Genres => self.adapter.plx[self.which.plx()].post(result, |_| true),
             DirectoryAnswer::Genres(result) => self.adapter.genres.post(result, |_| true),
             DirectoryAnswer::Letters(result) => self.adapter.letters.post(result, |_| true),
             DirectoryAnswer::Bands(result) => self.adapter.bands.post(result, |_| true),
@@ -206,6 +219,16 @@ pub fn finish_browse_directory_job(port: &BrowseDirectoryPort, addr: Addr, clien
             move |terms, field| client.section_oldest(section, terms, field));
         return;
     }
+    if which == Directory::Shuffle {
+        // the queue comes back as one entry: its id, and the rating key it opens on
+        let first = catch_unwind(AssertUnwindSafe(|| client.create_shuffled_queue(section, &filters))).unwrap_or(None);
+        let list = first.map(|(id, rk)| GenreEntry { id: id.to_string(), title: rk }).into_iter().collect::<Vec<_>>();
+        port.done(addr, BrowseDirectoryAnswer(DirectoryAnswer::Genres(DirectoryResult {
+            epoch: req.epoch, sec: req.sec, client, token_gen: req.key.token, library_type: req.library_type,
+            ok: !list.is_empty(), list, letters: None,
+        })));
+        return;
+    }
     finish_directory_with(port, addr, client, req, move || {
         client.section_directory(section, which.wire(), &filters)
     });
@@ -217,7 +240,7 @@ fn finish_directory_with(port: &BrowseDirectoryPort, addr: Addr, client: &'stati
     req: BrowseDirectoryReq, read: impl FnOnce() -> Option<MediaContainer>) {
     let BrowseDirectoryReq { key, epoch, sec, library_type, letters, which, .. } = req;
     let answer = match which {
-        Directory::Genres => {
+        Directory::Genres | Directory::Countries | Directory::Languages | Directory::Shuffle => {
             let list = directory_list(read, genre_entry);
             DirectoryAnswer::Genres(DirectoryResult {
                 epoch, sec, client, token_gen: key.token, library_type, ok: list.is_some(),

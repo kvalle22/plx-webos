@@ -224,7 +224,7 @@ impl BrowseStore {
                 | LibraryWork::Requery, ..
         }) || matches!(&cmd, BrowseCmd::ApplyView { edit: ViewEdit::Facts { .. } | ViewEdit::Offset { .. }, .. });
         let quiet = matches!(&cmd, BrowseCmd::Addressed {
-            work: LibraryWork::Want { .. } | LibraryWork::Letters { .. } | LibraryWork::Genres | LibraryWork::HubPage { .. } | LibraryWork::HubPageCancel { .. }, ..
+            work: LibraryWork::Want { .. } | LibraryWork::Letters { .. } | LibraryWork::Genres | LibraryWork::PlxList(_) | LibraryWork::Shuffle | LibraryWork::HubPage { .. } | LibraryWork::HubPageCancel { .. }, ..
         });
         let letters = matches!(&cmd, BrowseCmd::Addressed { work: LibraryWork::Letters { .. }, .. });
         let roster_changed = if matches!(&cmd, BrowseCmd::RecheckShares) {
@@ -805,6 +805,8 @@ pub enum QueryEdit {
     Unwatched(bool),
     Genre(Option<String>),
     LibraryType(LibraryType),
+    /// PlxTizen fork: one of our own filters.
+    Plx(crate::browse::plx_terms::PlxEdit),
 }
 
 #[derive(Clone, Debug)]
@@ -833,6 +835,10 @@ pub enum LibraryWork {
         today: Option<[i32; 3]>,
     },
     Genres,
+    /// PlxTizen fork: one of our Filter menu's value lists, asked while its page is up.
+    PlxList(crate::browse::plx_terms::PlxList),
+    /// PlxTizen fork: have the server shuffle the listing into a play queue (`PlxTerms::shuffled`).
+    Shuffle,
     Hubs {
         may_publish: bool,
     },

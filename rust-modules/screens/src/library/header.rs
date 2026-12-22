@@ -125,6 +125,20 @@ pub(crate) fn names_preview<K: Clone + PartialEq>(
     page_header::names_row(names, measure, label_at)
 }
 
+/// PlxTizen fork: the filters in force, as our Filter pill says them (`Unwatched, Drama, Critic 7+`), or `All`.
+fn filter_words(listing: plx_data::stores::browse::ListingView<'_>) -> String {
+    use plx_ui::plx_look::library::words;
+    let mut on = Vec::new();
+    if listing.unwatched() { on.push(words::unwatched().to_owned()); }
+    if let Some(genre) = listing.genre() { on.push(genre.title.clone()); }
+    if let Some(plx) = listing.plx() {
+        on.extend(plx.country.iter().chain(&plx.language).map(|entry| entry.title.clone()));
+        if plx.critic > 0 { on.push(words::critic_least(plx.critic)); }
+        if plx.audience > 0 { on.push(words::audience_least(plx.audience)); }
+    }
+    if on.is_empty() { words::all().to_owned() } else { on.join(", ") }
+}
+
 impl LibraryScreen {
     /// Every focusable element of the header row in focus order: favorite shortcuts, options, the
     /// current visit when present, then the controls (on Collections, the crumb's root, then Sort).
@@ -255,11 +269,13 @@ impl LibraryScreen {
             listing.unwatched(), listing.genre().map(|genre| genre.id.as_str()), listing.total(),
             listing.fetch() == SecFetch::Ready, listing.sorts().len(), self.unfiltered.as_ref().map(|(_, total)| *total),
             self.filtered.as_ref().map(|(_, total)| *total)).hash(&mut h);
+        if let Some(plx) = listing.plx() { (plx.country.as_ref().map(|c| &c.id), plx.language.as_ref().map(|l| &l.id), plx.critic, plx.audience).hash(&mut h); }
         match self.pending.grid().filter(|(target, _)| target.matches(listing)).map(|(_, action)| action) {
             Some(GridAction::Sort { key, desc }) => (1u8, key.as_str(), *desc).hash(&mut h),
             Some(GridAction::Unwatched { desired }) => (2u8, *desired).hash(&mut h),
             Some(GridAction::Genre { id }) => (3u8, id.as_deref()).hash(&mut h),
             Some(GridAction::LibraryType(kind)) => (4u8, kind.code()).hash(&mut h),
+            Some(GridAction::Plx(edit)) => format!("{edit:?}").hash(&mut h),
             None => 0u8.hash(&mut h),
         }
         h.finish()
@@ -294,6 +310,13 @@ impl LibraryScreen {
         // of the things it is made of changed.
         let key = self.header_key(cx);
         if self.header.is_current(key) { return; }
+        if self.our_bar() {
+            self.libraries.clear();
+            self.header_of = of;
+            let row = self.pills_header(cx);
+            self.header.install(key, row);
+            return;
+        }
         let row = if self.listing == Listing::Collections { self.collections_header(cx) } else { self.names_header(cx) };
         if let Some(old) = self.header.row() {
             // The same library's row changing fades what comes and goes; a row for ANOTHER library
@@ -303,6 +326,27 @@ impl LibraryScreen {
         }
         self.header_of = of;
         self.header.install(key, row);
+    }
+
+    /// PlxTizen fork: does this page wear our bar (Sort, Filter, Shuffle, the count)? The Collections page keeps its crumb.
+    pub(super) fn our_bar(&self) -> bool { OURS && self.listing == Listing::All }
+
+    /// PlxTizen fork: our bar as the listing is now.
+    fn pills_header<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> HeaderRow {
+        use plx_ui::plx_look::library::{words, Sort};
+        let listing = H::listing(cx);
+        // no menu yet: the library opens by title
+        let sort = listing.sorts().get(listing.sort_index());
+        let sort: String = match Sort::of(sort.map_or("titleSort", |sort| &sort.key)) {
+            Some(ours) => ours.label().to_owned(),
+            None => sort.map_or("", |sort| sort.label()).to_owned(),
+        };
+        let count = if listing.total() < 0 { String::new() } else { words::count(listing.total(), self.kind == SecKind::Show) };
+        super::pills::row(vec![
+            (SORTFILTER, super::pills::pill(Some("sort"), words::sort(), Some(sort), true)),
+            (FILTER, super::pills::pill(Some("filter"), words::filter(), Some(filter_words(listing)), true)),
+            (SHUFFLE, super::pills::pill(Some("shuffle"), words::shuffle(), None, false)),
+        ], &count, cx.measure)
     }
 
     /// The row of the Library page itself: the library names that fit, then the controls.
@@ -400,7 +444,7 @@ impl LibraryScreen {
     /// The row as one focus group of this page, at its scroll: what the engine's `Focusable`
     /// questions about the header are answered from (`None` before the row is built).
     pub(super) fn header_focus(&self) -> Option<HeaderFocus<'_>> {
-        self.header.row().map(|row| row.focus(self.entry, LIBRARY_GROUP, (self.scroll.pos, self.scroll_target), content_clip()))
+        self.header.row().map(|row| row.focus(self.entry, LIBRARY_GROUP, if OURS { (0.0, 0.0) } else { (self.scroll.pos, self.scroll_target) }, content_clip()))
     }
 
     /// Where the header control or name `elem` is, in screen space at the drawn or target scroll.
@@ -420,7 +464,15 @@ impl LibraryScreen {
     /// the selected plate are chrome of its own.
     pub(super) fn draw_header<H: LibraryLike>(&self, f: &DrawFrame<'_, '_, H>) {
         let Some(row) = self.header.row() else { return };
-        let top = layout::HEADER_Y - self.scroll.pos;
+        if self.our_bar() {
+            let focused = f.focus.current.filter(|key| key.entry == self.entry).map(|key| key.elem);
+            // the pill a menu hangs from stays where it is, lit softly
+            let open = f.lifted.filter(|key| key.entry == self.entry).map(|key| key.elem);
+            super::pills::draw(row, f.painter.alpha(f.page_alpha * self.page_fade.alpha()), 0.0, focused, open, f.measure);
+            return;
+        }
+        let scroll = if OURS { 0.0 } else { self.scroll.pos };
+        let top = layout::HEADER_Y - scroll;
         // The row rides the scroll under the top fade, and keeps out of the band the returning
         // chrome is drawn in while the scroll is still bringing it home (`Handoff::clearance`).
         let p = f.painter.alpha(f.page_alpha * self.page_fade.alpha() * self.handoff.clearance(top));
@@ -433,7 +485,7 @@ impl LibraryScreen {
         // the control's whole menu-open stretch, during which the engine's focus is on the menu's
         // rows and the row's motion HOLDS.
         let lifted = f.lifted.filter(|key| key.entry == self.entry).map(|key| key.elem);
-        row.draw_with(p, self.scroll.pos, &self.header_capsules, self.header_pop.scale_with(0, f.press), lifted, &self.header_swap);
+        row.draw_with(p, scroll, &self.header_capsules, self.header_pop.scale_with(0, f.press), lifted, &self.header_swap);
     }
 
     /// **The opener lift for a header control** (`Screen::redraw_focused`): `elem`, the control a
@@ -445,6 +497,7 @@ impl LibraryScreen {
     /// the only thing that draws the sort control, so a lift that ignored the swap drew the new
     /// criterion whole from the first frame and popped when it stood down mid-slide.
     pub(super) fn draw_header_opener<H: LibraryLike>(&self, f: &DrawFrame<'_, '_, H>, elem: u32) {
+        if self.our_bar() { return; }
         let Some(row) = self.header.row() else { return };
         let p = f.painter.alpha(f.page_alpha * self.page_fade.alpha() * self.handoff.clearance(layout::HEADER_Y - self.scroll.pos));
         row.draw_opener_with(p, self.scroll.pos, self.header_pop.scale_with(0, f.press), elem, &self.header_swap);

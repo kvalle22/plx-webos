@@ -783,7 +783,8 @@ impl super::BrowseState {
         };
         if !st.hubs.armed {
             st.hubs.armed = true;
-            st.hubs.first_paint_left = FIRST_PAINT_FRAMES;
+            // ours is a page of these rows alone: it says it is loading for as long as it is
+            st.hubs.first_paint_left = if plx_rows::OUR_ROWS { u32::MAX } else { FIRST_PAINT_FRAMES };
             st.hubs.owed = true;
         }
         // Failing sections keep asking; a published, healthy one is owed nothing until something

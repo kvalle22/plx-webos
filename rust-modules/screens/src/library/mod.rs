@@ -66,7 +66,7 @@ use plx_ui::{Rect, Spring};
 use plx_ui::xfade::Xfade;
 use identity::{KeyRegistry, KeyRegion, region_of_elem};
 use layout::{Layout, Block, CONTENT_TOP};
-use toolbar::{CollectionsControl, COLLECTIONS, CRUMB_ROOT, RECOMMENDED, SORTFILTER};
+use toolbar::{CollectionsControl, COLLECTIONS, CRUMB_ROOT, FILTER, RECOMMENDED, SHUFFLE, SORTFILTER};
 #[cfg(test)]
 use layout::COLS;
 use parts::{GridPart, RailPart, GRID_GROUP, RAIL_GROUP};
@@ -304,6 +304,8 @@ pub struct LibraryScreen {
     target_layout: Layout,
     scroll: Spring,
     scroll_target: f32,
+    /// PlxTizen fork: Shuffle was pressed: the count of queues the store had made by then. The next one plays.
+    shuffling: Option<u32>,
     /// The top chrome and the capsule, as drawn: decided from `scroll_target` and run on the swap
     /// clock, in sequence (`plx_ui::scroll_chrome`). Stepped beside the scroll spring.
     handoff: plx_ui::scroll_chrome::Handoff,
@@ -386,7 +388,7 @@ impl LibraryScreen {
             plaintext: Default::default(),
             clock: Default::default(),
             plaintext_alert: super::plaintext_question::PlaintextAlert::new(PLAINTEXT_GROUP, PLAINTEXT_CANCEL, PLAINTEXT_CONNECT),
-            hold_hint: plx_ui::hold_hint::HoldHint::new(),
+            hold_hint: plx_ui::hold_hint::HoldHint::new(), shuffling: None,
         }
     }
 
@@ -496,7 +498,7 @@ impl LibraryScreen {
 
     /// Does the page draw the scroll capsule once its chrome has tucked? The one predicate
     /// [`Self::draw`] asks: keep the current library's identity when its header scrolls away.
-    pub(super) fn capsule_wanted(&self) -> bool { self.listing != Listing::Collections && self.section.is_some() }
+    pub(super) fn capsule_wanted(&self) -> bool { !OURS && self.listing != Listing::Collections && self.section.is_some() }
 
     #[cfg(any(test, feature = "test-support"))]
     pub fn probe_capsule_wanted(&self) -> bool { self.capsule_wanted() }
@@ -566,6 +568,7 @@ impl LibraryScreen {
         use plx_data::browse::LibraryType;
         // a grid lists ONE kind of tile, so its band is sized by that kind's own line (a TV shows
         // grid by the show line; Movies, Seasons and Collections by the movie line, `details_for`)
+        if OURS && self.listed != LibraryType::Episodes { return Some(crate::registry::captions::plx_poster_policy()); }
         let shows = self.listed == LibraryType::Primary && self.kind == SecKind::Show;
         (self.listed != LibraryType::Episodes).then(|| self.caption_policy.only(shows))
     }
@@ -642,7 +645,7 @@ impl LibraryScreen {
                 self.wanted_kind = None;
             }
         }
-        let values = shows_sort_values(self.kind, self.listed, crate::registry::captions::sort_value_for(H::screen_inputs(cx)),
+        let values = !OURS && shows_sort_values(self.kind, self.listed, crate::registry::captions::sort_value_for(H::screen_inputs(cx)),
             listing.sorts().get(listing.sort_index()).map(|sort| sort.key.as_str()));
         // The rows' pitch changes with the value lines (60 <-> 40 px) under a grid that is already
         // laid out and held at a scroll of its own: not a first layout, a restore still to be
@@ -1036,14 +1039,15 @@ impl LibraryScreen {
             }
             Listing::All => {
                 if self.buried || !self.live { return; }
-                if self.listed != LibraryType::Collections {
+                // our grid lists films or shows only
+                if if OURS { self.listed == LibraryType::Primary } else { self.listed != LibraryType::Collections } {
                     // Back on its own type: the loan is repaid.
                     self.type_before_collections = None;
                     return;
                 }
                 if self.pending.grid().is_some() { return; }
                 let kind = self.kind;
-                let back = self.type_before_collections
+                let back = self.type_before_collections.filter(|_| !OURS)
                     .filter(|back| LibraryType::offered(kind).contains(back) && *back != LibraryType::Collections)
                     .unwrap_or(LibraryType::Primary);
                 self.request_type(back, cx, fx);
@@ -1066,6 +1070,15 @@ impl LibraryScreen {
             // The crumb's root link: back to the library page below.
             CRUMB_ROOT if self.listing == Listing::Collections => {
                 fx.push(Fx::App(AppFx::Content(crate::registry::ContentReq::Back)));
+                return Handled::Yes;
+            }
+            SORTFILTER if self.our_bar() => { self.open_menu(crate::registry::LibraryMenuKind::Sort, elem, cx, fx); return Handled::Yes; }
+            FILTER if OURS => { self.open_menu(crate::registry::LibraryMenuKind::Filter, elem, cx, fx); return Handled::Yes; }
+            SHUFFLE if OURS => {
+                if let Some(target) = self.address(cx).filter(|_| H::listing(cx).total() > 0) {
+                    self.shuffling = Some(shuffles(H::listing(cx)));
+                    self.store(target, LibraryWork::Shuffle, fx);
+                }
                 return Handled::Yes;
             }
             SORTFILTER => { self.open_menu(crate::registry::LibraryMenuKind::SortFilter, elem, cx, fx); return Handled::Yes; }
@@ -1158,6 +1171,7 @@ impl LibraryScreen {
             GridAction::Unwatched { desired } => plx_data::stores::browse::QueryEdit::Unwatched(desired),
             GridAction::Genre { id } => plx_data::stores::browse::QueryEdit::Genre(id),
             GridAction::LibraryType(kind) => plx_data::stores::browse::QueryEdit::LibraryType(kind),
+            GridAction::Plx(edit) => plx_data::stores::browse::QueryEdit::Plx(edit),
         }));
         if let Some(target) = selected {
             let query = query.filter(|(address, _)| *address == target).map(|(_, edit)| edit);
@@ -1216,7 +1230,7 @@ impl LibraryScreen {
                     // The scripted single-purpose menus hang off the one control that replaced them.
                     Kind::Type | Kind::Sort | Kind::Filter | Kind::SortFilter => SORTFILTER,
                     Kind::Sources if self.libraries.iter().any(|(elem, _)| *elem == MORE) => MORE,
-                    Kind::Sources | Kind::Genre => return Handled::No,
+                    Kind::Sources | Kind::Genre | Kind::Country | Kind::Language | Kind::Critic | Kind::Audience => return Handled::No,
                 };
                 self.open_menu(kind, anchor, cx, fx);
                 return Handled::Yes;
@@ -1322,6 +1336,8 @@ impl LibraryScreen {
         let focus = cx.focus.current.filter(|key| key.entry == self.entry);
         let step = self.with_regions(|regions| {
             let at = focus.and_then(|key| regions.region_of(key.elem, <Self as Focusable<H>>::group_of(self, &key.elem, cx)));
+            // ours: from the letters to the posters, from anywhere else to the rows
+            if OURS && at != Some(plx_ui::page_regions::Region::Rail) { return BackStep::Leave; }
             regions.back(at, self.scroll_target > 0.5)
         });
         match step {
@@ -1401,6 +1417,7 @@ impl LibraryScreen {
             }
             ScreenEvent::WillLeave(leave) => {
                 if matches!(leave, plx_machine::machine::Leave::Deeper) { self.buried = true; }
+                self.shuffling = None;
                 self.save_cursor(cx, fx);
                 self.flush(fx);
                 if matches!(leave, plx_machine::machine::Leave::ForGood) { self.end_visit(cx, fx); }
@@ -1417,6 +1434,7 @@ impl LibraryScreen {
                     QueryEdit::Unwatched(desired) => GridAction::Unwatched { desired: *desired },
                     QueryEdit::Genre(id) => GridAction::Genre { id: id.clone() },
                     QueryEdit::LibraryType(kind) => GridAction::LibraryType(*kind),
+                    QueryEdit::Plx(edit) => GridAction::Plx(edit.clone()),
                 };
                 if matches!(&action, GridAction::Unwatched { desired } if *desired == H::listing(cx).unwatched())
                     && self.pending.section().is_none() && self.address(cx) == Some(target)
@@ -1492,6 +1510,7 @@ impl LibraryScreen {
             }
             ScreenEvent::Tick(tick) => {
                 self.seat_wanted = None;
+                self.play_shuffled(cx, fx);
                 let header_before = self.header.key();
                 self.sync(cx);
                 // The Collections count (or any other header input) landed this frame.
@@ -1545,7 +1564,9 @@ impl LibraryScreen {
                     // fade or the held image of a route dip (the page arrives in its first poster).
                     // A page that returns is not put to sleep (`Grid::dormant`).
                     self.pair.detail.dormant(self.page_fade.is_arriving() || cx.page_image.is_held());
-                    self.handoff.step(dt, self.scroll.pos, self.scroll_target, self.layout.grid_pitch(), self.capsule_wanted());
+                    // ours: the bar and the tabs stand still, so nothing is handed off
+                    let (at, to) = if OURS { (0.0, 0.0) } else { (self.scroll.pos, self.scroll_target) };
+                    self.handoff.step(dt, at, to, self.layout.grid_pitch(), self.capsule_wanted());
                     // The grid steps its pop and bands. A content landing that moved the focused
                     // element's row (`Landed`) comes back as the document shift that keeps the
                     // tile where it was on screen; the scroll and its target both take it, so the
@@ -1669,7 +1690,8 @@ impl<H: LibraryLike> Focusable<H> for LibraryScreen {
         if self.plaintext_alert.groups(out) { return; }
         // The header row: the favorite names, Library options and the controls, or the
         // crumb and Sort. One group, declared by the shared `HeaderFocus`.
-        out.extend(self.header_focus().and_then(|focus| focus.group_spec()));
+        out.extend(self.header_focus().and_then(|focus| focus.group_spec())
+            .map(|spec| if OURS { GroupSpec { seat: plx_ui::page_regions::CONTENT_HEAD_SEAT, ..spec } } else { spec }));
         if self.readout == Readout::Failed {
             if let Some(rect) = self.status_rect(cx) {
                 out.push(GroupSpec { edge: [EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop, EdgeRule::Stop],
@@ -1741,6 +1763,7 @@ impl<H: LibraryLike> Focusable<H> for LibraryScreen {
         // The first way into the header from below lands on the library on view (else the stop
         // nearest the key); once the reader has been on the row, the engine's remembered seat (the
         // last control used) wins first. That rule is the shared row's, not this page's.
+        if group == LIBRARY_GROUP && self.our_bar() { return self.key(SORTFILTER); }
         if group == LIBRARY_GROUP {
             return self.header_focus().map_or_else(|| self.key(plx_ui::dispatch::STRIP_BASE), |focus| focus.seat(from));
         }
@@ -1794,6 +1817,23 @@ impl LibraryScreen {
 fn content_clip() -> Rect {
     Rect::new(0.0, plx_ui::widgets::TOP_BAR_BOTTOM, SCR_W, SCR_H - plx_ui::widgets::TOP_BAR_BOTTOM)
 }
+/// PlxTizen fork: how many shuffled queues the store has made for this listing.
+fn shuffles(listing: plx_data::stores::browse::ListingView<'_>) -> u32 {
+    listing.plx().and_then(|plx| plx.shuffled.as_ref()).map_or(0, |(count, ..)| *count)
+}
+
+impl LibraryScreen {
+    /// PlxTizen fork: play the queue Shuffle asked for, once the store has it.
+    fn play_shuffled<H: LibraryLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        let listing = H::listing(cx);
+        if self.shuffling.is_none_or(|before| before == shuffles(listing)) { return; }
+        self.shuffling = None;
+        if let (Some(id), Some((_, queue, rk))) = (listing.id(), listing.plx().and_then(|plx| plx.shuffled.clone())) {
+            if queue > 0 { fx.push(Fx::App(AppFx::Library(LibraryReq::Shuffle { sid: id.sid, rk, queue }))); }
+        }
+    }
+}
+
 fn row_group(id: GroupId, len: usize, extent: Rect, elem: ElemKind) -> GroupSpec {
     GroupSpec { id, kind: GroupKind::Row { wrap: false }, seat: Seat::Remembered,
         reachable: AxisMask::VERTICAL, edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop], extent, len, elem }

@@ -37,6 +37,8 @@ pub(super) enum GridAction {
     Unwatched { desired: bool },
     Genre { id: Option<String> },
     LibraryType(plx_data::browse::LibraryType),
+    /// PlxTizen fork: one of our own filters.
+    Plx(plx_data::browse::plx_terms::PlxEdit),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -97,6 +99,7 @@ impl plx_machine::machine::LogicalState for PendingTransactions {
                 GridAction::Unwatched { desired } => { c.u32(1).bool(*desired); }
                 GridAction::Genre { id } => { c.u32(2).option(id.as_deref(), |c, id| { c.str(id); }); }
                 GridAction::LibraryType(kind) => { c.u32(3).u32(kind.code()); }
+                GridAction::Plx(edit) => { c.u32(4).str(&format!("{edit:?}")); }
             }
         });
     }
