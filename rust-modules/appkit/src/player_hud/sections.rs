@@ -109,7 +109,7 @@ pub(super) fn image(f: &Frame<'_>, q: Painter, rect: Rect, bind: &str, radius: f
 }
 
 /// The shared still image path for an image declared inside a chapter template.
-pub(super) fn still(q: Painter, rect: Rect, radius: f32, sid: u16, key: &str, reason: plx_ui::placeholder::Reason) {
+pub(crate) fn still(q: Painter, rect: Rect, radius: f32, sid: u16, key: &str, reason: plx_ui::placeholder::Reason) {
     let (t, tw, th) = if key.is_empty() { (0, 0.0, 0.0) } else { resolve_tex_wh_on(sid, key, 480, 270, 0) };
     if t != 0 {
         q.tex_uv(t, rect.cover_uv(tw, th, plx_ui::Crop::Centre), rect, radius, theme::TINT_WHITE);

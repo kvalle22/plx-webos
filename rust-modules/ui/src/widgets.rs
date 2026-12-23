@@ -9106,10 +9106,20 @@ fn control_rim(
     focused: bool,
     ground: ControlGround,
 ) {
-    let (rim, top, w) = control_rim_spec(focused, ground);
+    let (mut rim, mut top, w) = control_rim_spec(focused, ground);
+    // PlxTizen fork: our glass has no line round it, focused or not, and floats on a soft shadow
+    let (mut top_face, mut body_face) = (top_face, body_face);
+    if crate::plx_look::GLASS {
+        (rim, top) = ([0.0; 4], 0.0);
+        crate::plx_widgets::glass_shadow(p, r);
+        // a caller's own flat plate (a tab pill, a heading's pill) at rest is glass too
+        if !focused && top_face == body_face && top_face == ground.idle_fill() {
+            (top_face, body_face) = (crate::plx_look::GLASS_TOP, crate::plx_look::GLASS_FOOT);
+        }
+    }
     // the ÉTLIV — light spilling inward off that line. It belongs to the one edge that is a STATE,
     // so it arrives and leaves with it.
-    let glow = (focused && ground == ControlGround::Unkeyed)
+    let glow = (focused && ground == ControlGround::Unkeyed && !crate::plx_look::GLASS)
         .then_some(theme::CONTROL_RIM_FOCUS_UNKEYED_GLOW);
     p.face_rimmed(
         r,
@@ -9229,6 +9239,11 @@ impl ControlStyle {
             ink,
             spent,
         };
+        // PlxTizen fork: at rest every button is our glass, over a page or over the film
+        if crate::plx_look::GLASS && !focused && matches!(self, ControlStyle::Accent | ControlStyle::Keyline) {
+            let spent = if ground.is_video() { theme::CONTROL_SPENT_FILL } else { palette.spent };
+            return ControlFace { top: crate::plx_look::GLASS_TOP, body: crate::plx_look::GLASS_FOOT, ink: theme::CONTROL_IDLE_INK, spent };
+        }
         match self {
             ControlStyle::Accent if ground.is_video() && focused => {
                 flat(theme::ACCENT, theme::ACCENT_INK, theme::CONTROL_SPENT_FILL)

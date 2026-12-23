@@ -20,11 +20,19 @@ const N_ACTIONS: usize = 2;
 /// itself otherwise. What the Info card's second action opens, and what the `go_to_detail`
 /// command opens and is enabled by. `None` when nothing playing has one.
 pub fn detail_rk<'a>(meta: metadata::MetadataView<'a>) -> Option<&'a str> {
+    // PlxTizen fork: our button opens the EPISODE's page (its links go on to the show and the season)
+    if let Some(p) = our_episode(meta) { return Some(p.rk.as_str()); }
     meta.now_playing()
         .map(|n| n.detail_rk.as_str())
         .filter(|s| !s.is_empty())
         .or_else(|| meta.current().map(|d| d.rk.as_str()))
         .filter(|s| !s.is_empty())
+}
+
+/// PlxTizen fork: the playing episode, whose page our Info button opens.
+fn our_episode(meta: metadata::MetadataView<'_>) -> Option<&metadata::PlayingItem> {
+    if !plx_ui::plx_look::GLASS || !meta.now_playing().is_some_and(|n| n.is_real_episode) { return None; }
+    meta.playing().filter(|p| !p.rk.is_empty())
 }
 
 /// whether the playing item is an episode (→ "Go to Show") rather than a movie ("Go to Movie").
@@ -42,7 +50,9 @@ fn is_episode(meta: metadata::MetadataView<'_>) -> bool {
 pub(crate) fn actions(meta: metadata::MetadataView<'_>) -> [&'static str; 2] {
     [
         plx_os::i18n::msg::widgets_info_from_beginning(),
-        if is_episode(meta) {
+        if our_episode(meta).is_some() {
+            plx_ui::plx_look::player::words::go_to_episode()
+        } else if is_episode(meta) {
             plx_os::i18n::msg::widgets_info_go_show()
         } else {
             plx_os::i18n::msg::widgets_info_go_movie()

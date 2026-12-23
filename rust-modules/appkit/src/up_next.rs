@@ -287,6 +287,46 @@ pub fn layout_at(anchor: crate::player_hud::geometry::RowAnchor, next_w: f32, cr
     }
 }
 
+/// **PlxTizen fork: our card** (`.upnext`): the picture, "UP NEXT", the title and its code, then Play now over Cancel. The
+/// caption's rect is the three lines'.
+pub fn our_card() -> Layout {
+    use plx_ui::plx_look::player::{CARD_BTN_H, CARD_FOOT, CARD_PAD, CARD_STILL_H, CARD_W, CARD_X};
+    let (x, w) = (CARD_X + CARD_PAD, CARD_W - 2.0 * CARD_PAD);
+    let credits = Rect::new(x, CARD_FOOT - CARD_PAD - CARD_BTN_H, w, CARD_BTN_H);
+    let next = Rect::new(x, credits.y - 10.8 - CARD_BTN_H, w, CARD_BTN_H);
+    let caption = Rect::new(x, next.y - 17.3 - 94.0, w, 94.0);
+    Layout { still: Rect::new(x, caption.y - 15.1 - CARD_STILL_H, w, CARD_STILL_H), caption, credits, next }
+}
+
+/// [`draw_over`] for our card.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_our_card(ps: &plx_media::route::PlaybackSession, l: &Layout, timer: CountdownView,
+    p: Painter, focused: bool, btn: c_int, measure: &dyn plx_machine::machine::Measure) -> bool {
+    use plx_ui::plx_look::player::{words, CARD_FILL, CARD_FOOT, CARD_PAD, CARD_W, CARD_X};
+    let Some(u) = plx_media::route::up_next(ps) else { return false };
+    let top = l.still.y - CARD_PAD;
+    let card = Rect::new(CARD_X, top, CARD_W, CARD_FOOT - top);
+    p.shadow_outside(card, 21.6, 43.0, 16.0, theme::with_a(theme::CARD_SHADOW, 0.5));
+    p.rrect(card, 21.6, 21.6, CARD_FILL);
+    let sid = plx_media::route::item_sid(plx_media::route::cur_sid(ps)).raw();
+    crate::player_hud::sections::still(p, l.still, 13.0, sid, &u.thumb, plx_ui::placeholder::Reason::CardGround);
+    let code = if u.season > 0 || u.index > 0 { format!("S{} · E{}", u.season, u.index) } else { String::new() };
+    let soft = |a: f32| [1.0, 1.0, 1.0, a];
+    for (text, dy, size, ink, bold) in [(words::up_next(), 0.0, 22, soft(0.7), false), (u.ep_title.as_str(), 27.0, 30, soft(1.0), true), (code.as_str(), 66.0, 24, soft(0.75), false)] {
+        let (run, _) = measure.fit_line_measured(text, l.caption.w, size, bold);
+        p.text(run.as_ptr(), l.caption.x, l.caption.y + dy, size, ink, 0, i32::from(bold));
+    }
+    if timer.remaining_ms.is_some() && !plx_machine::motion::phase_clocks_held() { plx_machine::motion::report::note_motion(); }
+    let play = words::play_now(timer.remaining_ms.map(|left| i64::from(left.div_ceil(1000))));
+    for (text, r, i) in [(play.as_str(), l.next, BTN_NEXT), (words::cancel(), l.credits, BTN_CREDITS)] {
+        let Ok(text) = CString::new(text) else { return false };
+        // no focus zoom: it is as wide as the card
+        Button::new(text.as_ptr(), theme::size::BODY, r).focused(focused && btn == i).ground(ControlGround::Unkeyed)
+            .draw(&Env::inert(), p);
+    }
+    p.opacity() >= 0.5
+}
+
 /// The caption — `"Up Next · S2, E4 · Laura"`. PRIMARY and bold, not secondary: it sits at y≈760
 /// where the HUD scrim is only ~0.28, so over a bright end card a secondary grey measures ~1.3:1 —
 /// invisible. It is also the only thing distinguishing this episode's ID from the now-playing one

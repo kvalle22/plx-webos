@@ -972,6 +972,21 @@ impl Compiled {
         self.end_time
     }
 
+    /// PlxTizen fork: our Up Next is a card with its two buttons stacked, which the format cannot say. Called once, on the
+    /// compile's result, before anyone reads a rect.
+    pub fn place_our_card(&mut self) {
+        if !self.plx() { return; }
+        let ours = crate::up_next::our_card();
+        let ours = UpNextRects { still: Some(ours.still), caption: Some(ours.caption), credits: ours.credits, next: ours.next };
+        for state in &mut self.states {
+            let mut has = false;
+            for op in &mut state.ops {
+                if let DrawOp::UpNext { rects, .. } = op { *rects = ours; has = true; }
+            }
+            if has { state.standin.up_next = Some(ours); }
+        }
+    }
+
     /// PlxTizen fork: is this our own package? Its title line has a height no other's has ([`TITLE_LEAD`]).
     ///
     /// [`TITLE_LEAD`]: plx_ui::plx_look::player::TITLE_LEAD

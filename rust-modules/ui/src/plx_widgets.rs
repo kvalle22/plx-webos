@@ -2,6 +2,20 @@
 use crate::{icons::Svg, theme, Painter, Rect};
 use plx_machine::machine::Measure;
 
+/// Our glass (`plx_look::GLASS_TOP`) on a round or pill shaped button at rest; `on`: the chosen one of a set.
+pub fn glass(p: Painter, r: Rect, on: bool) {
+    use crate::plx_look::{GLASS_FOOT, GLASS_ON_FOOT, GLASS_ON_TOP, GLASS_TOP};
+    glass_shadow(p, r);
+    let (top, foot) = if on { (GLASS_ON_TOP, GLASS_ON_FOOT) } else { (GLASS_TOP, GLASS_FOOT) };
+    p.face_rimmed(r, r.h * 0.5, None, top, foot, [0.0; 4], 0.0, 0.0, None);
+}
+
+/// The glass's shadow, outside the shape only: the glass is see-through.
+pub fn glass_shadow(p: Painter, r: Rect) {
+    let (dy, blur, a) = crate::plx_look::GLASS_SHADOW;
+    p.shadow_outside(r, r.h * 0.5, blur, dy, theme::with_a(theme::CARD_SHADOW, a));
+}
+
 /// The pill of the grid's bar, the person page's switch and the seasons (style.css `.lib-pill`): `Label · value ⌄`.
 pub struct Pill<'a> {
     /// The words before the dot, or the whole pill when there is no value.
@@ -55,7 +69,7 @@ impl Pill<'_> {
         let r = Rect::new(x, y, self.width_at(size, mark, measure), PILL_H);
         let (ground, ink, strong) = if focused { (crate::plx_look::FOCUS_FILL, crate::plx_look::FOCUS_INK, crate::plx_look::FOCUS_INK) }
             else { ([1.0, 1.0, 1.0, if on { 0.24 } else { 0.07 }], [1.0, 1.0, 1.0, if on { 1.0 } else { 0.82 }], [1.0; 4]) };
-        p.rrect(r, PILL_H * 0.5, PILL_H * 0.5, ground);
+        if focused { p.rrect(r, PILL_H * 0.5, PILL_H * 0.5, ground) } else { glass(p, r, on) }
         let y = plx_gfx::text::text_vcenter_y(size.text, 0, r.cy());
         let mut at = r.x + size.left;
         if let Some(mark) = mark {

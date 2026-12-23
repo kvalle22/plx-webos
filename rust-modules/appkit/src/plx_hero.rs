@@ -234,7 +234,7 @@ pub fn draw_button_with(p: Painter, r: Rect, label: &str, focused: bool, on: boo
         mark(p, glyph(r.x + 30.2), if on { look::AMBER } else { look::FOCUS_INK });
         run(p, label, r.x + 30.2 + BTN_ICON + 15.1, r.y, r.h, BTN_SIZE, look::FOCUS_INK, false, measure);
     } else {
-        p.rring(r, r2, 2.7, white(0.45));
+        plx_ui::plx_widgets::glass(p, r, false);
         mark(p, glyph(r.cx() - BTN_ICON * 0.5), if on { look::AMBER } else { WHITE });
     }
 }
@@ -256,8 +256,7 @@ pub fn draw_link(p: Painter, r: Rect, icon: Icon, label: &str, focused: bool, me
     if focused {
         p.rrect(r, rad, rad, look::FOCUS_FILL);
     } else {
-        p.rrect(r, rad, rad, [0.078, 0.078, 0.118, 0.3]);
-        p.rring(r, rad, 2.2, white(0.4));
+        plx_ui::plx_widgets::glass(p, r, false);
     }
     icons::draw(p, icon, Rect::new(r.x + LINK_PAD, r.cy() - LINK_ICON * 0.5, LINK_ICON, LINK_ICON), ink);
     run(p, label, r.x + LINK_PAD + LINK_ICON + LINK_ICON_GAP, r.y, r.h, LINK_SIZE, ink, true, measure);

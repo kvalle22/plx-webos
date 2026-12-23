@@ -298,6 +298,13 @@ impl PlayerScreen {
     /// `false` leaves the key to the engine (Up off the strip lands on Info, which puts it away: `FocusMoved`).
     fn strip_key<H: PlayerLike + crate::registry::MetadataLike>(&mut self, down: bool, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> bool {
         if !self.compiled.plx() || !self.hud.visible_at_press || player_hud::readout_owns_frame(self.busy) { return false; }
+        if self.hud.nav.focus == GROUP_ROW && self.eff_slot().is_up_next_pair() {
+            // our card's buttons stand one over the other, and it keeps the focus until it is answered
+            self.park_on(player_hud::control_elem(if down { up_next::BTN_CREDITS } else { up_next::BTN_NEXT }), fx);
+            self.hud.extend(cx.tick.ms, input::HUD_LINGER_MS);
+            self.publish();
+            return true;
+        }
         let has_chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
         let to = match (self.hud.nav.focus, down) {
             (GROUP_TABS, true) if !self.hud.sections.any() && self.strip_here(H::metadata(cx)) => {

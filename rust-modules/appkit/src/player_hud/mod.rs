@@ -35,7 +35,7 @@ pub mod model;
 pub mod motion;
 pub mod render;
 pub mod seek_jump;
-mod sections;
+pub(crate) mod sections;
 pub mod state;
 pub mod strip;
 pub mod travel;

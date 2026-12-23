@@ -14,6 +14,18 @@ pub mod social;
 pub mod themes;
 pub mod title;
 
+/// **Our glass** on every button at rest (`style.css` `.glass`, plx-tizen docs/BUGS.md F-075): a tint lighter at the top
+/// and a soft shadow, and no line round it, where Plyn draws a white edge. Off in tests, which grade Plyn's faces.
+pub const GLASS: bool = !cfg!(any(test, feature = "test-support"));
+/// `linear-gradient(white 24%, 8%, 3%)` over `rgba(22, 22, 32, .3)`, flattened into its two ends.
+pub const GLASS_TOP: [f32; 4] = [0.529, 0.529, 0.549, 0.454];
+pub const GLASS_FOOT: [f32; 4] = [0.144, 0.144, 0.181, 0.314];
+/// The chosen one of a set (`.nav-item.current`).
+pub const GLASS_ON_TOP: [f32; 4] = [1.0, 1.0, 1.0, 0.36];
+pub const GLASS_ON_FOOT: [f32; 4] = [1.0, 1.0, 1.0, 0.14];
+/// Its shadow: how far down, how soft, how dark.
+pub const GLASS_SHADOW: (f32, f32, f32) = (8.6, 26.0, 0.35);
+
 /// The clock at the top bar's right end. The Samsung app has none (LG-PLAN §2).
 pub const TOP_BAR_CLOCK: bool = false;
 /// The "Hold [OK] for options" capsule. The Samsung app has none (LG-PLAN §3.13, the user).

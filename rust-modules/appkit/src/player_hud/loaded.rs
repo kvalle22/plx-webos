@@ -55,7 +55,9 @@ pub fn load(bytes: &[u8], app_version: &str, cx: &LocaleContext, measure: &dyn M
 pub fn load_verified(package: &VerifiedPackage, app_version: &str, cx: &LocaleContext, measure: &dyn Measure) -> LoadedHud {
     let language = cx.language();
     let key = CompileKey { sha256: package.sha256(), app_version: app_version.to_owned(), lang: language.tag().to_owned() };
-    LoadedHud { key, language, compiled: Arc::new(compile(package.hud(), measure, CompileCtx { labels: AppLabels::in_language(cx) })) }
+    let mut compiled = compile(package.hud(), measure, CompileCtx { labels: AppLabels::in_language(cx) });
+    compiled.place_our_card();
+    LoadedHud { key, language, compiled: Arc::new(compiled) }
 }
 
 /// **Does the package answer every frame the transport can be in?** For each slot the control row can hold

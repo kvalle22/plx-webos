@@ -617,7 +617,7 @@ fn walk<H: Host>(
                         let timer = if matches!(f.slot, ControlSlot::AutomaticUpNext(_)) {
                             up_next::CountdownView::automatic(f.model.skip_progress)
                         } else { f.up.view(f.now) };
-                        offer_drawn |= up_next::draw_over(f.ps, &layout, decor, look, row, timer, q, f.focus == GROUP_ROW, f.btn, f.measure, f.press);
+                        offer_drawn |= if compiled.plx() { up_next::draw_our_card(f.ps, &layout, timer, q, f.focus == GROUP_ROW, f.btn, f.measure) } else { up_next::draw_over(f.ps, &layout, decor, look, row, timer, q, f.focus == GROUP_ROW, f.btn, f.measure, f.press) };
                     }
                 }
                 DrawOp::SkipPill { rects, watch } => {

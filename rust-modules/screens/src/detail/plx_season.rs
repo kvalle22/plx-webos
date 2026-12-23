@@ -280,9 +280,8 @@ impl DetailScreen {
         for (i, (r, s)) in self.tab_rects(d, measure).into_iter().zip(&d.seasons).enumerate() {
             if r.x > plx_ui::consts::SCR_W || r.x + r.w < 0.0 { continue }
             let (current, on) = (i == d.cur_season, focus == Some(Located::Season(i)));
-            let (ground, ink) = if on { (look::FOCUS_FILL, look::FOCUS_INK) }
-                else { ([1.0, 1.0, 1.0, if current { 0.2 } else { 0.08 }], [1.0, 1.0, 1.0, if current { 1.0 } else { 0.85 }]) };
-            p.rrect(r, TAB_H * 0.5, TAB_H * 0.5, ground);
+            let ink = if on { look::FOCUS_INK } else { [1.0, 1.0, 1.0, if current { 1.0 } else { 0.85 }] };
+            if on { p.rrect(r, TAB_H * 0.5, TAB_H * 0.5, look::FOCUS_FILL) } else { plx_ui::plx_widgets::glass(p, r, current) }
             line(p, &plx_ui::fmt::season_identity(s.index, &s.title), r.x + TAB_PAD, r.y, r.h, TAB_SIZE, ink, current, measure);
         }
 

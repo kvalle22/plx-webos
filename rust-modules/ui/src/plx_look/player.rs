@@ -34,3 +34,23 @@ pub const HOLD_TIMES: i64 = 4;
 pub const EPISODES: usize = 24;
 /// The row's two names ("Chapters" is Plyn's own word).
 pub fn episodes() -> &'static str { super::library::words::pick("Episodes", "Episodios") }
+
+/// The Up Next card (`.upnext`), its foot where it stands clear of the timeline, and what is in it.
+pub const CARD_W: f32 = 499.2;
+pub const CARD_X: f32 = 1344.0;
+pub const CARD_FOOT: f32 = 712.8;
+pub const CARD_PAD: f32 = 17.3;
+pub const CARD_STILL_H: f32 = 241.9;
+pub const CARD_BTN_H: f32 = 55.0;
+pub const CARD_FILL: [f32; 4] = [0.196, 0.188, 0.22, 0.93];
+pub mod words {
+    use crate::plx_look::library::words::pick;
+    pub fn up_next() -> &'static str { pick("UP NEXT", "A CONTINUACIÓN") }
+    pub fn play_now(left: Option<i64>) -> String {
+        let now = pick("Play now", "Reproducir ahora");
+        left.map_or_else(|| now.to_owned(), |n| format!("{now} · {n}"))
+    }
+    pub fn cancel() -> &'static str { pick("Cancel", "Cancelar") }
+    pub fn go_to_episode() -> &'static str { pick("Go to Episode", "Ir al episodio") }
+    pub fn transcode() -> &'static str { pick("Transcode", "Transcodificar") }
+}
