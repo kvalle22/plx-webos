@@ -483,18 +483,16 @@ fn back_dismisses_more_at_the_root_and_pops_the_quality_page_first() {
 }
 
 /// **`open_more {page: speed}` is an address the overlay honours**: the `…` popover mounts on its
-/// Speed page, the way the failure read-out's recovery mounts it on Quality, and BACK pops to the
-/// root before it dismisses.
+/// speeds. PlxTizen fork: they are a menu of their own there, so BACK closes it (Plyn's went up to the root).
 #[test]
 fn the_more_popover_mounts_on_the_speed_page_when_addressed_to_it() {
     plx_media::speed_audio::force_speed_decoder_for_test(true); // a host test loads no FFmpeg
     let ps = plx_media::route::PlaybackSession::IDLE;
     let meta = plx_data::stores::metadata::MetadataStore::default();
     let mut page = PlayerOverlayScreen::new(&ps, meta.view(), ENTRY, OverlayKind::More { page: Some(MorePage::Speed) });
-    assert_eq!(more_page(&page), Some(MorePage::Speed));
-    let (_, reqs, dismissed) = press(&mut page, 0, WCODE_BACK, Edge::Down);
-    assert!(only_hud(&reqs) && !dismissed, "BACK on the Speed page only pops it: {reqs:?}");
-    assert_eq!(more_page(&page), None);
+    assert_eq!(more_page(&page), None, "no page over a root");
+    let (_, _, dismissed) = press(&mut page, 0, WCODE_BACK, Edge::Down);
+    assert!(dismissed, "BACK closes it");
 }
 
 /// **A folded row that starts a title names it** (`more.fold.previous|next|from_beginning`, in `SUBJECT_BEARING`),

@@ -230,6 +230,8 @@ struct MoreCore {
     /// command's predicate holds for the item playing, which does not change under an open menu.
     folded: Vec<FoldedRow>,
     room: Option<String>,
+    /// PlxTizen fork: the speeds are the whole menu ([`ours_alone`]).
+    only_speed: bool,
 }
 
 /// **The tallest page this menu shows with app-owned rows** — the Quality page, its title band,
@@ -438,9 +440,9 @@ fn root_form(
 
 /// The Speed PAGE: one checked row per offered speed (Plex Web's seven, in its order, less any this
 /// source cannot play — `player::speed_offer`), the current one checked.
-fn speed_form(ps: &plx_media::route::PlaybackSession, speed: i32, speeds: &[i32]) -> MoreForm {
+fn speed_form(ps: &plx_media::route::PlaybackSession, speed: i32, speeds: &[i32], head: &str) -> MoreForm {
     let sec = speeds.iter().map(|r| Action::SetSpeed(*r)).fold(
-        FormSection::new(""),
+        FormSection::new(head),
         |sec, a| sec.choice(MoreRow::Act(a), a, row_for(ps, a), |id| *id == MoreRow::Act(Action::SetSpeed(speed))),
     );
     Form::new().section(sec)
@@ -504,6 +506,12 @@ fn quality_form(
     Form::new().section(sec)
 }
 
+/// PlxTizen fork: our Speed button opens the speeds as a menu of their own (`src/ui/player.ts`), so BACK closes it instead
+/// of going up to the ⋯ menu the viewer never opened.
+fn ours_alone(page: MorePage) -> bool {
+    plx_ui::plx_look::player::HUD && page == MorePage::Speed
+}
+
 impl MoreCore {
     /// **The page builder of the one menu component** ([`plx_ui::menu::Build`]): `None` asks for the root. A page that
     /// is not offered for this playback (Quality under Force Direct Play or with an empty ladder, Speed when the playback
@@ -511,13 +519,17 @@ impl MoreCore {
     /// it back to the root ([`Event::Refresh`]).
     fn build(&self, ps: &plx_media::route::PlaybackSession, page: Option<MorePage>) -> Option<Page<MoreRow, Action, MorePage>> {
         match page {
+            None if self.only_speed && self.speeds.len() > 1 => Some(
+                Page::root(speed_form(ps, self.speed, &self.speeds, &MorePage::Speed.title()))
+                    .initial(Some(MoreRow::Act(Action::SetSpeed(self.speed)))),
+            ),
             None => Some(Page::root(root_form(ps, &self.rows, self.forced, self.current, self.speed, &self.speeds, &self.folded, self.room.as_deref()))),
             Some(MorePage::Quality) => quality_offered(&self.rows, self.forced).then(|| {
                 Page::new(quality_form(ps, &self.rows, self.current), MorePage::Quality.title())
                     .initial(Some(MoreRow::Act(Action::SetQuality(self.current))))
             }),
             Some(MorePage::Speed) => (self.speeds.len() > 1).then(|| {
-                Page::new(speed_form(ps, self.speed, &self.speeds), MorePage::Speed.title())
+                Page::new(speed_form(ps, self.speed, &self.speeds, ""), MorePage::Speed.title())
                     .initial(Some(MoreRow::Act(Action::SetSpeed(self.speed))))
             }),
         }
@@ -548,6 +560,7 @@ impl MoreMenuState {
         folded: Vec<FoldedRow>,
         current: plx_media::route::Quality,
         anchor: Rect,
+        only_speed: bool,
     ) -> Self {
         let forced = quality_withheld(ps);
         let rows = rows_for(forced);
@@ -555,7 +568,7 @@ impl MoreMenuState {
         let speeds = plx_media::player::speed_offer(ps);
         // a short action list: BODY labels, like the profile menu
         let mut menu = Menu::new(host(anchor, folded.len()), Class::Action, plx_ui::table_screen::BAND_BASE);
-        let core = MoreCore { rows, forced, current, speed, speeds, folded, room: None };
+        let core = MoreCore { rows, forced, current, speed, speeds, folded, room: None, only_speed };
         menu.step(Event::ReplaceRoot { slide: None }, &mut |p| core.build(ps, p));
         let mut st = MoreMenuState { core, menu };
         // A page entry opens straight on that page, no slide. Quality (the failure screen's OK)
@@ -683,13 +696,13 @@ impl MoreMenuState {
     /// row. A page that is not offered for this playback (Quality under Force Direct Play, Speed
     /// when the playback takes only one) opens the root instead.
     pub fn new_on(ps: &plx_media::route::PlaybackSession, page: Option<MorePage>) -> Self {
-        Self::open_focused(ps, page, Vec::new(), plx_media::route::Quality::Original, crate::player_hud::classic::ctrl_row_hit_rect())
+        Self::open_focused(ps, page, Vec::new(), plx_media::route::Quality::Original, crate::player_hud::classic::ctrl_row_hit_rect(), false)
     }
 
     /// [`Self::new_on`] with the folded rows ([`folded_rows`]) listed on the root between Speed and Options.
     /// A page opened directly still pops to that root, so its folded rows are there on BACK.
     pub fn new_folded(ps: &plx_media::route::PlaybackSession, page: Option<MorePage>, folded: Vec<FoldedRow>) -> Self {
-        Self::open_focused(ps, page, folded, plx_media::route::Quality::Original, crate::player_hud::classic::ctrl_row_hit_rect())
+        Self::open_focused(ps, page, folded, plx_media::route::Quality::Original, crate::player_hud::classic::ctrl_row_hit_rect(), false)
     }
 
     /// Every row's focus key, in drawn order (for a test that walks the rows).
@@ -718,7 +731,8 @@ impl MoreMenuState {
         current: plx_media::route::Quality,
         anchor: Rect,
     ) -> Self {
-        Self::open_focused(ps, page, folded, current, anchor)
+        let alone = page.is_some_and(ours_alone);
+        Self::open_focused(ps, page.filter(|_| !alone), folded, current, anchor, alone)
     }
 
     pub fn update_with_quality(&mut self, dt: f32, measure: &dyn plx_machine::machine::Measure, ps: &plx_media::route::PlaybackSession, current: plx_media::route::Quality) {
@@ -1031,7 +1045,7 @@ mod tests {
     fn menu(forced: bool, current: plx_media::route::Quality) -> MoreMenuState {
         let ps = plx_media::route::PlaybackSession::default();
         let rows = rows_for(forced);
-        let core = MoreCore { room: None, rows, forced, current, speed: plx_media::player::RATE_NORMAL, speeds: plx_media::player::PLAY_RATES.to_vec(), folded: Vec::new() };
+        let core = MoreCore { only_speed: false, room: None, rows, forced, current, speed: plx_media::player::RATE_NORMAL, speeds: plx_media::player::PLAY_RATES.to_vec(), folded: Vec::new() };
         let mut menu = Menu::new(host(crate::player_hud::classic::ctrl_row_hit_rect(), 0), Class::Action, plx_ui::table_screen::BAND_BASE);
         menu.form_mut().set_or_open(root_form(&ps, &core.rows, forced, current, plx_media::player::RATE_NORMAL, &plx_media::player::PLAY_RATES, &[], None), None);
         MoreMenuState { core, menu }
@@ -1321,7 +1335,7 @@ mod tests {
         let ps = plx_media::route::PlaybackSession::default();
         let mut rows = rows_for(false);
         rows.reverse();
-        let core = MoreCore {
+        let core = MoreCore { only_speed: false,
             room: None,
             rows: rows.clone(),
             forced: false,
@@ -1692,7 +1706,7 @@ mod focus_tests {
 
     /// A menu showing `form`, with nothing else about it asked of a playback.
     fn menu_of(form: MoreTable) -> MoreMenuState {
-        let core = MoreCore {
+        let core = MoreCore { only_speed: false,
             room: None,
             rows: Vec::new(),
             forced: false,
@@ -1790,7 +1804,7 @@ mod focus_tests {
         assert_eq!(ids, ["rung.auto", "rung.p720"]);
         assert!(quality.iter().all(|(_, role)| *role == Role::Row), "a choice");
 
-        let page = projected(speed_form(&ps, rate, &speeds));
+        let page = projected(speed_form(&ps, rate, &speeds, ""));
         assert_eq!(page.len(), speeds.len());
         assert!(page.iter().any(|(id, _)| *id == format!("rate.{rate}")));
     }
@@ -2309,6 +2323,18 @@ mod folded_tests {
             assert!(st.focus_key(Action::Hud(command).key().0));
             assert_eq!(st.on_ok(&ps), Out::Picked(Action::Hud(command)), "{command:?}");
         }
+    }
+
+    /// PlxTizen fork: our Speed button's menu is the speeds alone, on the one that plays, and BACK closes it.
+    #[test]
+    fn our_speed_button_opens_a_menu_of_its_own() {
+        plx_media::speed_audio::force_speed_decoder_for_test(true); // a host test loads no FFmpeg
+        let ps = PlaybackSession::default();
+        let open = |page| MoreMenuState::new_folded_with_quality(&ps, page, Vec::new(), plx_media::route::Quality::Original, Rect::new(1500.0, 700.0, 300.0, 65.0));
+        let mut st = open(Some(MorePage::Speed));
+        assert_eq!((st.page(), st.sel_id()), (None, Some(MoreRow::Act(Action::SetSpeed(plx_media::player::RATE_NORMAL)))));
+        assert!(!st.pop(&ps), "nothing behind it to go back to");
+        assert_eq!(open(None).sel_id(), Some(MoreRow::OpenQuality), "the three dots are as they were");
     }
 
     /// **BACK from a page opened directly lands on the root with its folded rows**, as it lands on the root today:
