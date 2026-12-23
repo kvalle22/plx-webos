@@ -667,6 +667,9 @@ pub struct PlaybackSession {
     /// is a GL texture); that belongs to the overlay, and `apply_plan` deliberately warms only
     /// `up_next`'s.
     queue: Vec<plx_plex::plex::QueueRow>,
+    /// PlxTizen fork: the same rows behind an `Arc`, which the screens' copy of the session keeps (it has no `queue`):
+    /// the player's Episodes row reads them ([`super::queue_after`]).
+    queue_shown: Option<std::sync::Arc<[plx_plex::plex::QueueRow]>>,
     /// **This frame's millisecond stamp, mirrored from [`crate::player::machine::Player::now_ms`]**
     /// (spec §4.1), whose `set_now` is its ONLY writer — the loop calls it once per iteration from
     /// the same `fr.now` every other phase of the frame reads.
@@ -2184,6 +2187,7 @@ impl PlaybackSession {
         ctxline: [0; 96],
         up_next: None,
         queue: Vec::new(),
+        queue_shown: None,
         now_ms: 0,
         preview: false,
         resolved_as_preview: false,
@@ -2312,6 +2316,7 @@ impl PlaybackSession {
             up_next,
             now_ms,
             queue: _,
+            queue_shown,
             preview: _,
             resolved_as_preview,
             carried_link,
@@ -2416,6 +2421,7 @@ impl PlaybackSession {
             up_next: up_next.clone(),
             now_ms: *now_ms,
             queue: Vec::new(),
+            queue_shown: queue_shown.clone(),
             // A screen copy is not the live preview. The loop reads the real session.
             preview: false,
             resolved_as_preview: *resolved_as_preview,
@@ -7964,6 +7970,7 @@ pub fn swap_cur_sid_for_test(ps: &mut PlaybackSession, sid: ServerId) -> ServerI
 #[cfg(any(test, feature = "test-support"))]
 pub fn seed_queue_for_test(ps: &mut PlaybackSession, cur_rk: &str, rows: Vec<plx_plex::plex::QueueRow>, up_next: Option<UpNext>) {
     ps.cur_rk = cur_rk.to_owned();
+    ps.queue_shown = Some(rows.as_slice().into());
     ps.queue = rows;
     ps.up_next = up_next.map(std::sync::Arc::new);
 }
@@ -8064,6 +8071,7 @@ pub fn apply_refreshed_queue(
         .get(idx + 1)
         .and_then(up_next_of)
         .map(std::sync::Arc::new);
+    ps.queue_shown = Some(rows.as_slice().into());
     ps.queue = rows;
     true
 }
@@ -11931,6 +11939,11 @@ pub fn with_queue<R>(ps: &PlaybackSession, f: impl FnOnce(&[plx_plex::plex::Queu
     f(&ps.queue)
 }
 
+/// PlxTizen fork: [`with_queue`] for a reader that may hold a screen's copy of the session.
+pub(super) fn with_shown_queue<R>(ps: &PlaybackSession, f: impl FnOnce(&[plx_plex::plex::QueueRow]) -> R) -> R {
+    f(ps.queue_shown.as_deref().unwrap_or(&ps.queue))
+}
+
 /// Create a PlayQueue for `rk` so the session is a first-class, remote-controllable player and
 /// the timeline can carry a real playQueueItemID. Best-effort: on failure the timeline still
 /// works, just without the queue ids (and the player without an Up Next).
@@ -13325,6 +13338,7 @@ fn request_play_with_queue(
         // same reason and because a fresh `Vec` also hands their strings back to the allocator.
         s.up_next = None;
         s.queue = Vec::new();
+        s.queue_shown = None;
         s.pending_queue = queue
             .as_ref()
             .map(super::queue_navigation::QueueContinuation::pending_identity);
@@ -14504,6 +14518,7 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut plx_data::stores::metadata::M
             title,
             ctxline,
             up_next: plan.up_next.map(std::sync::Arc::new),
+            queue_shown: Some(plan.queue.as_slice().into()),
             queue: plan.queue,
             // The frame tick is the MACHINE's, not the plan's: a landing replaces the session's
             // contents and must not rewind the stamp `Player::set_now` wrote this iteration.

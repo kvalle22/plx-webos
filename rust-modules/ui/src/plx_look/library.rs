@@ -62,7 +62,7 @@ pub const ICON_SHUFFLE: &str = r##"<svg viewBox="0 0 24 24"><path d="M16 3h5v5M4
 
 /// Our words for these pages, English and Spanish (plx-tizen `src/i18n-es.ts`).
 pub mod words {
-    pub(super) fn pick(en: &'static str, es: &'static str) -> &'static str {
+    pub(crate) fn pick(en: &'static str, es: &'static str) -> &'static str {
         if plx_os::i18n::current().language() == plx_os::i18n::Language::Es { es } else { en }
     }
     pub fn all_movies() -> &'static str { pick("All movies", "Todas las películas") }

@@ -18,7 +18,7 @@ mod link_probe;
 mod queue_navigation;
 mod resolve_mailbox;
 pub use queue_navigation::{
-    queue_neighbor, queue_neighbors, queue_row_by_id_or_rk, QueueContinuation, QueueStep,
+    queue_after, queue_neighbor, queue_neighbors, queue_row_by_id_or_rk, QueueContinuation, QueueStep,
 };
 pub use link_probe::{PartProbe, PartThroughput, SideLinkPort};
 mod flight;

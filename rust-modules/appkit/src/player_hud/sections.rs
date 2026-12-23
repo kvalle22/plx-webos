@@ -128,6 +128,7 @@ pub(super) fn text_of(f: &Frame<'_>, bind: &str) -> Option<String> {
         "info.title" => info_content(f.meta).map(|c| c.title),
         "info.summary" => info_content(f.meta).map(|c| c.summary),
         "label.info" => tab_labels(false)[0].map(str::to_owned),
+        "label.chapters" if f.model.episodes_row => Some(plx_ui::plx_look::player::episodes().to_owned()),
         "label.chapters" => tab_labels(true)[1].map(str::to_owned),
         _ => None,
     }
@@ -377,7 +378,7 @@ where
     H::Elem: IndexElem,
 {
     let Some(geo) = Geometry::of(op) else { return };
-    let Some(src) = cards_for::<H::Elem>(geo, f.meta, f.ps) else { return };
+    let Some(src) = cards_for::<H::Elem>(geo, f.meta, f.ps, row.episodes.clone()) else { return };
     let src = src.declared(op, compiled, f);
     // a Shelf stands at the SCREEN y it is given whatever its painter translates by (`SectionFrame`), so the rise
     // and the lift the walk put on `q` (`moved`) are added to where the strip stands

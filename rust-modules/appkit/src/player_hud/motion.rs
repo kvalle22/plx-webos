@@ -159,6 +159,8 @@ pub struct HudMotion {
     /// the screen's tick steps (`Shelf::on`), so the shelf is held here with the rest of the HUD's motion and a
     /// draw only paints it. Built by [`strip`](Self::strip) on first use.
     strip: Option<Shelf>,
+    /// PlxTizen fork: the strip shows these next episodes instead of the chapters ([`super::strip::episodes_after`]).
+    pub episodes: Option<std::sync::Arc<[plx_data::metadata::Chapter]>>,
     /// **Each section's appear spring**, the shared `PopoverMotion` the panels' surfaces ran (Chapters, then Info;
     /// [`section_index`]): at 1 when the section is up and at rest, `0` when it is not, and in between while it
     /// opens or fades. LOGICAL state like the Shelf's springs, stepped by [`step_appear`](Self::step_appear) from
@@ -223,6 +225,7 @@ impl HudMotion {
             preview: crate::scrub_preview::ScrubPreview::new(),
             spring: KnobSpring::new(),
             strip: None,
+            episodes: None,
             appear: [PopoverMotion::at(0.0); 2],
             page: PopoverMotion::at(0.0),
             wants: 0,

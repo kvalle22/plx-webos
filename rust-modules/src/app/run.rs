@@ -856,6 +856,7 @@ fn hud_model(
         sub_sel: plx_media::player::desired_sub_idx(),
         controls: plx_appkit::player_hud::Controls::now(ps, room),
         chapters: !is_live && plx_appkit::chapters_panel::has_chapters(meta),
+        episodes_row: false,
         detail: !is_live && plx_appkit::info_panel::detail_rk(meta).is_some(),
         skip_secs: u32::try_from(plx_media::route::skip_interval().ns() / 1_000_000_000).unwrap_or(10),
         stats: crate::app::diagnostics::enabled(),

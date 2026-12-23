@@ -164,6 +164,14 @@ pub fn queue_neighbor(ps: &PlaybackSession, step: QueueStep) -> Option<QueueRow>
     with_queue(ps, |rows| neighbor(rows, current_index(ps, rows)?, step).cloned())
 }
 
+/// PlxTizen fork: the rows after the one playing, at most `most` of them (the player's Episodes row).
+pub fn queue_after(ps: &PlaybackSession, most: usize) -> Vec<QueueRow> {
+    super::decision::with_shown_queue(ps, |rows| match current_index(ps, rows) {
+        Some(index) => rows.iter().skip(index + 1).take(most).cloned().collect(),
+        None => Vec::new(),
+    })
+}
+
 /// Per-frame availability without copying either item's strings into the HUD.
 pub fn queue_neighbors(ps: &PlaybackSession) -> (bool, bool) {
     with_queue(ps, |rows| {

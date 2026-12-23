@@ -234,6 +234,37 @@ mod tests {
         super::super::overlay_tests::set_skip_input(SkipInterval::Seconds10);
     }
 
+    /// PlxTizen fork: our timeline seeks by itself once the keys are quiet, from a hidden transport too, and a late OK
+    /// neither pauses nor seeks again.
+    #[test]
+    fn our_package_skips_at_once_and_lands_by_itself() {
+        let _g = plx_base::testlock::serial();
+        let playback = PlaybackFixture::new();
+        super::super::overlay_tests::set_dpad_input(InstantDpadSeeking::Off);
+        let _interval = super::super::overlay_tests::SkipIntervalGuard::set(plx_media::route::SkipInterval::Seconds10);
+        let ps = &playback.session;
+        let ours = plx_appkit::player_hud::loaded::ours_for_test();
+        assert!(ours.plx() && !plx_appkit::player_hud::loaded::classic_for_test().plx());
+        let mut page = PlayerScreen::new(EntryId(9), ours);
+        page.hud.dismissed = true;
+        let land = |page: &mut PlayerScreen, now: u32| {
+            let (mut out, mut present) = (Vec::new(), plx_machine::present::Present::new());
+            page.land_scrub::<TestHost>(now, &mut Effects::new(&mut out, MachineId::Instance(InstanceId(3)), &mut present));
+            out.into_iter().filter_map(|e| match e.fx { Fx::App(AppFx::Player(req)) => Some(req), _ => None }).collect::<Vec<_>>()
+        };
+        for (sym, at) in [(consts::SDLK_RIGHT, 1_000), (consts::SDLK_RIGHT, 1_300), (consts::SDLK_LEFT, 1_600), (consts::SDLK_RIGHT, 1_900)] {
+            assert!(key(ps, &mut page, sym, Edge::Down, at).is_empty());
+            assert!(key(ps, &mut page, sym, Edge::Up, at + 40).is_empty());
+        }
+        assert!(!page.hud.dismissed, "the controls show while it skips");
+        assert!(land(&mut page, 2_500).is_empty(), "the keys are not quiet yet");
+        assert_eq!(land(&mut page, 2_700), vec![PlayerReq::CommitSeek(60_000_000_000)]);
+        assert!(land(&mut page, 3_500).is_empty(), "once");
+        assert!(key(ps, &mut page, consts::SDLK_RETURN, Edge::Down, 3_600).is_empty(), "a late yes is not a pause");
+        key(ps, &mut page, consts::SDLK_RETURN, Edge::Up, 3_650);
+        assert_eq!(key(ps, &mut page, consts::SDLK_RETURN, Edge::Down, 4_900), vec![PlayerReq::Transport(None)]);
+    }
+
     #[test]
     fn transport_ff_tap_jumps_without_the_dpad_option_or_hud() {
         let _g = plx_base::testlock::serial();

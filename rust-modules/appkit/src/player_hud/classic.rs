@@ -764,6 +764,25 @@ pub fn draw_playbar_look(p: Painter, bar: Playbar, look: PlaybarLook, measure: &
     }
 }
 
+/// PlxTizen fork: a dot where each chapter starts (`.osd-tick`), the one the strip's focus is on lit.
+pub(super) fn draw_ticks(p: Painter, track: Rect, chapters: &[plx_data::metadata::Chapter], dur_ns: i64, lit: Option<i32>) {
+    use plx_ui::plx_look::player::{TICK, TICK_GLOW, TICK_LIT};
+    if dur_ns <= 0 { return; }
+    let dot = |x: f32, d: f32, a: f32| {
+        let ink = [1.0, 1.0, 1.0, a];
+        p.rect(Rect::new(x - d * 0.5, track.cy() - d * 0.5, d, d), d * 0.5, ink, ink, 0.0);
+    };
+    for (i, c) in chapters.iter().enumerate() {
+        let x = bar_x(track, c.start_ms.saturating_mul(1_000_000), dur_ns);
+        if lit == Some(i as i32) {
+            dot(x, TICK_GLOW, 0.28);
+            dot(x, TICK_LIT, 1.0);
+        } else {
+            dot(x, TICK, 0.6);
+        }
+    }
+}
+
 /// The bar's x for a position `pos_ns` of `dur_ns`, clamped to the bar's ends.
 pub(super) fn bar_x(track: Rect, pos_ns: i64, dur_ns: i64) -> f32 {
     track.x + (track.w as f64 * (pos_ns as f64 / dur_ns.max(1) as f64).clamp(0.0, 1.0)) as f32

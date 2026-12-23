@@ -94,7 +94,6 @@ impl ThemeMusicController {
             && !plx_media::route::play_pending();
         let preview_active = plx_media::player::preview::occupies()
             || plx_media::player::preview::abandoning()
-            || plx_media::player::preview::expects_landing()
             || plx_media::route::is_preview(ps);
 
         let fx = self.machine.step(ThemeInput::Sync {

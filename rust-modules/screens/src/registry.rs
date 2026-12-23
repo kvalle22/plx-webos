@@ -387,6 +387,8 @@ pub enum PlayerReq {
     /// Resume, and re-pauses on the landing — which is why this is a request rather than something
     /// `PlayerScreen` performs.
     CommitSeek(i64),
+    /// PlxTizen fork: play this row of the queue (the player's Episodes row).
+    PlayQueued { item_id: i64, rk: String },
     /// Apply the `…` popover's chosen row.
     More(plx_appkit::more_menu::Action),
     /// Keep the transport alive while a panel is being read (`HUD_MENU_MS`), or hand it the

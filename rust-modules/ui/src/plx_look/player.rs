@@ -15,3 +15,22 @@ pub const KNOB: f32 = 32.4;
 pub const REMAIN_UP: f32 = 40.0;
 /// The timeline's height in our package.
 pub const TRACK_H: f32 = 6.0;
+/// Chapter starts on the timeline while the chapters are open (`.osd-tick`, `.osd-tick.lit`), and the lit one's glow.
+pub const TICK: f32 = 10.8;
+pub const TICK_LIT: f32 = 19.4;
+pub const TICK_GLOW: f32 = 26.0;
+/// The mark under the chapter that is playing (`.osd-chap.current`).
+pub const NOW_H: f32 = 6.5;
+pub const NOW: [f32; 4] = [0.898, 0.627, 0.051, 1.0];
+/// Left / Right on the timeline: the seek lands once the keys have been quiet this long (`SEEK_COMMIT_MS`), and OK this
+/// soon after it means "yes, there", not pause (`CONFIRM_GRACE_MS`).
+pub const LAND_MS: u32 = 700;
+pub const GRACE_MS: u32 = 1500;
+/// A tap whose key-up never came counts as let go after this.
+pub const TAP_LOST_MS: u32 = 1200;
+/// Our held Left / Right crosses a film faster than Plyn's (`holdStep`).
+pub const HOLD_TIMES: i64 = 4;
+/// The most episodes the row under the chapters lists.
+pub const EPISODES: usize = 24;
+/// The row's two names ("Chapters" is Plyn's own word).
+pub fn episodes() -> &'static str { super::library::words::pick("Episodes", "Episodios") }

@@ -85,6 +85,8 @@ pub struct HudModel {
     pub controls: super::state::Controls,
     /// `plx_appkit::chapters_panel::has_chapters(meta)`: the playing item has chapters.
     pub chapters: bool,
+    /// PlxTizen fork: the open strip shows the next episodes, not the chapters (set by the player page).
+    pub episodes_row: bool,
     /// `plx_appkit::info_panel::detail_rk(meta).is_some()`: the playing item has a ratingKey to
     /// open the page of (`go_to_detail`).
     pub detail: bool,
@@ -158,6 +160,7 @@ impl Default for HudModel {
             sub_sel: -1,
             controls: super::state::Controls::NONE,
             chapters: false,
+            episodes_row: false,
             detail: false,
             skip_secs: 10,
             stats: false,

@@ -93,6 +93,12 @@ pub fn classic_for_test() -> Arc<Compiled> {
     load_classic("0.0.0-test", plx_os::i18n::english(), &plx_ui::fixture::FixtureMeasure).compiled
 }
 
+/// PlxTizen fork: our own package, for a test that builds a player page.
+#[cfg(any(test, feature = "test-support"))]
+pub fn ours_for_test() -> Arc<Compiled> {
+    load(crate::hud_format::PLX_PACKAGE, "0.0.0-test", plx_os::i18n::english(), &plx_ui::fixture::FixtureMeasure).expect("our package loads").compiled
+}
+
 /// **The reference package for a test that builds a player page**: the fixture the format's own tests draw
 /// (`inline` sections, a `toggle_section` disc for each in its row), loaded on the same English and fixture
 /// advances as [`classic_for_test`]. It is how a screen test runs the package-drawn opener and the inline policy.
@@ -257,6 +263,13 @@ mod tests {
     /// state (`open == 0`) and its geometry exist. This is the proof that `frame_state` returning `None`
     /// cannot happen for `builtin:classic`: the player draws and places from the compile, and has no
     /// other layout behind it.
+    /// PlxTizen fork: what we change for our own look touches no other's.
+    #[test]
+    fn only_our_package_is_ours() {
+        assert!(ours_for_test().plx() && answers_every_frame(&ours_for_test()));
+        assert!(!classic_for_test().plx() && !reference_for_test().plx());
+    }
+
     #[test]
     fn classic_answers_every_frame_the_player_can_be_in() {
         use crate::hud_format::compile::SkipKind;

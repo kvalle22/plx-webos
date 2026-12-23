@@ -259,14 +259,6 @@
          "section": "info",
          "widget": "pill",
          "size": 58
-        },
-        {
-         "id": "tab_chapters",
-         "command": "toggle_section",
-         "section": "chapters",
-         "when": "chapters.present",
-         "widget": "pill",
-         "size": 58
         }
        ]
       }
@@ -274,9 +266,31 @@
     ]
    },
    {
+    "id": "chapters_name",
+    "when": [
+     "panel.chapters",
+     "!panel.info"
+    ],
+    "gap_before": 28,
+    "cells": [
+     {
+      "align": "start",
+      "text": {
+       "bind": "label.chapters",
+       "size": "BODY",
+       "ink": "TEXT_PRIMARY",
+       "bold": true
+      }
+     }
+    ]
+   },
+   {
     "id": "chapters",
-    "when": ["panel.chapters", "!panel.info"],
-    "gap_before": 32,
+    "when": [
+     "panel.chapters",
+     "!panel.info"
+    ],
+    "gap_before": 14,
     "cells": [
      {
       "align": "start",

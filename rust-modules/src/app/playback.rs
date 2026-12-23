@@ -1358,6 +1358,12 @@ pub(crate) fn player_requests(
                     commit_seek(&mut player.session, pa, ns);
                 }
             }
+            PlayerReq::PlayQueued { item_id, rk } => {
+                let row = plx_media::route::queue_row_by_id_or_rk(&player.session, item_id, &rk).filter(|_| bridge.room_allows().queue);
+                if let Some(row) = row {
+                    play_queue_row(&mut player.session, pa, row, plx_appkit::player_hud::LINGER_MS, pages, bridge);
+                }
+            }
             PlayerReq::More(action) => {
                 apply_more_action_with_pages(&mut player.session, pa, bridge, MoreTarget::Pages(pages), action);
             }

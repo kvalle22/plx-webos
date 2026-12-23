@@ -283,6 +283,50 @@ impl PlayerScreen {
             self.back_motion = BackMotion::default();
         }
         self.model = model;
+        // PlxTizen fork: our strip also lists the next episodes, so an episode with a successor has one without chapters
+        self.model.chapters |= self.compiled.plx() && model.is_episode && model.controls.next;
+        self.model.episodes_row = self.row.episodes.is_some();
+    }
+
+    /// Does the strip have anything to show: chapters, or (PlxTizen fork, our package) the next episodes?
+    fn strip_here(&self, meta: plx_data::metadata::MetadataView<'_>) -> bool {
+        plx_appkit::chapters_panel::has_chapters(meta) || (self.model.chapters && self.compiled.plx())
+    }
+
+    /// **PlxTizen fork: Up and Down around the strip** (`src/ui/player.ts`): Down from Info opens the chapters, or the
+    /// next episodes when there are none; Down from the chapters shows the episodes, Up from those the chapters again.
+    /// `false` leaves the key to the engine (Up off the strip lands on Info, which puts it away: `FocusMoved`).
+    fn strip_key<H: PlayerLike + crate::registry::MetadataLike>(&mut self, down: bool, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> bool {
+        if !self.compiled.plx() || !self.hud.visible_at_press || player_hud::readout_owns_frame(self.busy) { return false; }
+        let has_chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+        let to = match (self.hud.nav.focus, down) {
+            (GROUP_TABS, true) if !self.hud.sections.any() && self.strip_here(H::metadata(cx)) => {
+                self.toggle_section(Section::Chapters, cx, fx);
+                return true;
+            }
+            (GROUP_STRIP, true) if self.row.episodes.is_none() && self.model.controls.next && self.model.is_episode =>
+                player_hud::strip::episodes_after(H::session(cx)),
+            (GROUP_STRIP, false) if self.row.episodes.is_some() && has_chapters => None,
+            _ => return false,
+        };
+        if down && to.is_none() { return false; }
+        self.show_strip(to, cx, fx);
+        self.hud.extend(cx.tick.ms, input::HUD_LINGER_MS);
+        self.publish();
+        true
+    }
+
+    /// Put the chapters (`None`) or these episodes in the open strip, and the focus on the card it opens on.
+    fn show_strip<H: PlayerLike + crate::registry::MetadataLike>(&mut self, episodes: Option<std::sync::Arc<[plx_data::metadata::Chapter]>>, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        self.row.episodes = episodes;
+        self.model.episodes_row = self.row.episodes.is_some();
+        self.row.drop_strip();
+        let seat = self.strip_source(cx).map(|(geo, src)| {
+            let seat = src.seat_at(&self.model);
+            self.row.strip(self.entry, &geo);
+            player_hud::ELEM_CHAPTER_BASE + seat as u32
+        });
+        if let Some(elem) = seat { self.park_on(elem, fx); }
     }
 
     fn back_cursor<H: AppLike>(&mut self, change: crate::registry::BackCursorChange, fx: &mut Effects<'_, H>) {
@@ -979,7 +1023,7 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen 
                 Handled::Yes
             }
             ScreenEvent::App(AppMsg::HudSectionsClose) => {
-                let chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+                let chapters = self.strip_here(H::metadata(cx));
                 while let Some(latest) = self.hud.sections.latest() {
                     self.close_section(latest, chapters, cx.tick.ms, fx);
                 }
@@ -1031,6 +1075,9 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen 
                         self.scrub.disengage();
                     }
                     self.hud.extend(cx.tick.ms, input::HUD_LINGER_MS);
+                    if self.compiled.plx() && group == GROUP_TABS && self.hud.sections.contains(Section::Chapters) {
+                        self.close_section(Section::Chapters, true, cx.tick.ms, fx);
+                    }
                 }
                 Handled::Yes
             }
@@ -1124,6 +1171,7 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen 
                 // accelerating advance with its lost-keyup net. Neither it nor anything else on
                 // this Tick seeks: a key target waits for OK.
                 self.step_scrub_hold(H::session(cx), tick.ms);
+                self.land_scrub(tick.ms, fx);
                 self.hold_the_transport_for_a_target(tick.ms);
                 self.publish();
                 Handled::Yes
@@ -1168,6 +1216,11 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen 
                                 return handled;
                             }
                         }
+                        if *edge == Edge::Down && !at_edge && matches!(classified, consts::Key::Up | consts::Key::Down)
+                            && self.strip_key(matches!(classified, consts::Key::Down), cx, fx)
+                        {
+                            return Handled::Yes;
+                        }
                         self.handle_key(
                             ps, cx.measure, classified, *edge, *at_edge, input.at.ms,
                             focused, self.focused_command(focused), fx, H::metadata(cx),
@@ -1180,7 +1233,7 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen 
                         let hit = if self.back_motion.anchor.is_some() && self.hud.dismissed { None } else { *hit };
                         self.back_cursor(crate::registry::BackCursorChange::Wake, fx);
                         self.end_jump_gesture();
-                        self.handle_click(ps, cx.measure, hit, *x, plx_appkit::chapters_panel::has_chapters(H::metadata(cx)), input.at.ms, fx)
+                        self.handle_click(ps, cx.measure, hit, *x, self.strip_here(H::metadata(cx)), input.at.ms, fx)
                     }
                     // §7.5: a drag drives its CONTROL. Only the scrubber has one here, and only
                     // once a click has seated the gesture on it — a drag that began anywhere else
@@ -1189,7 +1242,7 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Machine<H> for PlayerScreen 
                         self.back_motion.position = Some((*x, *y));
                         self.end_jump_gesture();
                         self.handle_drag(H::session(cx), *x,
-                            plx_appkit::chapters_panel::has_chapters(H::metadata(cx)), input.at.ms)
+                            self.strip_here(H::metadata(cx)), input.at.ms)
                     },
                     // Pointer MOTION over the bare transport raises it and clears a hand
                     // dismissal, which is how a Magic Remote user finds the HUD over full-screen
@@ -1723,7 +1776,7 @@ impl PlayerScreen {
             Key::Back if self.hud.sections.any() => {
                 if edge == Edge::Down {
                     if let Some(latest) = self.hud.sections.latest() {
-                        self.close_section(latest, plx_appkit::chapters_panel::has_chapters(meta), now, fx);
+                        self.close_section(latest, self.strip_here(meta), now, fx);
                     }
                 }
                 Handled::Yes
@@ -1796,7 +1849,7 @@ impl PlayerScreen {
             // that is hidden spends the press on being raised, and moves nothing.
             Key::Up | Key::Down => {
                 if at_edge {
-                    return self.answer_edge(key, focused, plx_appkit::chapters_panel::has_chapters(meta), now, fx);
+                    return self.answer_edge(key, focused, self.strip_here(meta), now, fx);
                 }
                 if edge != Edge::Down {
                     return Handled::Yes;
@@ -1872,6 +1925,14 @@ impl PlayerScreen {
             if let Some(section) = Section::of_tab(tab as i32) {
                 Self::ask(fx, PlayerReq::Command(HudCommand::ToggleSection(section)));
             }
+        } else if self.compiled.plx() && !vis {
+            // ours: OK brings the controls up; it pauses once they are there
+            self.hud.nav.focus = self.rest_group();
+            Self::repair_focus(fx, self.rest_group());
+        } else if self.compiled.plx() && self.scrub.landed_at != 0
+            && now.wrapping_sub(self.scrub.landed_at) < plx_ui::plx_look::player::GRACE_MS
+        {
+            // the seek this press confirms has landed already
         } else {
             let req = self.toggle_play(None, now);
             Self::ask(fx, req);
@@ -2022,7 +2083,7 @@ impl PlayerScreen {
     fn take_target<H: AppLike>(&mut self, now: u32, fx: &mut Effects<'_, H>) -> bool {
         match self.take_target_ns(now) {
             Some(target) => {
-                Self::ask(fx, PlayerReq::SeekTo(target));
+                Self::ask(fx, if self.compiled.plx() { PlayerReq::CommitSeek(target) } else { PlayerReq::SeekTo(target) });
                 true
             }
             None => false,
@@ -2126,7 +2187,14 @@ impl PlayerScreen {
             self.scrub.drag = false;
             self.scrub.ns = -1;
         }
-        let act = input::scrub_press(self.hud.visible_at_press, self.hud.nav.focus, dur > 0);
+        let mut act = input::scrub_press(self.hud.visible_at_press, self.hud.nav.focus, dur > 0);
+        if self.compiled.plx() && act == input::ScrubPress::Reveal && dur > 0 {
+            // ours skips at once, and shows the controls while it does
+            self.hud.nav.focus = self.rest_group();
+            Self::repair_focus(fx, self.rest_group());
+            act = input::ScrubPress::Jump;
+        }
+        self.scrub.moved_at = now;
         self.hud.extend(now, input::HUD_LINGER_MS);
         match act {
             input::ScrubPress::Reveal => {
@@ -2141,7 +2209,7 @@ impl PlayerScreen {
             // Horizontal row travel is delegated to FocusEngine in handle_key.
             input::ScrubPress::Row => {}
             input::ScrubPress::Tabs => {
-                let max_tab = if plx_appkit::chapters_panel::has_chapters(meta) { 1 } else { 0 };
+                let max_tab = if self.strip_here(meta) { 1 } else { 0 };
                 self.hud.nav.tab =
                     (self.hud.nav.tab + if fwd { 1 } else { -1 }).clamp(0, max_tab);
                 // the tab pill the engine holds follows, or OK would open the one just left
@@ -2235,6 +2303,25 @@ impl PlayerScreen {
         self.scrub.ns = -1;
     }
 
+    /// **PlxTizen fork: our timeline seeks by itself** once the keys have been quiet for `LAND_MS` (`landScrub`), and
+    /// a paused film stays paused. OK in the moment after it is a late "yes", not a pause ([`Self::key_ok`]).
+    fn land_scrub<H: AppLike>(&mut self, now: u32, fx: &mut Effects<'_, H>) {
+        use plx_ui::plx_look::player::{LAND_MS, TAP_LOST_MS};
+        if !self.compiled.plx() || self.scrub.ns < 0 || self.scrub.drag || self.scrub.reveal || self.transport_tap {
+            return;
+        }
+        let quiet = now.wrapping_sub(self.scrub.moved_at);
+        let down = self.scrub.key.dir != 0;
+        if (down && (self.scrub.key.engaged || quiet < TAP_LOST_MS)) || quiet < LAND_MS {
+            return;
+        }
+        self.commit_scrub(false, fx);
+        self.scrub.disengage();
+        self.scrub.landed_at = now;
+        self.hud.extend(now, input::HUD_LINGER_MS);
+        self.publish();
+    }
+
     /// The continuous accelerating scrub's per-frame advance while a KEY is held, and the
     /// lost-keyup safety net that bounds it — port of `app/run.rs`'s per-loop-iteration block,
     /// formula for formula (the net ends the hold and no longer commits: see [`Self::end_hold`]).
@@ -2262,7 +2349,9 @@ impl PlayerScreen {
         }
         let was = self.scrub.ns;
         let Some(dur) = plx_media::player::duration_ns(ps) else { return };
-        let s = Scrub::clamp_target(was + self.scrub.key.advance_ns(now), dur);
+        let times = if self.compiled.plx() { plx_ui::plx_look::player::HOLD_TIMES } else { 1 };
+        let s = Scrub::clamp_target(was + self.scrub.key.advance_ns(now) * times, dur);
+        self.scrub.moved_at = now;
         self.scrub.ns = s;
         // Real travel is what turns a reveal into a scrub — not the hold edge, which fires a beat
         // earlier with nothing moved yet. Once the preview has left the seed it is a target like
@@ -2342,12 +2431,12 @@ impl PlayerScreen {
             &self.compiled,
             open,
             self.eff_slot(),
-            plx_appkit::chapters_panel::has_chapters(meta),
+            self.strip_here(meta),
             self.model.is_episode,
             self.model.paused,
         )?;
         let geo = player_hud::strip::strip_of(state.skip_variant(skip))?;
-        let src = player_hud::strip::cards_for::<u32>(geo, meta, H::session(cx))?;
+        let src = player_hud::strip::cards_for::<u32>(geo, meta, H::session(cx), self.row.episodes.clone())?;
         Some((geo, src))
     }
 
@@ -2379,7 +2468,7 @@ impl PlayerScreen {
             &self.compiled,
             self.hud.sections.bits(),
             self.eff_slot(),
-            plx_appkit::chapters_panel::has_chapters(H::metadata(cx)),
+            self.strip_here(H::metadata(cx)),
             self.model.is_episode,
             self.model.paused,
         )?;
@@ -2465,7 +2554,7 @@ impl PlayerScreen {
         cx: &Cx<'_, H>,
         fx: &mut Effects<'_, H>,
     ) {
-        let chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+        let chapters = self.strip_here(H::metadata(cx));
         let now = cx.tick.ms;
         if self.hud.sections.contains(section) {
             self.close_section(section, chapters, now, fx);
@@ -2481,6 +2570,11 @@ impl PlayerScreen {
         for gone in before.iter().filter(|s| !self.hud.sections.contains(*s)) {
             self.row.hold_focus(gone, self.hud.nav.focus, self.hud.nav.btn);
             self.row.dismissed_on(gone, now);
+        }
+        if section == Section::Chapters {
+            let only_episodes = !plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+            self.row.episodes = only_episodes.then(|| player_hud::strip::episodes_after(H::session(cx))).flatten();
+            self.model.episodes_row = self.row.episodes.is_some();
         }
         // the springs start now: the presented frame draws the section at appear 0
         self.row.follow(self.hud.sections.bits());
@@ -2528,6 +2622,7 @@ impl PlayerScreen {
         .and_then(|(state, skip)| player_hud::geometry::opener_elem(state.skip_variant(skip), section));
         match (opener, self.hud.sections.latest()) {
             (Some(elem), _) => self.park_on(elem, fx),
+            (None, None) if self.compiled.plx() => self.park_on(player_hud::ELEM_TAB_BASE, fx),
             (None, Some(latest)) => {
                 self.hud.nav.focus = Sections::group_of(latest);
                 Self::repair_focus(fx, self.hud.nav.focus);
@@ -2547,13 +2642,29 @@ impl PlayerScreen {
         cx: &Cx<'_, H>,
         fx: &mut Effects<'_, H>,
     ) {
+        if self.row.episodes.is_some() {
+            let at = elem.checked_sub(player_hud::ELEM_CHAPTER_BASE).map(|i| i as usize);
+            let rows = plx_media::route::queue_after(H::session(cx), plx_ui::plx_look::player::EPISODES);
+            if let Some(row) = at.and_then(|i| rows.into_iter().nth(i)) {
+                self.close_section(Section::Chapters, true, cx.tick.ms, fx);
+                Self::ask(fx, PlayerReq::PlayQueued { item_id: row.item_id, rk: row.rk });
+            }
+            return;
+        }
         let Some((_, src)) = self.strip_source(cx) else { return };
         let Some(ns) = elem.checked_sub(player_hud::ELEM_CHAPTER_BASE).and_then(|i| src.start_ns(i as usize)) else {
             return;
         };
-        let chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+        let chapters = self.strip_here(H::metadata(cx));
         Self::ask(fx, PlayerReq::SeekTo(ns));
         self.close_section(Section::Chapters, chapters, cx.tick.ms, fx);
+        if self.compiled.plx() {
+            // ours goes back to the bare picture (`hideOsd`)
+            self.hud.nav.focus = self.rest_group();
+            Self::repair_focus(fx, self.rest_group());
+            self.hud.hide(false);
+            self.publish();
+        }
     }
 
     /// **An open section's button was pressed**: its command goes to the app's performer, and the section closes.
@@ -2564,7 +2675,7 @@ impl PlayerScreen {
         fx: &mut Effects<'_, H>,
     ) {
         let Some(i) = focused.and_then(|e| e.checked_sub(player_hud::ELEM_SECTION_BASE)) else { return };
-        let chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+        let chapters = self.strip_here(H::metadata(cx));
         let command = self.section_command_at(chapters, i as usize);
         // A command that is not meaningful now (Go to details with no detail page) is not asked, but the press still
         // puts the page away: the overlay's card closed when it had no action to report, too.
@@ -2589,7 +2700,7 @@ impl PlayerScreen {
 
     /// [`Self::geometry_for`] for the content the `Cx` holds.
     fn hud_geometry<H: PlayerLike + crate::registry::MetadataLike>(&self, cx: &Cx<'_, H>) -> HudGeometry {
-        self.geometry_for(plx_appkit::chapters_panel::has_chapters(H::metadata(cx)))
+        self.geometry_for(self.strip_here(H::metadata(cx)))
     }
 
     /// **The rect a menu opened for `kind` hangs from**, handed to it when it is mounted (the app seeds the
@@ -2710,7 +2821,7 @@ impl PlayerScreen {
         if transport && self.middle_up() {
             // Every item of whatever occupies the row — the Up Next PAIR included, which is two
             // controls the D-pad walks and so two stops (the compile's `items`).
-            let row_len = self.row_len(plx_appkit::chapters_panel::has_chapters(H::metadata(cx))).max(1);
+            let row_len = self.row_len(self.strip_here(H::metadata(cx))).max(1);
             out.push(GroupSpec {
                 id: GROUP_ROW,
                 kind: GroupKind::Row { wrap: false },
@@ -2724,7 +2835,7 @@ impl PlayerScreen {
                 elem: plx_ui::screen::ElemKind::Control,
             });
         }
-        let has_ch = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+        let has_ch = self.strip_here(H::metadata(cx));
         // The tab group exists where the layout draws a tab: a PILL that opens a section (`HudGeometry::tabs`, which
         // reports pills only). A package whose openers are discs of the row (the reference's) has none, and its discs are
         // stops of the row group; a group with no stop in the state is not declared, so no step can land on it.
@@ -2817,7 +2928,7 @@ impl PlayerScreen {
                 self.presentation.failure.as_ref()?.frames(cx.measure)[(e - ELEM_FAILURE_BASE) as usize]?
             }
             e if (player_hud::ELEM_SECTION_BASE..player_hud::ELEM_SECTION_END).contains(&e) => {
-                let chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+                let chapters = self.strip_here(H::metadata(cx));
                 self.section_rects(chapters).get((e - player_hud::ELEM_SECTION_BASE) as usize).copied()?
             }
             _ => return None,
@@ -2952,7 +3063,7 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Focusable<H> for PlayerScree
                     Dir::Down => Some(index + 1),
                     _ => None,
                 };
-                let chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+                let chapters = self.strip_here(H::metadata(cx));
                 let count = self.section_rects(chapters).len();
                 return to.filter(|&i| i < count).map_or(Step::Edge, |i| {
                     Step::Move(FocusKey { entry: self.entry, elem: player_hud::geometry::section_elem(i as u32) })
@@ -2962,7 +3073,7 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Focusable<H> for PlayerScree
         }
         if let Some(index) = player_hud::row_index(key.elem) {
             let forward = match dir { Dir::Left => false, Dir::Right => true, _ => return Step::Edge };
-            let chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+            let chapters = self.strip_here(H::metadata(cx));
             if let Some(next) = plx_ui::focus::next_enabled_index(index as usize, self.row_len(chapters), forward,
                 |i| self.row_enabled(i as i32)) {
                 return Step::Move(FocusKey { entry: self.entry, elem: player_hud::control_elem(next as i32) });
@@ -3001,7 +3112,7 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Focusable<H> for PlayerScree
             // the control that opened the section focus is leaving, when it is a tab; else the tab the user last
             // stood on (a move down from the scrubber returns to it), held to the tabs this item has
             GROUP_TABS => self.opener_to_land_on(g, cx).unwrap_or_else(|| {
-                let last = if plx_appkit::chapters_panel::has_chapters(H::metadata(cx)) { 1 } else { 0 };
+                let last = if self.strip_here(H::metadata(cx)) { 1 } else { 0 };
                 player_hud::ELEM_TAB_BASE + self.hud.nav.tab.clamp(0, last) as u32
             }),
             GROUP_FAILURE => player_hud::ELEM_FAILURE_BASE,
@@ -3031,7 +3142,7 @@ impl<H: PlayerLike + crate::registry::MetadataLike> Focusable<H> for PlayerScree
                 None => answer,
             });
         }
-        let chapters = plx_appkit::chapters_panel::has_chapters(H::metadata(cx));
+        let chapters = self.strip_here(H::metadata(cx));
         if key == ELEM_SCRUB {
             return self.middle_up().then(|| A11y::new(A11yPath::new().name("scrub"), Role::Button));
         }

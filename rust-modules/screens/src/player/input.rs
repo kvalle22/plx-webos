@@ -99,6 +99,9 @@ pub struct Scrub {
     /// the accelerating ramp from `Tick`, and a drag must not — the pointer says where the preview
     /// is, once per motion event, and an advance underneath it would fight the hand.
     pub drag: bool,
+    /// PlxTizen fork: when the target last moved, and when it last landed by itself (`PlayerScreen::land_scrub`).
+    pub moved_at: u32,
+    pub landed_at: u32,
 }
 impl Scrub {
     /// No scrub in progress and no target pending — where the loop starts.
@@ -107,6 +110,8 @@ impl Scrub {
         reveal: false,
         ns: -1,
         drag: false,
+        moved_at: 0,
+        landed_at: 0,
     };
     /// Start a WHOLE gesture in `now`/`fwd` — every field, not the four a press happens to care
     /// about.
@@ -702,7 +707,7 @@ mod hud_visibility_tests {
         key.press(11, true);
         key.repeat(12);
         key.release(13);
-        let mut scrub = Scrub { key, reveal: true, ns: 15, drag: true };
+        let mut scrub = Scrub { key, reveal: true, ns: 15, drag: true, ..Scrub::IDLE };
         scrub.disengage();
         assert_eq!((scrub.key.dir, scrub.key.engaged, scrub.reveal, scrub.drag), (0, false, false, false));
         assert!(!scrub.key.release_pending(), "…nor a release still waiting out the bounce window");

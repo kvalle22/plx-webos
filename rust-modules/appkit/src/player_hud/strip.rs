@@ -21,6 +21,7 @@
 //! one that moves it (PR8 stage 2).
 use std::ffi::CString;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use plx_machine::machine::{Host, Measure};
 use plx_ui::cards::{CardSource, Rim, RowStyle, Tile, TileLabel};
@@ -135,7 +136,12 @@ pub fn cards_for<'a, E>(
     geo: Geometry,
     meta: plx_data::metadata::MetadataView<'a>,
     ps: &plx_media::route::PlaybackSession,
+    episodes: Option<Arc<[Chapter]>>,
 ) -> Option<Cards<'a, E>> {
+    if episodes.is_some() {
+        let sid = plx_media::route::item_sid(plx_media::route::cur_sid(ps)).raw();
+        return Some(Cards { episodes, ..Cards::new(&[], sid, geo) });
+    }
     let chapters = crate::chapters_panel::chapters(meta);
     if chapters.is_empty() {
         return None;
@@ -152,10 +158,19 @@ pub fn chapter_at_shown(chapters: &[Chapter], model: &HudModel) -> usize {
     chapters.iter().rposition(|c| c.start_ms <= ms).unwrap_or(0)
 }
 
+/// PlxTizen fork: the episodes after the one playing, as the strip's cards: a [`Chapter`] whose `start_ms` is the
+/// SEASON and `index` the episode. `None` when nothing follows.
+pub fn episodes_after(ps: &plx_media::route::PlaybackSession) -> Option<Arc<[Chapter]>> {
+    let rows = plx_media::route::queue_after(ps, plx_ui::plx_look::player::EPISODES);
+    (!rows.is_empty()).then(|| rows.into_iter().map(|r| Chapter { index: r.index, start_ms: r.season, title: if r.title.trim().is_empty() { format!("E{}", r.index) } else { r.title }, thumb: r.thumb }).collect())
+}
+
 /// The playing item's chapters as the Shelf's cards. Generic over the host's element, which only has to be
 /// an index (a chapter is its position).
 pub struct Cards<'a, E> {
     chapters: &'a [Chapter],
+    /// PlxTizen fork: the next episodes, shown instead of the chapters ([`episodes_after`])
+    episodes: Option<Arc<[Chapter]>>,
     /// the server the stills live on
     sid: u16,
     geo: Geometry,
@@ -170,7 +185,11 @@ pub struct Cards<'a, E> {
 
 impl<'a, E> Cards<'a, E> {
     pub fn new(chapters: &'a [Chapter], sid: u16, geo: Geometry) -> Self {
-        Cards { chapters, sid, geo, elem: PhantomData, template: None, groups: &[], context: None, current: 0, paused: false, episode: false }
+        Cards { chapters, episodes: None, sid, geo, elem: PhantomData, template: None, groups: &[], context: None, current: 0, paused: false, episode: false }
+    }
+
+    fn list(&self) -> &[Chapter] {
+        self.episodes.as_deref().unwrap_or(self.chapters)
     }
 
     /// Bind the compiled card declaration and the same parent predicates as the surrounding HUD.
@@ -186,7 +205,8 @@ impl<'a, E> Cards<'a, E> {
     fn item_text(&self, i: usize, bind: &str) -> Option<String> {
         match bind {
             "item.title" => Some(self.name(i)),
-            "item.start" => Some(plx_ui::fmt::clock(self.chapters[i].start_ms)),
+            "item.start" if self.episodes.is_some() => Some(format!("S{} · E{}", self.list()[i].start_ms, self.list()[i].index)),
+            "item.start" => Some(plx_ui::fmt::clock(self.list()[i].start_ms)),
             _ => self.context.and_then(|(_, frame)| super::sections::text_of(frame, bind)),
         }
     }
@@ -250,6 +270,11 @@ impl<'a, E> Cards<'a, E> {
                     view.with_measure(measure).draw(paint.alpha(*alpha), super::sections::line_frame(*rect, *size, bold));
                 }
             }
+            if self.context.is_some_and(|(compiled, _)| compiled.plx()) && self.holds(i, tile.focused, "item.is_current") {
+                use plx_ui::plx_look::player::{NOW, NOW_H};
+                let r = self.geo.card;
+                layer(false).rrect(Rect::new(r.x + self.geo.radius, r.y + r.h - NOW_H, r.w - 2.0 * self.geo.radius, NOW_H), NOW_H * 0.5, 0.0, NOW);
+            }
             return;
         }
 
@@ -261,7 +286,7 @@ impl<'a, E> Cards<'a, E> {
                 p.text(name.as_ptr(), x, bottom + self.geo.name_drop, theme::size::LABEL, theme::TEXT_SECONDARY, 0, 1);
             }
         }
-        if let Ok(time) = CString::new(plx_ui::fmt::clock(self.chapters[i].start_ms)) {
+        if let Ok(time) = CString::new(plx_ui::fmt::clock(self.list()[i].start_ms)) {
             p.text(time.as_ptr(), x, bottom + self.geo.time_drop, theme::size::CAPTION, theme::TEXT_SECONDARY, 0, 0);
         }
     }
@@ -270,7 +295,7 @@ impl<'a, E> Cards<'a, E> {
         let Some((compiled, frame)) = self.context else { return };
         match op {
             DrawOp::Image { bind, rect, radius } if bind == "item.thumb" => {
-                super::sections::still(paint, *rect, *radius, self.sid, &self.chapters[i].thumb, plx_ui::placeholder::Reason::CardGround);
+                super::sections::still(paint, *rect, *radius, self.sid, &self.list()[i].thumb, plx_ui::placeholder::Reason::CardGround);
             }
             _ => super::sections::decor(compiled, frame, paint, op, holds),
         }
@@ -279,7 +304,7 @@ impl<'a, E> Cards<'a, E> {
     fn holds(&self, i: usize, focused: bool, name: &str) -> bool {
         match name {
             "item.focused" => focused,
-            "item.is_current" => i == self.current,
+            "item.is_current" => i == self.current && self.episodes.is_none(),
             "transport.paused" => self.paused,
             "title.is_episode" => self.episode,
             _ => false,
@@ -288,18 +313,18 @@ impl<'a, E> Cards<'a, E> {
 
     /// The position chapter `i` starts at, in ns (what a press on its card seeks to).
     pub fn start_ns(&self, i: usize) -> Option<i64> {
-        self.chapters.get(i).map(|c| c.start_ms.saturating_mul(1_000_000))
+        self.list().get(i).map(|c| c.start_ms.saturating_mul(1_000_000))
     }
 
     /// The card focus lands on when the strip opens: the chapter that holds the position the HUD shows
     /// ([`chapter_at_shown`]).
     pub fn seat_at(&self, model: &HudModel) -> usize {
-        chapter_at_shown(self.chapters, model)
+        if self.episodes.is_some() { 0 } else { chapter_at_shown(self.chapters, model) }
     }
 
     /// The name a chapter shows: its title, or "Chapter N" when the server sent none.
     fn name(&self, i: usize) -> String {
-        let ch = &self.chapters[i];
+        let ch = &self.list()[i];
         if ch.title.trim().is_empty() {
             plx_os::i18n::msg::widgets_chapters_number(ch.index)
         } else {
@@ -313,16 +338,16 @@ where
     H::Elem: IndexElem,
 {
     fn len(&self) -> usize {
-        self.chapters.len()
+        self.list().len()
     }
     fn elem(&self, i: usize) -> H::Elem {
         H::Elem::of_index(ELEM_CHAPTER_BASE + i as u32)
     }
     fn index_of(&self, e: &H::Elem) -> Option<usize> {
-        e.index().and_then(|i| i.checked_sub(ELEM_CHAPTER_BASE)).map(|i| i as usize).filter(|&i| i < self.chapters.len())
+        e.index().and_then(|i| i.checked_sub(ELEM_CHAPTER_BASE)).map(|i| i as usize).filter(|&i| i < self.list().len())
     }
     fn art(&self, i: usize) -> Art<'_> {
-        Art::Thumb { sid: self.sid, key: &self.chapters[i].thumb, res: STILL_RES }
+        Art::Thumb { sid: self.sid, key: &self.list()[i].thumb, res: STILL_RES }
     }
     /// The focused card's name: the Shelf hangs it under the card and glides it when it does not fit.
     fn label(&self, i: usize) -> TileLabel {

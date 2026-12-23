@@ -123,7 +123,7 @@ pub struct Frame<'a> {
 /// The compiled state this frame draws, or `None` when the package has no state for it
 /// ([`frame_state`], the lookup every geometry consumer takes too).
 fn state_for<'c>(compiled: &'c Compiled, open: u8, f: &Frame<'_>) -> Option<&'c CompiledState> {
-    let chapters = crate::chapters_panel::has_chapters(f.meta);
+    let chapters = crate::chapters_panel::has_chapters(f.meta) || (f.model.chapters && compiled.plx());
     super::geometry::frame_state_content(compiled, open, f.slot, chapters, f.model.is_episode, f.model.paused).map(|(state, skip)| state.skip_variant(skip))
 }
 
@@ -650,6 +650,11 @@ fn walk<H: Host>(
                         end_time_lane: clock_rects.end_time,
                     };
                     draw_playbar_look(q, live, look, f.measure);
+                    if compiled.plx() {
+                        let seen = row.section_appear(Section::Chapters);
+                        let lit = (f.focus == super::geometry::GROUP_STRIP && !f.model.episodes_row).then_some(f.btn);
+                        if seen > 0.0 { super::classic::draw_ticks(q.alpha(seen), *track, crate::chapters_panel::chapters(f.meta), live.dur_ns, lit); }
+                    }
                     bar = Some((live, *track));
                 }
                 DrawOp::Ground { rect, ink, radius } => sections::ground(q, *rect, *radius, ink, f),

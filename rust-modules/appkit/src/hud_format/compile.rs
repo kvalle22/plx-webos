@@ -972,6 +972,15 @@ impl Compiled {
         self.end_time
     }
 
+    /// PlxTizen fork: is this our own package? Its title line has a height no other's has ([`TITLE_LEAD`]).
+    ///
+    /// [`TITLE_LEAD`]: plx_ui::plx_look::player::TITLE_LEAD
+    pub fn plx(&self) -> bool {
+        self.states.first().is_some_and(|s| s.ops.iter().any(|op| {
+            matches!(op, DrawOp::Text { bind, rect, .. } if bind == "title.main" && rect.h == plx_ui::plx_look::player::TITLE_LEAD)
+        }))
+    }
+
     /// **Where the live-channel banner stands** (`layout.live`, HUD format 1.2): what the package declares, else
     /// classic's placement, so a package written before 1.2 still draws a banner where classic's stands.
     pub fn live(&self) -> crate::player_hud::live::LiveLayout {
