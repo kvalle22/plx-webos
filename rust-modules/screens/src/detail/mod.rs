@@ -5238,6 +5238,8 @@ impl DetailScreen {
             hero::HeroCtl::GoToShow => {
                 let Some(d) = self.detail(meta) else { return };
                 let Some((show_rk, season)) = hero::go_to_show_target(d) else { return };
+                // PlxTizen: the show's own page; its seasons are Go to Season's.
+                let season = if look::SEASONS { 0 } else { season };
                 fx.push(Fx::App(AppFx::ItemMenu(crate::registry::ItemMenuReq {
                     act: crate::registry::ItemMenuAction::GoToShow(show_rk.to_string(), season as i32),
                     sid: d.sid,

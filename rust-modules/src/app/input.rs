@@ -625,7 +625,8 @@ pub(crate) unsafe fn activate_card(
 /// ([`plx_screens::item_menu::deck_episode_opens_show`], which the card menu reads for its
 /// Go to Episode / Go to Show rows too). Pure, so the decision is testable without a session.
 pub(crate) fn deck_press_opens_show(mm: &plx_data::pms::PmsMovie, from_deck: bool, want_play: bool) -> bool {
-    from_deck && !want_play && plx_screens::item_menu::deck_episode_opens_show(mm)
+    // PlxTizen: OK on a Continue Watching episode opens the episode's page, like the hero's Info (plx-tizen `main.ts` `info`).
+    !plx_ui::plx_look::title::SEASONS && from_deck && !want_play && plx_screens::item_menu::deck_episode_opens_show(mm)
 }
 
 /// **A press on a card the caller knows to be on Continue Watching**, `from_deck` being the

@@ -1743,14 +1743,14 @@ fn a_closing_item_menus_opener_lift_stands_down_when_focus_moves_off_the_opener(
     assert_eq!(d.lifted_opener(), None, "closing, focus moved to the neighbour: the old tile is NOT repainted as focused");
 }
 
-/// **OK on a Continue Watching EPISODE opens the SHOW on the card's season** (Settings > Playback >
+/// PlxTizen: OK on a Continue Watching episode opens ITS page. Stock Płyń opened the show on its season (Settings > Playback >
 /// Continue Watching = "Open details"): the decision `activate_deck_card` makes from the card, the
 /// shelf's `from_deck` and whether the press plays. The pure half pins every case that must NOT
 /// reroute — a discovery shelf's episode (its OK opens the episode's page), a press that plays
 /// (`DeckPress::Play` arrives as `want_play`), a movie, a show/season card, and an episode whose
 /// row names no show.
 #[test]
-fn a_deck_episode_press_opens_the_show_and_nothing_else_reroutes() {
+fn no_deck_press_opens_the_show() {
     use crate::app::input::deck_press_opens_show;
     let card = |kind: i32, show_rk: &str| {
         let mut m = plx_data::pms::PmsMovie::default();
@@ -1761,7 +1761,7 @@ fn a_deck_episode_press_opens_the_show_and_nothing_else_reroutes() {
         m
     };
     let episode = card(3, "show");
-    assert!(deck_press_opens_show(&episode, true, false), "deck episode, OK opens details");
+    assert!(!deck_press_opens_show(&episode, true, false), "PlxTizen: a deck episode opens its own page");
     assert!(!deck_press_opens_show(&episode, false, false), "a discovery shelf's episode keeps its own page");
     assert!(!deck_press_opens_show(&episode, true, true), "a press that plays plays");
     assert!(!deck_press_opens_show(&card(3, ""), true, false), "no show row: today's episode page");
