@@ -26,7 +26,7 @@ use plx_session::auth::{self, PlaintextVerdict, ReadoutSurface, SessionCmd};
 use plx_plex::plex::session::PlaintextChoice;
 use plx_plex::plex::ServerId;
 use plx_ui::a11y::{A11y, A11yPath};
-use plx_ui::decision_alert::{AlertAnswers, Choice, DecisionAlert, Tone};
+use plx_ui::decision_alert::{AlertAnswers, Answers, Choice, DecisionAlert, Tone};
 use plx_machine::machine::{
     Cx, Delivery, Edge, Effects, EntryId, FocusKey, Fx, GroupId, Handled, Host, InputEvent,
     InputKind, Key, MachineId,
@@ -173,6 +173,9 @@ pub struct PlaintextAlert {
     exit: bool,
     /// ...and the words it is drawn with, its fade out included.
     exit_words: bool,
+    /// PlxTizen fork: the alert is the "What's new" card ([`Self::open_news`]): OK is its one answer.
+    news: bool,
+    news_words: bool,
 }
 
 impl PlaintextAlert {
@@ -182,13 +185,26 @@ impl PlaintextAlert {
         self.alert.open(plx_ui::plx_look::words::exit_question());
         self.exiting = true;
         self.exit_words = true;
+        self.news_words = false;
         enter_group(fx, to, self.group);
     }
-    pub fn exiting(&self) -> bool { self.exiting }
+    pub fn exiting(&self) -> bool { self.exiting || self.news }
+    /// PlxTizen fork: show what is new, a line each, with OK under it.
+    pub fn open_news<H: Host>(&mut self, lines: &[&'static str], to: MachineId, fx: &mut Effects<'_, H>) {
+        self.alert.set_tone(Tone::Neutral);
+        self.alert.open_card(plx_ui::plx_look::news::title(), lines.iter().map(|l| format!("\u{2022} {l}").into()).collect(), Answers::One);
+        (self.news, self.news_words, self.exit_words) = (true, true, false);
+        enter_group(fx, to, self.group);
+    }
+    fn one_answer(&self) -> bool { self.alert.answers() == Answers::One }
     /// Was the exit question just answered *Exit*? Read once.
     pub fn take_exit(&mut self) -> bool { std::mem::take(&mut self.exit) }
 
     fn answer(&mut self, affirm: bool) -> Option<SessionCmd> {
+        if std::mem::take(&mut self.news) {
+            self.alert.dismiss();
+            return None;
+        }
         if std::mem::take(&mut self.exiting) {
             self.exit = affirm;
             self.alert.dismiss();
@@ -208,6 +224,8 @@ impl PlaintextAlert {
             exiting: false,
             exit: false,
             exit_words: false,
+            news: false,
+            news_words: false,
         }
     }
 
@@ -237,6 +255,7 @@ impl PlaintextAlert {
         fx: &mut Effects<'_, H>) {
         self.question.open(&mut self.alert, machine_id, sid);
         self.exit_words = false;
+        self.news_words = false;
         enter_group(fx, to, self.group);
     }
 
@@ -341,7 +360,7 @@ impl PlaintextAlert {
             reachable: AxisMask::BOTH,
             edge: [EdgeRule::Stop; 4],
             extent: self.rect(self.cancel).union(self.rect(self.affirm)),
-            len: 2,
+            len: if self.one_answer() { 1 } else { 2 },
             elem: ElemKind::Control,
         });
         true
@@ -359,7 +378,7 @@ impl PlaintextAlert {
             return None;
         }
         Some(match (key.elem, dir) {
-            (e, Dir::Right) if e == self.cancel => Step::Move(self.key(key.entry, self.affirm)),
+            (e, Dir::Right) if e == self.cancel && !self.one_answer() => Step::Move(self.key(key.entry, self.affirm)),
             (e, Dir::Left) if e == self.affirm => Step::Move(self.key(key.entry, self.cancel)),
             _ => Step::Edge,
         })
@@ -430,7 +449,9 @@ impl PlaintextAlert {
             return;
         }
         self.alert.draw_scrim(f);
-        let (cancel, affirm) = if self.exit_words {
+        let (cancel, affirm) = if self.news_words {
+            (plx_ui::plx_look::words::ok(), plx_ui::plx_look::words::ok())
+        } else if self.exit_words {
             (plx_ui::plx_look::words::cancel(), plx_ui::plx_look::words::exit())
         } else {
             PlaintextQuestion::verbs()
@@ -439,7 +460,7 @@ impl PlaintextAlert {
         let frames = self.alert.frames(f.measure);
         self.frames.set(Some(frames));
         if self.alert.is_open() && self.alert.settled() {
-            for (elem, rect) in [(self.cancel, frames.0), (self.affirm, frames.1)] {
+            for (elem, rect) in [(self.cancel, frames.0), (self.affirm, frames.1)].into_iter().take(if self.one_answer() { 1 } else { 2 }) {
                 f.stop(
                     Painter::root(),
                     Stop {

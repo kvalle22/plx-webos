@@ -38,6 +38,8 @@ pub(super) struct Page {
     pub about: bool,
     /// The next frame puts the focus back on the button (the first Back).
     pub to_button: bool,
+    /// The focus was seated once the page had something to seat it on.
+    pub seated: bool,
     at: u32,
     place: usize,
     person: usize,

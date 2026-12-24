@@ -8,6 +8,7 @@
 pub mod backdrop;
 pub mod find;
 pub mod library;
+pub mod news;
 pub mod player;
 pub mod setup;
 pub mod social;
@@ -121,5 +122,6 @@ pub mod words {
     fn es() -> bool { plx_os::i18n::current().language() == plx_os::i18n::Language::Es }
     pub fn exit_question() -> &'static std::ffi::CStr { if es() { c"¿Salir de PlxTizen?" } else { c"Exit PlxTizen?" } }
     pub fn exit() -> &'static std::ffi::CStr { if es() { c"Salir" } else { c"Exit" } }
+    pub fn ok() -> &'static std::ffi::CStr { c"OK" }
     pub fn cancel() -> &'static std::ffi::CStr { if es() { c"Cancelar" } else { c"Cancel" } }
 }

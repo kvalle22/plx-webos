@@ -20,6 +20,8 @@ pub struct PlxPrefs {
     pub cast_on_server: bool,
     pub friends_activity: bool,
     pub group_editions: bool,
+    /// The last "What's new" edition this TV showed (`plx_ui::plx_look::news`).
+    pub news_seen: u8,
     /// The language a title's audio starts in, and the one for a title without it: codes of [`PlxPrefs::LANGS`]. The first
     /// `""` leaves the choice to Plex; the second `""` is the file's own default.
     pub audio_lang: [String; 2],
@@ -73,6 +75,7 @@ impl PlxPrefs {
             cast_on_server: flag("cast_on_server", d.cast_on_server),
             friends_activity: flag("friends_activity", d.friends_activity),
             group_editions: flag("group_editions", d.group_editions),
+            news_seen: small("news_seen").unwrap_or_default(),
             audio_lang: pair("audio_lang"),
             anime_lang: pair("anime_lang"),
             sub_lang: pair("sub_lang"),
@@ -84,7 +87,7 @@ impl PlxPrefs {
 
 impl Default for PlxPrefs {
     fn default() -> Self {
-        Self { theme: "graphite".into(), hero_seconds: 8, background: None, hide_spoilers: false, watchlist: true, cast_on_server: false, friends_activity: true, group_editions: true,
+        Self { theme: "graphite".into(), hero_seconds: 8, background: None, hide_spoilers: false, watchlist: true, cast_on_server: false, friends_activity: true, group_editions: true, news_seen: 0,
             audio_lang: Default::default(), anime_lang: Default::default(), sub_lang: Default::default(),
             first_langs: vec!["en".into(), "es".into()], picked: Vec::new() }
     }

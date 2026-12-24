@@ -605,6 +605,12 @@ impl<H: ContentLike> Machine<H> for CatalogScreen {
         match ev {
             ScreenEvent::Tick(t) => {
                 self.tick(*t, cx.focus.current);
+                // PlxTizen fork: the page opens while it loads, with nothing to seat the focus on; seat it when it is there
+                if plx::ON && self.loaded() && !std::mem::replace(&mut self.plx.seated, true)
+                    && cx.focus.current.is_none_or(|k| k.entry != self.entry) {
+                    let me = fx.from();
+                    super::plaintext_question::enter_group(fx, me, GROUP);
+                }
                 if self.plx.moving() { fx.note(plx_machine::present::PresentEvent::Motion) }
                 Handled::Yes
             }

@@ -1246,6 +1246,12 @@ unsafe fn ingress_token(app: &mut App, fr: &mut Frame, token: &str) -> bool {
     if token == "state" {
         return super::api::handle(app, fr, "state");
     }
+    // PlxTizen fork: `note:<who>|<text>` shows a note, `+` for a space; no name: the people mark.
+    #[cfg(feature = "devtriggers")]
+    if let Some((who, text)) = token.strip_prefix("note:").and_then(|spec| spec.split_once('|')) {
+        plx_ui::plx_notes::show(text.replace('+', " "), Some(who).filter(|w| !w.is_empty()), None);
+        return true;
+    }
     #[cfg(feature = "devtriggers")]
     if let Some(spec) = token.strip_prefix("api:") {
         drain_sdl(app, fr);
@@ -4446,6 +4452,11 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
             app.pages.present.note_in_scope(plx_machine::present::Scope::Surface,
                 plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Lifecycle));
         }
+        // PlxTizen fork: our notes, on the same terms as the toast under them.
+        if plx_ui::plx_notes::step(fr.now) {
+            app.pages.present.note_in_scope(plx_machine::present::Scope::Surface,
+                plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Lifecycle));
+        }
         // …and the lab upload's toast, which expires on a clock rather than a spring.
         if crate::lab::update(&mut app.lab_toast, fr.now) {
             app.pages.present.note_in_scope(plx_machine::present::Scope::Surface,
@@ -5007,6 +5018,7 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
                                                      // The lab upload read-out, over everything, on every route — including the
                                                      // player, where the two branches above diverge and this one must not.
                     crate::lab::draw(lab_toast, diagnostics.frame_if_shown());
+                    plx_ui::plx_notes::draw(fr.now, bridge.measure());
                     #[cfg(feature = "threadcheck")]
                     plx_ui::runtime_warning::draw(boot_initial.is_some());
                 });

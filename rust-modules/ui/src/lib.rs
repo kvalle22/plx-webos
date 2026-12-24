@@ -54,6 +54,7 @@ pub mod dwell; // raw dwell accumulator; notes Motion, never a Ramp
 pub mod frame; // RESTRUCTURE spike (spec §8.1): `Budget`, admission control for prepare work
 pub mod glassload; // dev-only backdrop-glass LOAD DIAL + the blurred-route-transition prototype
 pub mod plx_widgets; // PlxTizen fork: small pieces several of our screens draw
+pub mod plx_notes; // PlxTizen fork: notes in the corner, over every screen
 pub mod plx_look; // PlxTizen fork: the switches for our look (plx-tizen docs/LG-PLAN.md)
 pub mod hold_hint; // the standing "Hold [OK] for options" capsule: dwell/life schedule, hold-progress cap, fade + rise
 pub mod hit; // RESTRUCTURE (spec §7.6): the double-buffered hit map and the pointer gates

@@ -843,6 +843,8 @@ pub struct HomeScreen {
     clock: ClockWatch,
     /// The question, asked from the read-out's *Connect*.
     plaintext_alert: PlaintextAlert,
+    /// PlxTizen fork: "What's new" was shown by this page ([`Self::show_news`]).
+    news_shown: bool,
     hero_pop: CtlPop<HERO_NBTN>,
     /// The bookmark disc's membership, flip and the title it belongs to: input state fed by the
     /// application, never hashed (Detail's disc is the same).
@@ -908,6 +910,7 @@ impl HomeScreen {
             plaintext: OfferWatch::default(),
             clock: ClockWatch::default(),
             plaintext_alert: PlaintextAlert::new(PLAINTEXT_GROUP, PLAINTEXT_CANCEL_ELEM, PLAINTEXT_CONNECT_ELEM),
+            news_shown: false,
             hero_pop: CtlPop::new(),
             disc: HeroDisc::default(),
             hold_hint: HoldHint::new(),
@@ -2100,6 +2103,7 @@ impl HomeScreen {
             // the read-out it was asked from is gone, or no longer asks about that server
             self.plaintext_alert.withdraw();
         }
+        self.show_news(cx, fx);
         self.plaintext_alert.update(dt);
         self.status_ms = (self.status_ms + dt * 1000.0)
             % (plx_ui::widgets::Spinner::PERIOD_MS as f32 * 1000.0);
@@ -2300,6 +2304,20 @@ impl HomeScreen {
             STRIP_ACCOUNT_ELEM => HomeReq::Account,
             _ => return None,
         })
+    }
+
+    /// PlxTizen fork: what is new since this TV last said so, once Home is up, over the hero.
+    fn show_news<H: HomeLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        use plx_ui::plx_look::news;
+        let seen = H::screen_inputs(cx).session.plx().news_seen;
+        let here = cx.focus.current.is_some_and(|key| key.entry == self.entry && key.elem < plx_ui::dispatch::STRIP_BASE);
+        if !news::ON || self.news_shown || seen >= news::latest() || !here || self.covered || !self.cta_available || self.plaintext_alert.visible() { return }
+        self.news_shown = true;
+        self.plaintext_alert.open_news(&news::since(seen), MachineId::Instance(self.instance), fx);
+        // recorded when it opens, whatever happens next; nothing waits for the receipt
+        fx.push(Fx::App(AppFx::Preferences(crate::registry::PreferenceCmd::Plx {
+            change: |p, latest| p.news_seen = latest, value: news::latest(), reply: std::sync::mpsc::channel().0 })));
+        fx.invalidate(Provenance::Nav);
     }
 
     fn reseat<H: HomeLike>(&mut self, focus: FocusTarget<u32>, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
@@ -3095,7 +3113,7 @@ impl LogicalState for HomeScreen {
             // The plaintext question is the grant table's (`plex::grant::offers`), which no
             // recording can raise, and its alert only paints over a failed read-out. The clock
             // fact is `net::keypin`'s, likewise unraisable by a recording.
-            plaintext: _, plaintext_alert: _, clock: _,
+            plaintext: _, plaintext_alert: _, news_shown: _, clock: _,
             // The hold hint is a paint-only standing note on a `Tick` timer: no input, reveal or
             // focus decision reads it, and it is not hashed (the way `status_ms` is not).
             hold_hint: _,

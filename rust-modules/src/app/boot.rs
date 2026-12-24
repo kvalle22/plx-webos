@@ -982,6 +982,11 @@ pub(crate) unsafe fn construct(
     }
     restore_player_preferences(&session, controlled);
     if !controlled { super::preferences::show(session.plx()); }
+    // PlxTizen fork: a TV nobody signed in on yet has nothing it had before, so nothing is new to it.
+    if !controlled && session.pms_token().is_empty() && session.plx().news_seen == 0 {
+        super::preferences::execute(plx_screens::registry::PreferenceCmd::Plx {
+            change: |p, seen| p.news_seen = seen, value: plx_ui::plx_look::news::latest(), reply: std::sync::mpsc::channel().0 });
+    }
     // dev: /tmp/plxnative-audioenh=off|boost|loudness — force the enhancement preference right after
     // the restore. Nobody is seated yet, so this sets the live cell alone (the door refuses to save
     // for nobody), which is all a dev-token boot, which never seats, gets. A boot that seats a
