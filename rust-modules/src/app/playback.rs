@@ -1679,9 +1679,7 @@ pub(crate) fn finish_playback(
     player.session.finish_metric_request(
         plx_media::player::attempt_metrics::RequestOutcome::Ended);
     pa.sync_request_metrics(&mut player.session);
-    // PlxTizen fork: a cancelled Up Next card is a no for the end of the file too.
-    let cancelled = super::bridge::player(pages).is_some_and(|p| p.next_cancelled());
-    if !cancelled && plx_media::route::next_episode_mode() != plx_media::route::NextEpisodeMode::Off {
+    if plx_media::route::next_episode_mode() != plx_media::route::NextEpisodeMode::Off {
         let had_nav = pages.has_pending_navigation();
         match play_up_next_inner(&mut player.session, pa, HUD_LINGER_MS, pages, bridge) {
             UpNextOutcome::Started => return true,
