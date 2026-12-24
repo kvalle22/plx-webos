@@ -41,11 +41,13 @@ impl Fact {
 }
 
 pub(crate) fn outside(view: &PartyView) -> Vec<Fact> {
+    if plx_ui::plx_look::social::TOGETHER { return Vec::new() }
     let name = (!view.name.is_empty()).then(|| Fact::plain(msg::watch_party_fact_name(), view.name.clone()));
     name.into_iter().chain([Fact::plain(msg::watch_party_fact_relay(), msg::watch_party_relay_public())]).collect()
 }
 
 pub(crate) fn in_room(view: &PartyView) -> Vec<Fact> {
+    if plx_ui::plx_look::social::TOGETHER { return Vec::new() }
     let role = if view.host { msg::watch_party_role_host() } else { msg::watch_party_role_guest() };
     let (link, ink) = if view.phase == Phase::Reconnecting {
         (msg::watch_party_reconnecting(), theme::PRESENCE_WAIT)

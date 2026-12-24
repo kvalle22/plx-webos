@@ -9,7 +9,7 @@ pub fn code_from(typed: &str) -> String {
     typed
         .chars()
         .map(|c| c.to_ascii_uppercase())
-        .filter(|c| CODE_LETTERS.contains(*c))
+        .filter(|c| if plx_ui::plx_look::social::TOGETHER { c.is_ascii_digit() } else { CODE_LETTERS.contains(*c) })
         .take(CODE_LENGTH)
         .collect()
 }

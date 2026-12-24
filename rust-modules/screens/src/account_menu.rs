@@ -207,6 +207,7 @@ fn chip_text(name: Option<&str>, signed_in: bool) -> String {
 fn label(a: Action) -> &'static str {
     match a {
         Action::ChangeProfile => plx_os::i18n::msg::settings_account_change_profile(),
+        Action::WatchParty if plx_ui::plx_look::social::TOGETHER => plx_ui::plx_look::social::words::join(),
         Action::WatchParty => plx_os::i18n::msg::watch_party_title(),
         Action::SignIn => plx_os::i18n::msg::settings_account_sign_in(),
         Action::Update => plx_os::i18n::msg::update_row(),
@@ -239,9 +240,12 @@ fn account_form(inputs: &AccountInputs) -> (String, Form<Action, Action, Infalli
     let signed_in = inputs.signed_in;
     // Where the user goes, then the one way out: Sign out is LAST, behind a rule, so it is never
     // one Down from where the menu opens and never beside the row a stray press would mean.
+    let together = plx_ui::plx_look::social::TOGETHER;
     let rows = [
+        // PlxTizen fork: ours stands first, as in the Samsung app's menu
+        (Action::WatchParty, signed_in && together),
         (Action::ChangeProfile, signed_in && inputs.can_switch),
-        (Action::WatchParty, signed_in && inputs.party.is_some() && !plx_ui::plx_look::AVATAR_MENU),
+        (Action::WatchParty, signed_in && inputs.party.is_some() && !plx_ui::plx_look::AVATAR_MENU && !together),
         (Action::SignIn, !signed_in),
         (Action::Update, inputs.update_latest.is_some() && !plx_ui::plx_look::AVATAR_MENU),
         (Action::Settings, true),

@@ -1904,7 +1904,7 @@ impl Bridge<'_> {
         let mut next = self.watch_party.view(now);
         next.carry_from(&self.retained.screen_inputs.watch_party);
         next.name = self.seated_profile_title().and_then(super::watch_party_ui::party_name).unwrap_or_default();
-        next.notice_due = !self.watch_party_notice_accepted();
+        next.notice_due = !plx_ui::plx_look::social::TOGETHER && !self.watch_party_notice_accepted();
         next.offered = self.retained.screen_inputs.settled && plx_net::net::threaded_tls_ready();
         let waiting = next.phase == plx_appkit::watch_party::Phase::Reconnecting;
         let room = next.people_in_room().map(|count| super::chrome::BarRoom { count, waiting });
@@ -4447,6 +4447,16 @@ impl Bridge<'_> {
         match inputs.profile.user.as_ref() {
             Some(user) => Some(user.title.as_str()),
             None => inputs.settled.then_some(inputs.session.user.title.as_str()),
+        }
+    }
+
+    /// PlxTizen fork: who the seated profile is to the others in a room.
+    pub(crate) fn seated_in_room(&self) -> super::plx_together::Me {
+        let inputs = &self.retained.screen_inputs;
+        let user = inputs.profile.user.as_ref().unwrap_or(&inputs.session.user);
+        super::plx_together::Me {
+            name: self.seated_profile_title().filter(|name| !name.is_empty()).unwrap_or("?").to_owned(),
+            thumb: user.thumb.clone(), uid: user.uuid.clone(), sid: plx_plex::plex::current_server().raw(),
         }
     }
 

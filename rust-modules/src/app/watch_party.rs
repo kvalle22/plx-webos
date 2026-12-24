@@ -125,6 +125,9 @@ pub(crate) struct WatchParty {
     feed: super::watch_party_feed::PartyFeed,
     follow: RoomFollow,
     following: Vec<FollowEffect>,
+    /// PlxTizen fork: our room, on our relay ([`super::plx_together`]). While there is one, every door below is its.
+    ours: Option<super::plx_together::Together>,
+    ours_failure: Option<plx_appkit::watch_party::Failure>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,6 +180,37 @@ impl WatchParty {
             feed: super::watch_party_feed::PartyFeed::default(),
             follow: RoomFollow::new(),
             following: Vec::new(),
+            ours: None,
+            ours_failure: None,
+        }
+    }
+
+    /// PlxTizen fork: into the room `code` on our relay, out of the one we are in.
+    pub(crate) fn join_ours(&mut self, tick: u32, code: &str, me: super::plx_together::Me) {
+        self.leave_ours();
+        self.ours_failure = None;
+        self.generation += 1;
+        let now = self.clock.at(tick);
+        self.ours = Some(super::plx_together::Together::join(code, me, self.generation, now, &mut self.adapter));
+    }
+
+    pub(crate) fn leave_ours(&mut self) {
+        if let Some(mut ours) = self.ours.take() { ours.close(&mut self.adapter) }
+    }
+
+    pub(crate) fn search_ours(&mut self) {
+        if let Some(ours) = &mut self.ours { ours.search_again(&mut self.adapter) }
+    }
+
+    fn pump_ours(&mut self, tick: u32, player: &mut impl PlayerPort) {
+        let now = self.clock.at(tick);
+        let Some(ours) = self.ours.as_mut().filter(|_| !self.suspended) else { return };
+        let end = ours.pump(now, &mut self.adapter, player);
+        self.following.extend(ours.take_following());
+        if let Some(end) = end {
+            plx_base::eventlog::log(&format!("together: out of the room ({end:?})"));
+            if let super::plx_together::End::Failed(refusal) = end { self.ours_failure = Some(super::plx_together::failure(refusal)) }
+            self.leave_ours();
         }
     }
 
@@ -248,6 +282,10 @@ impl WatchParty {
     }
 
     pub(crate) fn view(&mut self, tick: u32) -> plx_appkit::watch_party::PartyView {
+        if plx_ui::plx_look::social::TOGETHER {
+            let view = self.ours.as_ref().map(super::plx_together::Together::view).unwrap_or_default();
+            return plx_appkit::watch_party::PartyView { offered: true, failure: self.ours_failure, ..view };
+        }
         let now_ms = self.clock.at(tick);
         let playing = self.attached.as_ref().map(|attached| attached.reference.clone());
         let mut view = self
@@ -336,6 +374,9 @@ impl WatchParty {
     }
 
     pub(crate) fn seat(&self) -> Seat {
+        if let Some(ours) = self.ours.as_ref().filter(|ours| ours.in_room()) {
+            return if ours.host() { Seat::Host } else { Seat::Guest { can_control: true } };
+        }
         let Some(state) = self.party.as_ref().map(Party::state).filter(|state| state.room.is_some()) else {
             return Seat::Alone;
         };
@@ -403,6 +444,7 @@ impl WatchParty {
 
     pub(crate) fn foreground(&mut self, tick: u32) -> Option<i64> {
         self.suspended = false;
+        if let Some(ours) = self.ours.as_ref().filter(|ours| ours.attached()) { return ours.position_ns(self.clock.at(tick)) }
         if !std::mem::take(&mut self.rejoin) {
             return None;
         }
@@ -414,6 +456,7 @@ impl WatchParty {
 
     pub(crate) fn launch(&mut self, tick: u32) -> Option<Launch> {
         let now_ms = self.clock.at(tick);
+        if let Some(ours) = &self.ours { return ours.launch(now_ms) }
         let state = self.party.as_ref()?.state();
         let (machine, rating_key, version) = copies::parse_reference(&state.choice.as_ref()?.reference)?;
         let resume_ns = state
@@ -423,6 +466,7 @@ impl WatchParty {
     }
 
     pub(crate) fn leave(&mut self, tick: u32) {
+        self.leave_ours();
         if self.started() {
             self.call(tick, Request::Leave);
         }
@@ -432,6 +476,8 @@ impl WatchParty {
         if !self.takes_presses() {
             return false;
         }
+        let now = self.clock.at(tick);
+        if let Some(ours) = &mut self.ours { return ours.press(press, now) }
         let request = request_of(press);
         let seek = match &request {
             Request::Seek { position_ms } => Some(*position_ms),
@@ -449,6 +495,7 @@ impl WatchParty {
     }
 
     pub(crate) fn takes_presses(&self) -> bool {
+        if let Some(ours) = &self.ours { return ours.attached() }
         self.attached.is_some() && self.seat() != Seat::Alone
     }
 
@@ -473,6 +520,7 @@ impl WatchParty {
     }
 
     pub(crate) fn leave_for_exit(&mut self, now: impl Fn() -> u32, pause: impl Fn()) {
+        self.leave_ours();
         if !self.started() {
             return;
         }
@@ -498,6 +546,7 @@ impl WatchParty {
     }
 
     pub(crate) fn pump_with(&mut self, tick: u32, player: &mut impl PlayerPort) {
+        if self.ours.is_some() { return self.pump_ours(tick, player) }
         if self.party.is_none() {
             return;
         }

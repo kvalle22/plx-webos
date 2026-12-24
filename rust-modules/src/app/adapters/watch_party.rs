@@ -64,7 +64,7 @@ impl Live {
         Live { sender, receiver, conns: BTreeMap::new(), shelf: None }
     }
 
-    fn open(&mut self, key: Key, url: String) {
+    fn open(&mut self, key: Key, url: String, kept: bool) {
         let cancel = Arc::new(AtomicBool::new(false));
         let Some((outbox, inbox)) = ws::channel() else {
             let _ = self.sender.send(Arrival::Net { key, event: NetEvent::OpenFailed });
@@ -87,7 +87,9 @@ impl Live {
                 plx_machine::present::wake_from_worker();
             };
             let dial = Dial { url: &url, trust: Tls::Ca, limit: plx_owp::message::MAX_RELAY_MESSAGE_BYTES, idle: RELAY_SILENCE };
-            let end = ws::run(off, dial, &stop, inbox, &mut on);
+            // PlxTizen fork: our relay says nothing by itself, so a quiet room is kept open with pings (it ignores the empty text)
+            let keepalive = kept.then_some(ws::Keepalive { interval: Duration::from_secs(20), text: "", ping: true });
+            let end = ws::run_with_keepalive(off, dial, keepalive, &stop, inbox, &mut on);
             if let Some(event) = ending(&end, opened) {
                 let _ = sender.send(Arrival::Net { key, event });
             }
@@ -255,9 +257,14 @@ impl WatchPartyAdapter {
         }
     }
 
-    pub(crate) fn open(&mut self, key: Key, url: String) {
+    pub(crate) fn open(&mut self, key: Key, url: String) { self.open_as(key, url, false) }
+
+    /// [`Self::open`], kept alive with pings.
+    pub(crate) fn open_kept(&mut self, key: Key, url: String) { self.open_as(key, url, true) }
+
+    fn open_as(&mut self, key: Key, url: String, kept: bool) {
         match &mut self.resources {
-            Resources::Live(live) => live.open(key, url),
+            Resources::Live(live) => live.open(key, url, kept),
             #[cfg(test)]
             Resources::Fixture(fixture) => {
                 fixture.live.insert(key);

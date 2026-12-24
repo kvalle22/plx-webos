@@ -183,6 +183,7 @@ pub(crate) fn parse_reference(reference: &str) -> Option<(&str, &str, i64)> {
 
 pub(crate) fn resolve(media: &Json, library: &(impl Library + ?Sized)) -> Resolution {
     let servers = library.servers();
+    if let Some(resolution) = same_library(media, library, &servers) { return resolution }
     let mut found: Vec<Candidate> = Vec::new();
     let mut parts = Vec::new();
     let mut via = None;
@@ -218,6 +219,33 @@ pub(crate) fn resolve(media: &Json, library: &(impl Library + ?Sized)) -> Resolu
     }
     let answer = if found.is_empty() && unanswered > 0 { Err(HostError::new("a server did not answer")) } else { Ok(found) };
     Resolution { answer, via, unanswered, parts }
+}
+
+/// PlxTizen fork: a title as our rooms name it (`together.ts` `RoomState`), in the form [`resolve`] reads. `title` of an
+/// episode is `Show \u{b7} Episode`. Its key on the host's server comes along: the host's library may be one of ours.
+pub(crate) fn plex_title(rating_key: &str, guid: &str, title: &str, season: Option<i64>, episode: Option<i64>) -> Json {
+    let ids = Json::Object(vec![member("plex", text(guid))]);
+    let mut members = vec![member("plxKey", text(rating_key)), member("plxGuid", text(guid)), member("ids", ids)];
+    match (season, episode) {
+        (Some(season), Some(episode)) => {
+            let (show, name) = title.split_once(" \u{b7} ").unwrap_or((title, title));
+            members.extend([member("kind", text("episode")), member("title", text(name)), member("series", Json::Object(vec![member("title", text(show))])),
+                member("season", Json::Int(season)), member("episode", Json::Int(episode))]);
+        }
+        _ => members.extend([member("kind", text("movie")), member("title", text(title))]),
+    }
+    Json::Object(members)
+}
+
+/// The title under the host's own key, when one of our servers has it there: the key alone could be anything on another server.
+fn same_library(media: &Json, library: &(impl Library + ?Sized), servers: &[String]) -> Option<Resolution> {
+    let (key, guid) = (text_of(media.get("plxKey")), text_of(media.get("plxGuid")));
+    if !is_key(&key) || guid.is_empty() { return None }
+    servers.iter().find_map(|machine| {
+        let item = library.item(machine, &key).filter(|item| item.guid == guid)?;
+        let found = candidates(machine, &item, None);
+        (!found.is_empty()).then(|| Resolution { answer: Ok(found), via: Some(Via::Guid), unanswered: 0, parts: version_parts(machine, &item) })
+    })
 }
 
 pub(crate) fn probe(reference: &str, library: &(impl Library + ?Sized)) -> Option<i64> {

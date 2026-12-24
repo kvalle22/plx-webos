@@ -46,7 +46,9 @@ jobs:
           WEBOS_SDK: ${{ steps.ndk.outputs.sdk-dir }}
           RELEASE: "1"
           FLAVOR: debug
+          PLX_TOGETHER_RELAY: ${{ secrets.PLX_TOGETHER_RELAY }}
         run: |
+          [ -n "$PLX_TOGETHER_RELAY" ] || { echo "::error::the secret PLX_TOGETHER_RELAY is not set"; exit 1; }
           make -j"$(nproc)"
           make ipk
           ls -la pkg/*.ipk

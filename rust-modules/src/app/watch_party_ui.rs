@@ -71,6 +71,7 @@ fn relay_trigger() -> Option<String> {
 
 impl Bridge<'_> {
     pub(crate) fn execute_watch_party_request(&mut self, request: WatchPartyReq, now: u32) {
+        if plx_ui::plx_look::social::TOGETHER { return self.execute_ours(request, now) }
         let asked = request.asked();
         let request = match step_of(request) {
             Step::Room(request) => return self.watch_party.ask(now, asked, request),
@@ -83,6 +84,22 @@ impl Bridge<'_> {
             Relay::Local(base) => self.watch_party.open(now, &name, Some(&base), asked, request),
             Relay::Public => self.watch_party.open(now, &name, None, asked, request),
             Relay::Refused => self.watch_party.refuse(asked, "no_relay"),
+        }
+    }
+}
+
+impl Bridge<'_> {
+    /// PlxTizen fork: what our pages ask of the room ([`super::plx_together`]).
+    fn execute_ours(&mut self, request: WatchPartyReq, now: u32) {
+        match request {
+            WatchPartyReq::Join { code } | WatchPartyReq::Rejoin { code } => {
+                let me = self.seated_in_room();
+                self.watch_party.join_ours(now, &code, me);
+            }
+            WatchPartyReq::Leave | WatchPartyReq::End => self.watch_party.leave_ours(),
+            WatchPartyReq::SearchAgain => self.watch_party.search_ours(),
+            WatchPartyReq::Create | WatchPartyReq::EveryoneControls(_) | WatchPartyReq::Lock(_) | WatchPartyReq::MakeHost { .. }
+            | WatchPartyReq::AcceptMismatch | WatchPartyReq::DeclineMismatch | WatchPartyReq::AcceptNotice => {}
         }
     }
 }

@@ -9,6 +9,10 @@ pub const ON: bool = !cfg!(any(test, feature = "test-support"));
 type Line = (&'static str, &'static str);
 /// Newest first.
 const EDITIONS: &[(u8, &[Line])] = &[
+    (2, &[
+        ("Join watch together, in the menu of your picture: type the code from another TV or computer and watch the same title in step.",
+         "Unirse a Ver juntos, en el menú de tu foto: escribe el código de otro televisor o computadora y vean lo mismo a la vez."),
+    ]),
     (1, &[
         ("Cancel on the Up Next card closes it, and the next episode still plays when this one ends.",
          "Cancelar en la tarjeta A continuación la cierra, y el siguiente episodio se reproduce igual al terminar."),

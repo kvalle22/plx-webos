@@ -25,6 +25,7 @@ use plx_ui::{code_boxes, error_flash, theme, Rect};
 
 use super::family::{form_focus, form_right_target, InnerHost, SettingsPage, ALERT_GROUP};
 use super::registry::{word, AppFx, ALERT, BAND};
+use plx_ui::plx_look::social::{words as ours, TOGETHER};
 
 pub(crate) mod facts;
 pub(crate) mod room;
@@ -103,6 +104,9 @@ pub(crate) fn party_form(view: &PartyView, room_time: &str) -> Form<RowId, Act, 
         return room::room_form(view, room_time);
     }
     let connecting = view.phase == Phase::Connecting;
+    if TOGETHER {
+        return Form::new().section(FormSection::new("").item(RowId::Join, RowKind::Button, Act::Join, Row::new(ours::enter_code()).chevron(true)).inert(connecting));
+    }
     Form::new().section(
         FormSection::new(msg::watch_party_room_section())
             .item(RowId::Create, RowKind::Button, Act::Create, Row::new(msg::watch_party_create()))
@@ -127,6 +131,7 @@ pub(crate) fn create_refusal(refusal: Refusal) -> &'static str {
 }
 
 pub(crate) fn join_refusal(refusal: Refusal) -> &'static str {
+    if TOGETHER { return if refusal == Refusal::NotFound { ours::no_session() } else { ours::unreachable() } }
     match refusal {
         Refusal::NotFound => msg::watch_party_refused_not_found(),
         Refusal::Full => msg::watch_party_refused_full(),
@@ -138,6 +143,7 @@ pub(crate) fn join_refusal(refusal: Refusal) -> &'static str {
 }
 
 pub(crate) fn sentence(view: &PartyView) -> &'static str {
+    if TOGETHER { return if view.in_room() { ours::room_copy() } else { ours::copy() } }
     match view.failure {
         Some(Failure { asked: Asked::Create, refusal }) if !view.in_room() => create_refusal(refusal),
         Some(_) | None if view.phase == Phase::Connecting => msg::watch_party_connecting(),
@@ -149,6 +155,7 @@ pub(crate) fn sentence(view: &PartyView) -> &'static str {
 }
 
 pub(crate) fn row_sentence(view: &PartyView, id: Option<RowId>) -> Option<String> {
+    if TOGETHER { return None }
     match id? {
         RowId::Person(index) => view
             .people
@@ -165,6 +172,7 @@ pub(crate) fn row_sentence(view: &PartyView, id: Option<RowId>) -> Option<String
 }
 
 pub(crate) fn sentences(view: &PartyView) -> Vec<String> {
+    if TOGETHER { return vec![ours::copy().to_owned(), ours::room_copy().to_owned()] }
     if !view.in_room() {
         return [
             msg::watch_party_copy(),
@@ -303,7 +311,7 @@ impl PartyPage {
     }
 
     fn view(&self) -> TableScreen<'_> {
-        let header = Header::new(RouteLayout::screen(), Some(msg::browse_chrome_home()), msg::watch_party_title(), msg::watch_party_copy())
+        let header = Header::new(RouteLayout::screen(), Some(msg::browse_chrome_home()), if TOGETHER { ours::title() } else { msg::watch_party_title() }, if TOGETHER { sentence(&self.view) } else { msg::watch_party_copy() })
             .with_follow(&self.follow);
         let header = if self.view.in_room() {
             header.with_picture_under_copy(&self.code, &self.said)
@@ -707,7 +715,7 @@ impl JoinPage {
 
     fn message(&self, view: &PartyView) -> Option<&'static str> {
         if view.phase == Phase::Connecting && self.sent.is_some() {
-            return Some(msg::watch_party_joining());
+            return Some(if TOGETHER { msg::watch_party_connecting() } else { msg::watch_party_joining() });
         }
         self.shown.map(|failure| join_refusal(failure.refusal))
     }
@@ -829,12 +837,16 @@ impl Screen<InnerHost> for JoinPage {
         &self.state
     }
     fn crumb(&self, _cx: &Cx<'_, InnerHost>) -> Option<Cow<'_, str>> {
-        Some(Cow::Borrowed(msg::watch_party_title()))
+        Some(Cow::Borrowed(if TOGETHER { ours::title() } else { msg::watch_party_title() }))
     }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         let p = f.painter.alpha(f.page_alpha);
-        let header = Header::new(RouteLayout::screen(), Some(msg::watch_party_title()), msg::watch_party_join_title(), msg::watch_party_join_copy());
+        let header = if TOGETHER {
+            Header::new(RouteLayout::screen(), Some(ours::title()), ours::code_title(), ours::copy())
+        } else {
+            Header::new(RouteLayout::screen(), Some(msg::watch_party_title()), msg::watch_party_join_title(), msg::watch_party_join_copy())
+        };
         TableScreen::new(header, &self.form.table, GroupId(0), self.entry).paint(p, f.cx.measure);
         let (x, y) = self.boxes_at();
         let caret = self.state.typing.then_some(self.state.code.len().min(CODE_LENGTH - 1));
