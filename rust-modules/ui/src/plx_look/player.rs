@@ -52,5 +52,6 @@ pub mod words {
     }
     pub fn cancel() -> &'static str { pick("Cancel", "Cancelar") }
     pub fn go_to_episode() -> &'static str { pick("Go to Episode", "Ir al episodio") }
+    pub fn only_normal() -> &'static str { pick("This video only plays at normal speed", "Este video solo se reproduce a velocidad normal") }
     pub fn transcode() -> &'static str { pick("Transcode", "Transcodificar") }
 }

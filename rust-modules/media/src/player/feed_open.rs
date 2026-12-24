@@ -227,6 +227,17 @@ pub(crate) fn speed_fps_ceiling_now(ps: &route::PlaybackSession) -> f64 {
     )
 }
 
+/// PlxTizen fork: for a file already over 60 fps, how many of its frames a second the measured decoder row has the
+/// pixels for: a 4096x2176@60 row decodes 1080p at up to 257. 0 when either is unknown.
+/// ponytail: pixels only; a set whose decoder also caps the frame rate would drop frames at the top speeds.
+pub(crate) fn speed_fps_by_raster(ps: &route::PlaybackSession) -> f64 {
+    let (Some(video), Some(source), true) = (plx_os::devcaps::LoadVideo::of_stream(&route::stream_vcodec(ps)),
+        route::stream_video(ps), plx_os::devcaps::measured()) else { return 0.0 };
+    let (w, h, fps) = video.decoder_row(&plx_os::devcaps::caps());
+    let pixels = f64::from(source.width) * f64::from(source.height);
+    if pixels > 0.0 { f64::from(w) * f64::from(h) * f64::from(fps) / pixels } else { 0.0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

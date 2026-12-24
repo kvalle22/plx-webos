@@ -547,7 +547,14 @@ impl MoreCore {
     /// it back to the root ([`Event::Refresh`]).
     fn build(&self, ps: &plx_media::route::PlaybackSession, page: Option<MorePage>) -> Option<Page<MoreRow, Action, MorePage>> {
         match page {
-            None if self.only_speed && self.speeds.len() > 1 => Some(
+            // no other speed to offer: the button still answers with its own menu, and says why
+            None if self.only_speed && self.speeds.len() <= 1 => {
+                let normal = Action::SetSpeed(plx_media::player::RATE_NORMAL);
+                let row = row_for(ps, normal).detail(plx_ui::plx_look::player::words::only_normal());
+                Some(Page::root(Form::new().section(FormSection::new(MorePage::Speed.title()).choice(MoreRow::Act(normal), normal, row, |_| true)))
+                    .initial(Some(MoreRow::Act(normal))))
+            }
+            None if self.only_speed => Some(
                 Page::root(speed_form(ps, self.speed, &self.speeds, &MorePage::Speed.title()))
                     .initial(Some(MoreRow::Act(Action::SetSpeed(self.speed)))),
             ),
@@ -2365,6 +2372,19 @@ mod folded_tests {
         assert_eq!((st.page(), st.sel_id()), (None, Some(MoreRow::Act(Action::SetSpeed(plx_media::player::RATE_NORMAL)))));
         assert!(!st.pop(&ps), "nothing behind it to go back to");
         assert_eq!(open(None).sel_id(), Some(MoreRow::OpenQuality), "the three dots are as they were");
+    }
+
+    /// PlxTizen fork: a file with no other speed gets the Speed button's own menu with Normal in it, never the ⋯ menu's rows.
+    #[test]
+    fn our_speed_button_answers_for_a_file_with_one_speed() {
+        plx_media::speed_audio::force_speed_decoder_for_test(true);
+        let ps = PlaybackSession::default();
+        let mut st = MoreMenuState::new_folded_with_quality(&ps, Some(MorePage::Speed), Vec::new(), plx_media::route::Quality::Original, Rect::new(1500.0, 700.0, 300.0, 65.0));
+        st.core.speeds = Vec::new();
+        st.step(&ps, Event::ReplaceRoot { slide: None });
+        let form = st.menu.form();
+        let ids: Vec<MoreRow> = (0..form.table.n_rows() as usize).filter_map(|i| form.id_at(i).copied()).collect();
+        assert_eq!(ids, [MoreRow::Act(Action::SetSpeed(plx_media::player::RATE_NORMAL))]);
     }
 
     /// **BACK from a page opened directly lands on the root with its folded rows**, as it lands on the root today:

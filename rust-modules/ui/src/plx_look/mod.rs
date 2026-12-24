@@ -88,6 +88,30 @@ static WATCHLIST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 pub fn set_watchlist(on: bool) { WATCHLIST.store(on, std::sync::atomic::Ordering::Relaxed); }
 pub fn watchlist() -> bool { WATCHLIST.load(std::sync::atomic::Ordering::Relaxed) }
 
+/// Settings > Hide spoilers, for the player: the Up Next card and the Episodes row. Set like [`set_watchlist`].
+static HIDE_SPOILERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_hide_spoilers(on: bool) { HIDE_SPOILERS.store(on, std::sync::atomic::Ordering::Relaxed); }
+/// The picture to ask for an episode: blurred by the server while the viewer hides spoilers and has not started it.
+pub fn episode_still(thumb: &str, watched: bool, resume_ms: i64) -> std::borrow::Cow<'_, str> {
+    still_for(HIDE_SPOILERS.load(std::sync::atomic::Ordering::Relaxed), thumb, watched, resume_ms)
+}
+fn still_for(hide: bool, thumb: &str, watched: bool, resume_ms: i64) -> std::borrow::Cow<'_, str> {
+    if hide && !thumb.is_empty() && !watched && resume_ms <= 0 { backdrop::blurred(thumb, 10).into() } else { thumb.into() }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_an_episode_not_started_is_blurred_and_only_when_asked() {
+        let still = |hide, watched, resume| super::still_for(hide, "/t/1", watched, resume).into_owned();
+        assert_eq!(still(true, false, 0), "/t/1#blur=10");
+        assert_eq!(still(true, true, 0), "/t/1");
+        assert_eq!(still(true, false, 5_000), "/t/1");
+        assert_eq!(still(false, false, 0), "/t/1");
+        assert_eq!(super::still_for(true, "", false, 0), "", "no picture stays no picture");
+    }
+}
+
 /// A focused pill or tab: its fill and the ink on it (style.css `.lib-pill.focused`).
 pub const FOCUS_FILL: [f32; 4] = [0.945, 0.925, 0.914, 1.0];
 pub const FOCUS_INK: [f32; 4] = [0.067, 0.067, 0.067, 1.0];

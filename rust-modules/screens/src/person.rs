@@ -1424,7 +1424,13 @@ impl<H: ContentLike + PersonLike> Machine<H> for PersonScreen {
             ScreenEvent::FocusMoved { to, by, .. } => {
                 let page = &mut self.page;
                 if PERSON_PAGE && matches!(to.elem, plx::ALL | plx::ONLY) {
-                    if page.choose(to.elem == plx::ONLY) {
+                    let only = to.elem == plx::ONLY;
+                    if page.choose(only) {
+                        // nothing waits for the receipt: the page already shows the choice
+                        let (reply, _) = std::sync::mpsc::channel();
+                        fx.push(plx_machine::machine::Fx::App(AppFx::Preferences(crate::registry::PreferenceCmd::Plx {
+                            change: |p, on| p.cast_on_server = on == 1, value: u8::from(only), reply,
+                        })));
                         page.refresh_store_cache(cx);
                         // the rows start over
                         self.stack.restore(&plx_ui::cards::StackMemory { scroll: 0.0, shelves: (0..NSHELF).map(|k| (Sec::Shelf(k), 0.0)).collect() });

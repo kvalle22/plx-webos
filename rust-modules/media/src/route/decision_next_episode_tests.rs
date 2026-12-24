@@ -75,3 +75,22 @@ fn every_publication_lends_the_same_up_next_thumb() {
     assert_eq!(a.thumb, "/library/metadata/2011003/thumb/1");
     assert_eq!(a.thumb.as_ptr(), b.thumb.as_ptr(), "two frames must see one card identity");
 }
+
+/// PlxTizen fork: a speed is chosen for a show (plx-tizen `player.ts` `speedFor`): its next episode keeps it, another
+/// title starts at 1x.
+#[test]
+fn the_speed_stays_for_the_same_show_only() {
+    let mut ps = PlaybackSession::IDLE;
+    ps.cur_rk = "11".into();
+    ps.cur_show_rk = "10".into();
+    ps.requested_rate_permille = 1500;
+    let next = |rk: &str, show: &str| PlaybackRequest {
+        sid: ps.cur_sid, rk: rk.into(), part: String::new(), vcodec: String::new(), acodec: String::new(), title: String::new(),
+        ctx: String::new(), preview: false, live: None, version: None, show_rk: show.into(), adopted_play_queue: None,
+    };
+    assert_eq!(ps.rate_for(&next("12", "10")), 1500, "the next episode");
+    assert_eq!(ps.rate_for(&next("21", "20")), 1000, "another show");
+    assert_eq!(ps.rate_for(&next("30", "")), 1000, "a movie");
+    assert_eq!(ps.rate_for(&next("11", "")), 1500, "the same title again");
+    assert_eq!(ps.rate_for(&next("", "")), 1000, "a channel names no title");
+}

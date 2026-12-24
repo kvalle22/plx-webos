@@ -34,6 +34,9 @@
 
 /// The product name. Unique, and not `Plex …` anything.
 pub const PRODUCT: &str = "Plyn";
+/// PlxTizen fork: the name the app gives itself on screen (the failure screens' support line, Stats for nerds).
+/// [`PRODUCT`] is what Plex is told, and stays until the app id changes with it.
+pub const APP_NAME: &str = "PlxTizen";
 
 /// The app version, handed in by the application: `plx_plex` cannot see `PLX_VERSION`, because a
 /// `cargo:rustc-env` reaches one crate only and the rule that derives it (`rust-modules/build.rs`)

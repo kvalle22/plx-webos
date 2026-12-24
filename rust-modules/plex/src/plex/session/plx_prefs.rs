@@ -16,6 +16,8 @@ pub struct PlxPrefs {
     pub hide_spoilers: bool,
     /// The Watchlist tab, Home's row and the buttons.
     pub watchlist: bool,
+    /// The person page's switch: only the titles this server has.
+    pub cast_on_server: bool,
     pub friends_activity: bool,
     pub group_editions: bool,
     /// The language a title's audio starts in, and the one for a title without it: codes of [`PlxPrefs::LANGS`]. The first
@@ -68,6 +70,7 @@ impl PlxPrefs {
             background: small("background").filter(|b| Self::BACKGROUNDS.contains(&Some(*b))),
             hide_spoilers: flag("hide_spoilers", d.hide_spoilers),
             watchlist: flag("watchlist", d.watchlist),
+            cast_on_server: flag("cast_on_server", d.cast_on_server),
             friends_activity: flag("friends_activity", d.friends_activity),
             group_editions: flag("group_editions", d.group_editions),
             audio_lang: pair("audio_lang"),
@@ -81,7 +84,7 @@ impl PlxPrefs {
 
 impl Default for PlxPrefs {
     fn default() -> Self {
-        Self { theme: "graphite".into(), hero_seconds: 8, background: None, hide_spoilers: false, watchlist: true, friends_activity: true, group_editions: true,
+        Self { theme: "graphite".into(), hero_seconds: 8, background: None, hide_spoilers: false, watchlist: true, cast_on_server: false, friends_activity: true, group_editions: true,
             audio_lang: Default::default(), anime_lang: Default::default(), sub_lang: Default::default(),
             first_langs: vec!["en".into(), "es".into()], picked: Vec::new() }
     }
@@ -107,9 +110,9 @@ mod tests {
         assert!(!serde_json::to_string(&old).unwrap().contains("plx"), "nothing chosen, nothing written");
 
         let prefs: Preferences = serde_json::from_value(serde_json::json!({
-            "plx": { "theme": "ocean", "hero_seconds": 7, "background": 25, "watchlist": "no", "hide_spoilers": true }
+            "plx": { "theme": "ocean", "hero_seconds": 7, "background": 25, "watchlist": "no", "hide_spoilers": true, "cast_on_server": true }
         })).unwrap();
-        assert_eq!(prefs.plx, PlxPrefs { theme: "ocean".into(), background: Some(25), hide_spoilers: true, ..PlxPrefs::default() });
+        assert_eq!(prefs.plx, PlxPrefs { theme: "ocean".into(), background: Some(25), hide_spoilers: true, cast_on_server: true, ..PlxPrefs::default() });
         let langs: Preferences = serde_json::from_value(serde_json::json!({
             "plx": { "audio_lang": ["ja", "en"], "sub_lang": ["xx"], "first_langs": [] }
         })).unwrap();

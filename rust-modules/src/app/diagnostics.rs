@@ -493,7 +493,7 @@ fn header(ps: &plx_media::route::PlaybackSession, d: &plx_media::player::Diag, n
             plx_os::devcaps::dv::capability().compact_display(),
             &vh.to_string(),
             &os,
-            plx_plex::plex::identity::PRODUCT,
+            plx_plex::plex::identity::APP_NAME,
             plx_plex::plex::identity::version(),
             &vw.to_string(),
         ),

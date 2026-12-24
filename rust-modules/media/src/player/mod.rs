@@ -959,7 +959,7 @@ fn support_line_of(i: &plx_os::tv::device::Info, hw: &plx_os::tv::device::Hardwa
     let set: &str = if set.is_empty() { plx_os::i18n::msg::settings_login_unknown_device() } else { &set };
     format!(
         "{} {} · {} · {} · {}",
-        plx_plex::plex::identity::PRODUCT,
+        plx_plex::plex::identity::APP_NAME,
         plx_plex::plex::identity::version(),
         plx_os::i18n::webos_release_line(i),
         set,
@@ -2327,7 +2327,10 @@ pub(crate) fn feed_speed_offer(ps: &crate::route::PlaybackSession) -> Vec<i32> {
     if !no_audio_armed() && !plx_media_codecs::ffi::speed_decoder_available(&codec) {
         return Vec::new();
     }
-    speeds_within(crate::route::stream_fps(ps), feed_open::speed_fps_ceiling_now(ps))
+    let fps = crate::route::stream_fps(ps);
+    let ceiling = feed_open::speed_fps_ceiling_now(ps);
+    let ceiling = if fps > SPEED_MAX_FPS { ceiling.max(feed_open::speed_fps_by_raster(ps)) } else { ceiling };
+    speeds_within(fps, ceiling)
 }
 
 /// The most frames per second a speed may ask the decoder to show: at speed `r` a `fps` source is
@@ -2339,10 +2342,11 @@ pub const SPEED_MAX_FPS: f64 = 60.5;
 
 /// [`PLAY_RATES`] a `fps` source can play without being fed faster than `max_fps`: the ceiling for
 /// this playback, [`SPEED_MAX_FPS`] or a measured decoder row's lower rate. An unknown rate (0) is
-/// treated as film, the common case for a file whose rate PMS did not report.
+/// treated as film, the common case for a file whose rate PMS did not report. PlxTizen fork: 1x and slower are never
+/// too fast, the file plays at 1x as it is (a 144p one on an LG, plx-tizen docs/BUGS.md).
 pub fn speeds_within(fps: f64, max_fps: f64) -> Vec<i32> {
     let fps = if fps > 0.0 { fps } else { 24.0 };
-    PLAY_RATES.iter().copied().filter(|r| fps * *r as f64 / 1000.0 <= max_fps).collect()
+    PLAY_RATES.iter().copied().filter(|r| *r <= RATE_NORMAL || fps * *r as f64 / 1000.0 <= max_fps).collect()
 }
 
 /// **The speed a Load is about to play at**: the viewer's, if this playback offers it, else 1x —
@@ -3166,6 +3170,8 @@ mod tests {
         assert_eq!(speeds_within(30.0, SPEED_MAX_FPS), PLAY_RATES.to_vec());
         assert_eq!(speeds_within(50.0, SPEED_MAX_FPS), vec![500, 750, 1000]);
         assert_eq!(speeds_within(59.94, SPEED_MAX_FPS), vec![500, 750, 1000]);
+        assert_eq!(speeds_within(143.856, SPEED_MAX_FPS), vec![500, 750, 1000], "it plays at 1x, so slower too");
+        assert_eq!(speeds_within(143.856, 257.9), vec![500, 750, 1000, 1250, 1500, 1750], "1080p on a 4K60 decoder");
         assert_eq!(session_rate(1500, &PLAY_RATES), 1500);
         assert_eq!(session_rate(1500, &[500, 750, 1000]), RATE_NORMAL, "not offered");
         assert_eq!(session_rate(1500, &[]), RATE_NORMAL, "speed unavailable");
@@ -4350,7 +4356,7 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "Plyn {} · webOS 4.10.2 · 43LM6300PVB · m3r · tv_pipeline",
+                "PlxTizen {} · webOS 4.10.2 · 43LM6300PVB · m3r · tv_pipeline",
                 plx_plex::plex::identity::version()
             )
         );

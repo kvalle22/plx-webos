@@ -478,8 +478,8 @@ pub(crate) fn movie_ctx(m: &plx_data::pms::PmsMovie) -> String {
 /// fetch and nothing else, and a slot warmed tens of minutes early must NOT be carrying the
 /// evict-protection a draw takes (see `ui::tex::warm_on`). At the tile's OWN 480×270 —
 /// `(server, path, w, h, png)` IS the store key, so a warm at any other size buys nothing.
-pub(crate) fn warm_up_next_still(sid: plx_plex::plex::ServerId, thumb: &str) {
-    plx_ui::widgets::warm_tex_on(sid.raw(), thumb, 480, 270, 0);
+pub(crate) fn warm_up_next_still(sid: plx_plex::plex::ServerId, next: &plx_media::route::UpNext) {
+    plx_ui::widgets::warm_tex_on(sid.raw(), &plx_ui::plx_look::episode_still(&next.thumb, next.watched, next.resume_ms), 480, 270, 0);
 }
 
 /// **The play start's capability value** (S0's edge, S2b): devcaps' write-once boot snapshot less
@@ -1679,7 +1679,9 @@ pub(crate) fn finish_playback(
     player.session.finish_metric_request(
         plx_media::player::attempt_metrics::RequestOutcome::Ended);
     pa.sync_request_metrics(&mut player.session);
-    if plx_media::route::next_episode_mode() != plx_media::route::NextEpisodeMode::Off {
+    // PlxTizen fork: a cancelled Up Next card is a no for the end of the file too.
+    let cancelled = super::bridge::player(pages).is_some_and(|p| p.next_cancelled());
+    if !cancelled && plx_media::route::next_episode_mode() != plx_media::route::NextEpisodeMode::Off {
         let had_nav = pages.has_pending_navigation();
         match play_up_next_inner(&mut player.session, pa, HUD_LINGER_MS, pages, bridge) {
             UpNextOutcome::Started => return true,
@@ -3979,6 +3981,7 @@ mod extension_door_tests {
             thumb: String::new(),
             dur_ms: 1_800_000,
             resume_ms: 0,
+            watched: false,
         };
         plx_media::route::seed_queue_for_test(
             &mut player.session,

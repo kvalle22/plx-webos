@@ -11,6 +11,8 @@ use plx_ui::Spring;
 use look::words;
 
 pub(super) const ON: bool = look::CATALOG;
+/// Its one button is the Watchlist's, so Settings > Watchlist takes it away.
+pub(super) fn button() -> bool { plx_ui::plx_look::watchlist() }
 pub(super) const SUMMARY: u32 = 1;
 const PLACE: u32 = 100;
 const PERSON: u32 = 200;
@@ -104,7 +106,7 @@ impl CatalogScreen {
         let Load::Loaded { summary, .. } = &self.vm.load else { return vec![PILL_ELEM] };
         let mut v = Vec::new();
         if !summary.is_empty() { v.push(SUMMARY) }
-        v.push(PILL_ELEM);
+        if button() { v.push(PILL_ELEM) }
         v.extend((0..self.places() as u32).map(|i| PLACE + i));
         v.extend((0..self.people() as u32).map(|i| PERSON + i));
         v.push(ABOUT);
@@ -194,7 +196,7 @@ impl CatalogScreen {
             hero.draw(at_hero, f32::from(focus == Some(SUMMARY)), measure);
             let label = self.button_label();
             let on = focus == Some(PILL_ELEM);
-            if let Some(r) = plx_hero::buttons([label.as_str()].into_iter(), on.then_some(0), X, hero.rows(measure).buttons, measure).first() {
+            if let Some(r) = plx_hero::buttons([label.as_str()].into_iter(), on.then_some(0), X, hero.rows(measure).buttons, measure).first().filter(|_| button()) {
                 plx_hero::draw_button(at_hero, *r, pill_face(self.vm.membership).icon, &label, on, false, measure);
             }
             self.draw_places(at_hero, m, sid, focus, measure);

@@ -570,8 +570,12 @@ fn start_bufferfeed_prepared(
 /// the session's accepted speed is applied to a new native Load.
 fn feed_start_rate(ps: &mut crate::route::PlaybackSession)
     -> Result<i32, crate::route::RouteStartResult> {
-    let want = ps.requested_rate_permille();
-    if want != super::RATE_NORMAL && !super::feed_speed_offer(ps).contains(&want) {
+    let mut want = ps.requested_rate_permille();
+    let refused = want != super::RATE_NORMAL && !super::feed_speed_offer(ps).contains(&want);
+    if refused && ps.drop_carried_rate() {
+        log(&format!("start_bufferfeed: the show's speed ({want}) is unavailable for this episode -> 1x"));
+        want = super::RATE_NORMAL;
+    } else if refused {
         log("start_bufferfeed: requested playback speed is unavailable for this Feed source");
         return Err(crate::route::RouteStartResult::StartFailed);
     }
@@ -1840,6 +1844,26 @@ mod feed_start_controls_tests {
         assert!(started.is_ok());
         assert!(FEED_TX.paused.load(Ordering::Acquire), "a started candidate keeps the pause it published");
         assert!(ps.readout().paused());
+    }
+
+    /// PlxTizen fork: a speed the show brought along gives way; only one asked for on this item is refused.
+    #[test]
+    fn a_carried_speed_the_next_episode_cannot_play_at_starts_at_1x() {
+        let _serial = plx_base::testlock::serial();
+        struct Restore;
+        impl Drop for Restore {
+            fn drop(&mut self) { crate::ff::force_speed_decoder_for_test(false); }
+        }
+        let _restore = Restore;
+        crate::ff::force_speed_decoder_for_test(true);
+        let mut ps = crate::route::PlaybackSession::IDLE;
+        ps.carry_rate_for_test(1500);
+        assert_eq!(feed_start_rate(&mut ps).expect("offered here"), 1500, "a file that can plays at the show's speed");
+
+        ps.carry_rate_for_test(1500);
+        ps.step_readout(super::super::readout::ReadoutEvent::SpeedRefused);
+        assert_eq!(feed_start_rate(&mut ps).expect("it starts all the same"), super::super::RATE_NORMAL);
+        assert_eq!(ps.requested_rate_permille(), super::super::RATE_NORMAL, "and the menu says 1x");
     }
 
     #[test]

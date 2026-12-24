@@ -14,8 +14,8 @@ pub const SEARCH_PAGE: bool = true;
 /// Our person page (LG-WORKERS C4): the whole filmography on the page itself, with a switch for the server's titles.
 pub const PERSON_PAGE: bool = true;
 
-/// The switch's choice (our `castOnServer`), one for every person.
-/// ponytail: kept until the app closes; store it with worker D's `session::PlxPrefs` once that is merged.
+/// The switch's choice (our `castOnServer`), one for every person. The application sets it at boot from the stored
+/// `session::PlxPrefs::cast_on_server`; the page sets it at once and asks for the write.
 static CAST_ON_SERVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn cast_on_server() -> bool { CAST_ON_SERVER.load(std::sync::atomic::Ordering::Relaxed) }
 pub fn set_cast_on_server(on: bool) { CAST_ON_SERVER.store(on, std::sync::atomic::Ordering::Relaxed); }

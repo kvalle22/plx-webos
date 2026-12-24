@@ -309,7 +309,7 @@ pub fn draw_our_card(ps: &plx_media::route::PlaybackSession, l: &Layout, timer: 
     p.shadow_outside(card, 21.6, 43.0, 16.0, theme::with_a(theme::CARD_SHADOW, 0.5));
     p.rrect(card, 21.6, 21.6, CARD_FILL);
     let sid = plx_media::route::item_sid(plx_media::route::cur_sid(ps)).raw();
-    crate::player_hud::sections::still(p, l.still, 13.0, sid, &u.thumb, plx_ui::placeholder::Reason::CardGround);
+    crate::player_hud::sections::still(p, l.still, 13.0, sid, &plx_ui::plx_look::episode_still(&u.thumb, u.watched, u.resume_ms), plx_ui::placeholder::Reason::CardGround);
     let code = if u.season > 0 || u.index > 0 { format!("S{} · E{}", u.season, u.index) } else { String::new() };
     let soft = |a: f32| [1.0, 1.0, 1.0, a];
     for (text, dy, size, ink, bold) in [(words::up_next(), 0.0, 22, soft(0.7), false), (u.ep_title.as_str(), 27.0, 30, soft(1.0), true), (code.as_str(), 66.0, 24, soft(0.75), false)] {

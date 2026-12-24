@@ -162,7 +162,7 @@ pub fn chapter_at_shown(chapters: &[Chapter], model: &HudModel) -> usize {
 /// SEASON and `index` the episode. `None` when nothing follows.
 pub fn episodes_after(ps: &plx_media::route::PlaybackSession) -> Option<Arc<[Chapter]>> {
     let rows = plx_media::route::queue_after(ps, plx_ui::plx_look::player::EPISODES);
-    (!rows.is_empty()).then(|| rows.into_iter().map(|r| Chapter { index: r.index, start_ms: r.season, title: if r.title.trim().is_empty() { format!("E{}", r.index) } else { r.title }, thumb: r.thumb }).collect())
+    (!rows.is_empty()).then(|| rows.into_iter().map(|r| Chapter { index: r.index, start_ms: r.season, title: if r.title.trim().is_empty() { format!("E{}", r.index) } else { r.title }, thumb: plx_ui::plx_look::episode_still(&r.thumb, r.watched, r.resume_ms).into_owned() }).collect())
 }
 
 /// The playing item's chapters as the Shelf's cards. Generic over the host's element, which only has to be

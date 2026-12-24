@@ -161,6 +161,7 @@ impl DetailScreen {
         set.summary = !d.summary.is_empty();
         set.go_season = set.go_show && d.season > 0;
         set.restart &= !d.is_show;
+        set.watchlist &= plx_ui::plx_look::watchlist();
         // our button marks the whole show, not the episode it goes on with
         if d.is_show { set.mark = if d.watched { PosterMark::Watched } else { PosterMark::None } }
         set.more = !more(set, false).is_empty();

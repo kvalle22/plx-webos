@@ -357,7 +357,9 @@ impl CatalogScreen {
     }
 
     fn key(&self) -> FocusKey<u32> {
-        FocusKey { entry: self.entry, elem: PILL_ELEM }
+        // PlxTizen fork: with Settings > Watchlist off the page has no button, and stands on its first stop
+        let elem = if plx::ON && !plx::button() { self.plx_elems().first().copied().unwrap_or(PILL_ELEM) } else { PILL_ELEM };
+        FocusKey { entry: self.entry, elem }
     }
 
     fn loaded(&self) -> bool {
@@ -394,7 +396,7 @@ impl CatalogScreen {
             fx.invalidate(Provenance::Input);
             return Handled::Yes;
         }
-        if elem != PILL_ELEM || !self.loaded() {
+        if elem != PILL_ELEM || !self.loaded() || plx::ON && !plx::button() {
             return Handled::No;
         }
         fx.push(Fx::App(AppFx::Catalog(press_out(self.vm.membership, self.hex))));
@@ -662,7 +664,7 @@ impl<H: ContentLike> Focusable<H> for CatalogScreen {
         });
     }
     fn group_of(&self, elem: &u32, _: &Cx<'_, H>) -> Option<GroupId> {
-        ((*elem == PILL_ELEM || plx::ON && self.plx_elems().contains(elem)) && self.loaded()).then_some(GROUP)
+        ((*elem == PILL_ELEM && !plx::ON || plx::ON && self.plx_elems().contains(elem)) && self.loaded()).then_some(GROUP)
     }
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _: &Cx<'_, H>) -> Step<u32> {
         self.plx_step(key.elem, dir).filter(|_| plx::ON).map_or(Step::Edge, |elem| Step::Move(FocusKey { entry: self.entry, elem }))

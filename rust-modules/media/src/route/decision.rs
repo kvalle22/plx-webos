@@ -180,6 +180,9 @@ pub struct PlaybackSession {
     /// Viewer speed intent for this item. Feed owns the physical PCM/timebase actuator; a URI
     /// qualification cannot silently reinterpret a non-1× request as native 1× playback.
     requested_rate_permille: i32,
+    /// PlxTizen fork: that speed came along from the show's previous episode, nobody asked for it on this one. A file
+    /// that can't play at it starts at 1x ([`drop_carried_rate`](Self::drop_carried_rate)); a speed asked for is refused.
+    carried_rate: bool,
     /// Local measurement origin of the next physical open, chosen at the request boundary.
     attempt_origin: crate::player::attempt_metrics::Origin,
     /// Canonical accepted request revision. Automatic retries retain this through a new resolve.
@@ -1703,7 +1706,32 @@ impl PlaybackSession {
 
     pub fn accept_requested_rate(&mut self, permille: i32) {
         self.requested_rate_permille = permille;
+        self.carried_rate = false;
         replan_receiver_for_current_track(self);
+    }
+
+    /// The speed the next item starts with: what is set, when it is the same title again or another episode of the
+    /// same show (plx-tizen `player.ts` `speedFor`), else 1x.
+    fn rate_for(&self, next: &PlaybackRequest) -> i32 {
+        let same = self.cur_sid == next.sid && if next.show_rk.is_empty() {
+            !next.rk.is_empty() && self.cur_rk == next.rk
+        } else {
+            self.cur_show_rk == next.show_rk
+        };
+        if same { self.requested_rate_permille } else { plx_playback_contract::RATE_NORMAL }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn carry_rate_for_test(&mut self, permille: i32) {
+        self.requested_rate_permille = permille;
+        self.carried_rate = true;
+    }
+
+    /// Back to 1x if the speed was only carried along. Answers whether it was.
+    pub(crate) fn drop_carried_rate(&mut self) -> bool {
+        let carried = self.carried_rate;
+        if carried { self.accept_requested_rate(plx_playback_contract::RATE_NORMAL) }
+        carried
     }
 
     pub fn uri_selection(&self) -> UriSelection {
@@ -2098,6 +2126,7 @@ impl PlaybackSession {
         planned_feed_purpose: CandidatePurpose::NewCandidate,
         admitted_feed_offer: None,
         requested_rate_permille: plx_playback_contract::RATE_NORMAL,
+        carried_rate: false,
         attempt_origin: crate::player::attempt_metrics::Origin::Fresh,
         metric_request: None,
         pending_metric_lifecycle: Vec::new(),
@@ -2222,6 +2251,7 @@ impl PlaybackSession {
             planned_feed_purpose: _,
             admitted_feed_offer: _,
             requested_rate_permille,
+            carried_rate,
             attempt_origin,
             metric_request: _,
             pending_metric_lifecycle: _,
@@ -2331,6 +2361,7 @@ impl PlaybackSession {
             planned_feed_purpose: CandidatePurpose::NewCandidate,
             admitted_feed_offer: None,
             requested_rate_permille: *requested_rate_permille,
+            carried_rate: *carried_rate,
             attempt_origin: *attempt_origin,
             metric_request: None,
             pending_metric_lifecycle: Vec::new(),
@@ -13370,9 +13401,14 @@ fn request_play_with_queue(
         meta.run(plx_data::stores::metadata::MetadataCmd::RetirePlayingItem);
         if retry.is_none() {
             // A retry is the same item and keeps its speed; a new one starts at 1x, the viewer's
-            // intent and the readout's offered rate both.
+            // intent and the readout's offered rate both. PlxTizen fork: unless it is the same show.
+            // The landing publishes the offered rate (`feed_start_rate`).
+            // ponytail: a speed also keeps the next file off LG's own player (`UriDecline::Rate`), as picking one does.
+            let rate = ps.rate_for(&request);
             ps.requested_rate_permille = plx_playback_contract::RATE_NORMAL;
             crate::player::route_fx::reset_play_rate(ps);
+            ps.requested_rate_permille = rate;
+            ps.carried_rate = rate != plx_playback_contract::RATE_NORMAL;
         }
         reset_track_selection(ps, request.sid, &request.rk, retry);
     }
@@ -14023,11 +14059,11 @@ pub fn cancel_play(ps: &mut PlaybackSession) {
 /// once at boot by `app` (`app::playback::warm_up_next_still`), because the texture cache it
 /// warms is `ui`'s and `route` sits below `ui`. Unset, the landing warms nothing — which is also
 /// what the host suite gets, where [`pump_play`] never calls it.
-static UP_NEXT_STILL_WARM: std::sync::OnceLock<fn(ServerId, &str)> = std::sync::OnceLock::new();
+static UP_NEXT_STILL_WARM: std::sync::OnceLock<fn(ServerId, &super::plan::UpNext)> = std::sync::OnceLock::new();
 
 /// Register the Up Next still prefetch ([`UP_NEXT_STILL_WARM`]). Called once, before the loop;
 /// a second registration is ignored.
-pub fn install_up_next_still_warm(warm: fn(ServerId, &str)) {
+pub fn install_up_next_still_warm(warm: fn(ServerId, &super::plan::UpNext)) {
     let _ = UP_NEXT_STILL_WARM.set(warm);
 }
 
@@ -14202,7 +14238,7 @@ pub fn pump_play(ps: &mut PlaybackSession, meta: &mut plx_data::stores::metadata
     #[cfg(not(any(test, feature = "test-support")))]
     if let Some(u) = up_next(ps) {
         if let Some(warm) = UP_NEXT_STILL_WARM.get() {
-            warm(item_sid(cur_sid(ps)), &u.thumb);
+            warm(item_sid(cur_sid(ps)), u);
         }
     }
     ok.then_some(ResolvedStart { resume_ns, route_start,
@@ -14381,6 +14417,7 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut plx_data::stores::metadata::M
         let now_ms = s.now_ms;
         let carried_link = s.carried_link;
         let requested_rate_permille = s.requested_rate_permille;
+        let carried_rate = s.carried_rate;
         let attempt_origin = s.attempt_origin;
         let metric_request = s.metric_request;
         let pending_metric_lifecycle = std::mem::take(&mut s.pending_metric_lifecycle);
@@ -14404,6 +14441,7 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut plx_data::stores::metadata::M
             planned_feed_purpose: candidate_purpose,
             admitted_feed_offer,
             requested_rate_permille,
+            carried_rate,
             attempt_origin,
             metric_request,
             pending_metric_lifecycle,

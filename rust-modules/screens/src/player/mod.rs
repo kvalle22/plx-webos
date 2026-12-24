@@ -150,6 +150,8 @@ pub struct PlayerScreen {
     auto_skip: plx_appkit::skip_policy::OfferTimer,
     drawn_watch: Option<plx_appkit::skip_policy::OfferId>,
     declined_pair: Option<plx_appkit::skip_policy::OfferId>,
+    /// PlxTizen fork: the playback whose Up Next card was cancelled: its end leaves the player ([`next_cancelled`](Self::next_cancelled)).
+    cancelled_next: Option<u32>,
     entry: EntryId,
     back_motion: BackMotion,
     /// The transport HUD's timer, cursor, dismissal and control-row edges.
@@ -241,7 +243,7 @@ impl PlayerScreen {
             repeat: RepeatGate::IDLE,
             row: HudMotion::new(),
             up_next: Countdown::default(),
-            auto_skip: Default::default(), drawn_watch: None, declined_pair: None,
+            auto_skip: Default::default(), drawn_watch: None, declined_pair: None, cancelled_next: None,
             room_line: Default::default(),
             room_ask: None,
             room_asks: Default::default(),
@@ -1331,7 +1333,16 @@ impl PlayerScreen {
         self.watch_visible() && self.hud.nav.focus == GROUP_ROW
             && (!self.slot.is_timed_pair() || self.hud.nav.btn == up_next::BTN_NEXT)
     }
+    /// PlxTizen fork: this episode's Up Next card was cancelled, so nothing plays after it (`player.ts` `upState`).
+    pub fn next_cancelled(&self) -> bool { self.cancelled_next == Some(self.model.playback_id) }
     fn cancel_watch<H: AppLike>(&mut self, now: u32, fx: &mut Effects<'_, H>) -> bool {
+        // PlxTizen fork: our card says Cancel, not Watch Credits: it takes the card away, as BACK does.
+        if let Some(marker) = self.slot.marker().filter(|_| self.compiled.plx() && self.slot.is_up_next_pair()) {
+            self.cancelled_next = Some(self.model.playback_id);
+            self.decline_pair();
+            self.dismiss_offer(marker, now, fx);
+            return true;
+        }
         let Some(id) = self.drawn_watch else { return false; };
         self.auto_skip.cancel();
         if self.slot.is_up_next_pair() {
@@ -7162,6 +7173,25 @@ mod automatic_marker_tests {
             rig.seat_on(player_hud::control_elem(up_next::BTN_NEXT));
             let (_, reqs) = rig.deliver(&mut page, ScreenEvent::PressCommit(plx_machine::machine::PressId(1)));
             assert_eq!(reqs, vec![PlayerReq::StandIn]);
+        }
+    }
+    /// PlxTizen fork: Cancel takes our card away with one OK, whichever clock it runs on, and the episode's end stays put.
+    #[test]
+    fn cancel_on_our_card_takes_it_away_and_nothing_plays_next() {
+        let _guard = plx_base::testlock::serial();
+        for automatic in [false, true] {
+            let (mut page, _, id) = pair();
+            page.compiled = plx_appkit::player_hud::loaded::ours_for_test();
+            if !automatic { page.slot = ControlSlot::UpNext(id.marker); page.drawn_watch = None; }
+            assert!(!page.next_cancelled());
+            let mut rig = Rig::on(&page, EntryId(42));
+            rig.seat_on(player_hud::control_elem(up_next::BTN_CREDITS));
+            let (_, reqs) = rig.key(&mut page, plx_ui::consts::SDLK_RETURN, 0, Edge::Down, 6_000);
+            assert_eq!(reqs, vec![if automatic { PlayerReq::CancelAutoSkip(id) } else { PlayerReq::DismissOffer(id.marker) }]);
+            assert!(!page.slot.is_up_next_pair(), "the card is gone");
+            assert!(page.next_cancelled());
+            page.model.playback_id += 1;
+            assert!(!page.next_cancelled(), "the next episode offers its own");
         }
     }
     #[test]
