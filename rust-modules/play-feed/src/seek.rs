@@ -62,6 +62,20 @@ const EXACT_WAIT_MS: i64 = 3_000;
 static EXACT_KEYFRAME: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
 static EXACT_SINCE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
+/// The target the demuxer last moved to (ns).
+static DEMUX_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+
+/// The demuxer reads from `target` on, and nothing older is queued.
+pub fn demux_moved(target: i64) { DEMUX_AT.store(target, std::sync::atomic::Ordering::Release); }
+
+/// A new in-place seek is armed: no exact landing is waited for any more.
+pub fn landing_armed() { DEMUX_AT.store(-1, Relaxed); EXACT_KEYFRAME.store(-1, Relaxed); }
+
+/// Whether what is read now was read before the demuxer moved to `target`. Only asked for exact landings.
+pub fn still_before(target: i64) -> bool {
+    plx_playback_contract::feed::EXACT_SEEK.load(Relaxed) && DEMUX_AT.load(std::sync::atomic::Ordering::Acquire) != target
+}
+
 /// Where the segment of a landing on `keyframe` starts, for a seek to `target`.
 pub fn exact_start(keyframe: i64, target: i64, now_ms: i64) -> i64 {
     let exact = plx_playback_contract::feed::EXACT_SEEK.load(Relaxed) && target > keyframe && target - keyframe <= EXACT_MAX_NS;
@@ -255,7 +269,12 @@ mod tests {
         assert_eq!((exact_gave_up(4_000), exact_gave_up(4_001), exact_gave_up(9_000)), (None, Some(94 * S), None));
         assert_eq!(exact_start(80 * S, 100 * S, 0), 80 * S, "too much to decode unseen");
         assert_eq!(exact_start(101 * S, 100 * S, 0), 101 * S, "a keyframe past the target");
+        landing_armed();
+        assert!(still_before(100 * S), "the demuxer has yet to move");
+        demux_moved(100 * S);
+        assert!(!still_before(100 * S) && still_before(200 * S));
         on.store(false, Relaxed);
+        assert!(!still_before(300 * S), "only exact landings ask");
     }
     use plx_os::tv::sink::VP_NONE;
 

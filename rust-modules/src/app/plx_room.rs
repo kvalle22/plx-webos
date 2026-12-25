@@ -13,7 +13,7 @@ const SETTLE_MS: i64 = 6_000;
 /// Drift past this on two ticks in a row is a seek while our seeks land where they are sent ([`Room::exact`]).
 const FINE_DRIFT_MS: i64 = 1_500;
 /// How long our player takes to land, until it has been measured, and at most.
-const LEAD_MS: i64 = 1_200;
+const LEAD_MS: i64 = 300;
 const LEAD_MAX_MS: i64 = 6_000;
 /// So many small corrections in a row that didn't get us there: seeks aren't exact here, and the coarse rule stands.
 const FINE_TRIES: u32 = 2;
@@ -358,7 +358,7 @@ impl Room {
                         self.fine_tries += 1;
                     }
                     // what our last seek missed by is what the landing takes
-                    let lead = self.aimed.map_or(LEAD_MS, |aimed| (aimed + drift).clamp(0, LEAD_MAX_MS));
+                    let lead = self.aimed.filter(|_| drift.abs() <= LEAD_MAX_MS).map_or(LEAD_MS, |aimed| (aimed + drift).clamp(0, LEAD_MAX_MS));
                     self.aimed = Some(lead);
                     self.settle_until = now + SETTLE_MS;
                     out.push(Out::Seek(state.pos + (lead as f64 * self.rate) as i64));
@@ -471,6 +471,14 @@ impl Room {
         let pick = if prev { -1 } else { pick as i64 };
         out.push(Out::Send(json!({ "type": "ask", "on": last.rating_key, "pick": pick, "prev": prev })));
         if let Some(host) = self.peers.iter().find(|p| p.host) { out.push(Out::Note(Some(host.name.clone()), words::waiting_for(&host.name))) }
+    }
+
+    /// Our player shows the title, `pos` from where it should start: opening one lands on a keyframe, up to several seconds early.
+    pub(crate) fn start_at(&self, pos: i64, now: i64) -> Option<i64> {
+        let lobby = self.last.as_ref().is_some_and(|last| last.lobby);
+        if self.unnamed || self.rate != NORMAL || (self.host && !lobby) { return None }
+        let to = self.position(now)? + if self.host { 0 } else { LEAD_MS };
+        ((to - pos).abs() > FINE_DRIFT_MS).then_some(to)
     }
 
     /// Our player opened the room's title: drift is judged once it has settled. The clock's lobby is over: the others start with our

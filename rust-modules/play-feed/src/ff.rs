@@ -8180,6 +8180,11 @@ pub fn demux(
                             seek_ns / 1_000_000_000,
                             seek_began.elapsed().as_millis()
                         ));
+                        // PlxTizen fork: the AU this thread was parked with went into the queue the pump had just drained, and a
+                        // keyframe there was taken for the landing
+                        crate::aq::aq_clear(aq_p);
+                        crate::aq::aq_clear(aqa_p);
+                        crate::seek::demux_moved(seek_ns);
                         headroom.restart(aq_p);
                         annexb_wait_key = (nal_input == NalInput::StartCodes).then_some(0u32);
                         if let Some(dec) = pcm_dec.as_mut() {

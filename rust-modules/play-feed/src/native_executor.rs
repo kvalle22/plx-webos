@@ -1668,6 +1668,10 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: 
                 // not the real post-seek keyframe. Capped so a failed av_seek can't hang the rebase.
                 if eng.flushed {
                     let target = shared.seek_target_ns.load(Ordering::Relaxed);
+                    if crate::seek::seek_mode() == SeekMode::NativeSeek && crate::seek::still_before(target) {
+                        eng.pending_video = None;
+                        continue;
+                    }
                     let stale = target >= 0
                         && (pts - target > SEEK_STALE_AHEAD_NS
                             || target - pts > SEEK_STALE_BEHIND_NS);

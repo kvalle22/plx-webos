@@ -68,7 +68,7 @@ fn only_a_lasting_gap_is_seeked_away_once_the_stream_has_settled() {
     let far = |room: &mut Room, now| acts(hear(room, &state(80_000, true, ""), Some(PLAYING), now));
     assert_eq!(far(&mut room, 5_000), [], "still settling");
     assert_eq!(far(&mut room, 10_000), [], "once can be a hiccup");
-    assert_eq!(far(&mut room, 15_000), [Out::Seek(81_200)], "ahead, for the time it takes to land");
+    assert_eq!(far(&mut room, 15_000), [Out::Seek(80_300)], "ahead, for the time it takes to land");
     assert_eq!(far(&mut room, 20_000), [], "and it settles again");
     let mut near = guest();
     for now in [10_000, 15_000, 20_000] {
@@ -80,8 +80,8 @@ fn only_a_lasting_gap_is_seeked_away_once_the_stream_has_settled() {
 fn small_gaps_are_closed_where_seeks_land_and_left_where_they_do_not() {
     let mut room = guest();
     let at = |room: &mut Room, clock: i64, now| acts(hear(room, &state(clock, true, ""), Some(PLAYING), now));
-    assert_eq!((at(&mut room, 64_000, 10_000), at(&mut room, 64_000, 15_000)), (vec![], vec![Out::Seek(65_200)]));
-    assert_eq!((at(&mut room, 62_000, 25_000), at(&mut room, 62_000, 30_000)), (vec![], vec![Out::Seek(65_200)]), "two seconds short: aimed that much further");
+    assert_eq!((at(&mut room, 64_000, 10_000), at(&mut room, 64_000, 15_000)), (vec![], vec![Out::Seek(64_300)]));
+    assert_eq!((at(&mut room, 62_000, 25_000), at(&mut room, 62_000, 30_000)), (vec![], vec![Out::Seek(64_300)]), "two seconds short: aimed that much further");
     assert_eq!((at(&mut room, 60_300, 40_000), at(&mut room, 60_300, 45_000)), (vec![], vec![]), "there");
     let mut early = guest(); // every seek lands on the keyframe before
     let mut seeks = 0;

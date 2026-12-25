@@ -57,6 +57,8 @@ pub(crate) struct Together {
     opened: bool,
     attached: bool,
     started: bool,
+    /// Sent to where the room is once, before it counts as started.
+    aligned: bool,
     /// Where our player was last seen, and how long the title is.
     at: (i64, i64),
     /// Played to its end: the next title is waited for.
@@ -82,7 +84,7 @@ impl Together {
     pub(crate) fn join(code: &str, me: Me, generation: u64, now: i64, adapter: &mut WatchPartyAdapter) -> Together {
         let ours = Together {
             room: Room::new(&me.name), me, code: code.to_owned(), generation, conn: 1, link: Link::Connecting, retries: 0, due: now + CONNECT_MS,
-            title: None, copy: Copy::None, search: 0, opened: false, attached: false, started: false, at: (0, 0), finished: None, ready_at: 0,
+            title: None, copy: Copy::None, search: 0, opened: false, attached: false, started: false, aligned: false, at: (0, 0), finished: None, ready_at: 0,
             hosting: None, listed: false, todo: Vec::new(), following: Vec::new(),
         };
         adapter.open_kept((generation, 1), url_of(code, &ours.me));
@@ -101,7 +103,7 @@ impl Together {
     /// The title we keep the time of: ours to play as it is, and its name to be looked up for the others.
     fn go_on(&mut self, machine: &str, rating_key: &str, adapter: &mut WatchPartyAdapter) {
         self.copy = Copy::Found { machine: machine.to_owned(), rating_key: rating_key.to_owned(), version: 0 };
-        (self.started, self.at, self.room.unnamed) = (false, (0, 0), true);
+        (self.started, self.aligned, self.at, self.room.unnamed) = (false, false, (0, 0), true);
         self.search += 1;
         adapter.name((self.generation, self.search), machine, rating_key);
     }
@@ -181,7 +183,13 @@ impl Together {
         if let Some(reads) = &seen {
             self.attached = true;
             self.at = (reads.position_ms, reads.duration_ms.unwrap_or(self.at.1));
-            if reads.first_frame_shown && !self.started {
+            let shown = reads.first_frame_shown && landed && !self.started;
+            let start = if shown && !self.aligned { self.room.start_at(reads.position_ms, now) } else { None };
+            self.aligned |= shown;
+            if let Some(position_ms) = start.filter(|_| !reads.paused) {
+                log(&format!("the title opened at {} ms: to {position_ms}", reads.position_ms));
+                if let Err(error) = player.run(PlayerAction::Seek { position_ms }) { log(&format!("refused: {error:?}")) }
+            } else if shown {
                 self.started = true;
                 self.room.opened(now);
                 if self.room.rate != 1.0 { self.todo.push(Out::Rate(self.room.rate)) }
@@ -287,7 +295,7 @@ impl Together {
         if self.finished.as_ref().is_some_and(|done| done.same_title(&last)) { return }
         self.finished = None;
         if !self.title.as_ref().is_some_and(|title| title.same_title(&last)) {
-            (self.opened, self.attached, self.started, self.at) = (false, false, false, (0, 0));
+            (self.opened, self.attached, self.started, self.aligned, self.at) = (false, false, false, false, (0, 0));
             self.copy = Copy::Looking;
             self.search += 1;
             adapter.resolve((self.generation, self.search), copies::plex_title(&last.rating_key, &last.guid, &last.title, last.season, last.episode));

@@ -730,6 +730,7 @@ pub fn apply_inplace_seek_pre(feed: &mut FeedResources, mt: &MainThread,
         // keyframe. disp_base=0 (rebase to the landed keyframe).
         eng.flushed = true;
         eng.presentation_rearm_pending = false;
+        crate::seek::landing_armed();
         FEED_SHARED.seek_to_ns.store(t, Release); // the demux thread's av_seek target
         FEED_SHARED.seek_target_ns.store(t, Relaxed); // rebase guard: reject stale drifted keyframes
         FEED_SHARED.disp_base.store(0, Relaxed);

@@ -227,3 +227,24 @@ fn a_guest_asks_and_the_one_who_keeps_the_time_goes() {
     rig.hear(r#"{"type":"ask","on":"42","pick":-1,"prev":true,"from":"Leo"}"#, 7_000);
     assert_eq!(rig.ours.take_following(), [FollowEffect::Go { prev: false, pick: 1 }, FollowEffect::Go { prev: true, pick: 0 }]);
 }
+
+#[test]
+fn a_title_that_opened_early_is_sent_to_its_place_before_anyone_hears_of_it() {
+    let mut rig = hosting();
+    rig.hear(ALONE, 1_000);
+    rig.named("42", 1_500);
+    rig.ours.start();
+    rig.play("42", 52_000, 5_000);
+    assert_eq!(rig.player.did, [PlayerAction::Seek { position_ms: 60_000 }]);
+    assert_eq!(rig.last_said("state")["lobby"].as_bool(), Some(true), "the others still wait");
+    rig.pump(6_000);
+    assert_eq!((rig.last_said("state")["lobby"].as_bool(), rig.last_said("state")["pos"].as_i64()), (Some(false), Some(60_000)));
+    let mut guest = Rig::new();
+    guest.hear(&welcome(&state("42", 60_000, "")), 1_000);
+    guest.copy(Some("m1:42:9"), 1_000);
+    guest.play("42", 54_000, 4_000);
+    assert_eq!(guest.player.did, [PlayerAction::Seek { position_ms: 63_300 }], "where the clock is by now");
+    guest.player.pos = 58_000; // it lands early all the same: once is enough here, the ticks see to the rest
+    guest.pump(5_000);
+    assert_eq!(guest.player.did.len(), 1);
+}

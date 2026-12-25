@@ -421,6 +421,17 @@ pub fn aq_pop(q: *mut AuQueue, eof_out: *mut c_int) -> *mut AuNode {
     }
 }
 
+/// PlxTizen fork: free everything queued. Called by the producer right after it moved elsewhere in the file: what it queued before,
+/// the AU it was parked with included, is of the old position.
+pub fn aq_clear(q: *mut AuQueue) {
+    let mut eof: c_int = 0;
+    loop {
+        let n = aq_pop(q, &mut eof);
+        if n.is_null() { return }
+        unsafe { libc::free(n as *mut c_void) };
+    }
+}
+
 pub fn aq_set_eof(q: *mut AuQueue) {
     if q.is_null() {
         return;
