@@ -11,6 +11,7 @@ pub mod library;
 pub mod news;
 pub mod player;
 pub mod setup;
+pub mod activity;
 pub mod social;
 pub mod themes;
 pub mod title;

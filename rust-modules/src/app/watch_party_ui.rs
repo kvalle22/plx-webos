@@ -52,7 +52,7 @@ pub(crate) fn step_of(request: WatchPartyReq) -> Step {
         WatchPartyReq::AcceptMismatch => Step::Room(Request::AcceptMismatch),
         WatchPartyReq::DeclineMismatch => Step::Room(Request::DeclineMismatch),
         WatchPartyReq::SearchAgain => Step::Room(Request::ResolveAgain),
-        WatchPartyReq::AcceptNotice | WatchPartyReq::Host { .. } | WatchPartyReq::Start | WatchPartyReq::Invite { .. } => Step::Notice,
+        WatchPartyReq::AcceptNotice | WatchPartyReq::Host { .. } | WatchPartyReq::Start | WatchPartyReq::Invite { .. } | WatchPartyReq::Social(_) => Step::Notice,
         WatchPartyReq::Rejoin { code } => {
             Step::Open(Request::Join { code: plx_owp::code::normalize(&code).unwrap_or(code), create: true })
         }
@@ -109,6 +109,10 @@ impl Bridge<'_> {
             WatchPartyReq::Invite { uid } => {
                 let me = self.seated_in_room();
                 self.watch_party.invite_ours(&uid, &me);
+            }
+            WatchPartyReq::Social(req) => {
+                let who = self.social_asker();
+                self.watch_party.social.ask(req, who);
             }
             WatchPartyReq::Leave | WatchPartyReq::End => self.watch_party.leave_ours(),
             WatchPartyReq::SearchAgain => self.watch_party.search_ours(),

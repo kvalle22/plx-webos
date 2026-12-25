@@ -403,7 +403,8 @@ impl Together {
                 Copy::Looking => Here::Looking,
             },
             attached: self.attached,
-            lobby: self.lobby() && !self.attached,
+            // a room being made is laid out as the lobby it becomes: nothing moves when its code comes
+            lobby: (self.lobby() || (self.hosting.is_some() && !in_room && !self.opened)) && !self.attached,
             look: self.look_of(lobby),
             ..PartyView::default()
         }

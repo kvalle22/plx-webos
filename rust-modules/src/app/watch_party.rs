@@ -130,6 +130,7 @@ pub(crate) struct WatchParty {
     ours_failure: Option<plx_appkit::watch_party::Failure>,
     /// The invites and rooms that wait for this profile, and who can be invited ([`super::plx_inbox`]).
     pub(crate) inbox: super::plx_inbox::Inbox,
+    pub(crate) social: super::plx_social::Social,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -185,6 +186,7 @@ impl WatchParty {
             ours: None,
             ours_failure: None,
             inbox: Default::default(),
+            social: Default::default(),
         }
     }
 
@@ -316,6 +318,7 @@ impl WatchParty {
             let mut view = self.ours.as_ref().map(super::plx_together::Together::view).unwrap_or_default();
             (view.offered, view.failure) = (true, self.ours_failure);
             self.inbox.show(&mut view);
+            view.social = self.social.view().clone();
             return view;
         }
         let now_ms = self.clock.at(tick);

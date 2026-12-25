@@ -96,6 +96,7 @@ fn body(entry: EntryId, rk: &str) -> DetailScreen {
         extras: plx_ui::cards::Shelf::new(entry, plx_ui::cards::RowStyle::EPISODE),
         cast: plx_ui::cards::Shelf::new(entry, plx_ui::cards::RowStyle::CAST), tabs: TabStrip::new(), season_pop: CtlPop::new(),
         hero_button: hero::HeroCtl::Play,
+        extra: Default::default(),
         seasons: plx_ui::cards::Shelf::new(entry, *super::cards::Which::Season.style()),
         season_items: Vec::new(),
         season_mode: Default::default(),

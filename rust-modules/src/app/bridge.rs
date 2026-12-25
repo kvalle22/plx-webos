@@ -4435,6 +4435,11 @@ impl Bridge<'_> {
         if plx_ui::plx_look::social::TOGETHER && self.retained.screen_inputs.settled {
             let who = self.watch_party.inbox.due(now).then(|| self.inbox_of());
             self.watch_party.pump_inbox(now, who);
+            let mail = self.watch_party.social.mail();
+            if !mail.is_empty() {
+                let who = self.social_asker();
+                self.watch_party.social.land(mail, &who);
+            }
         }
         self.publish_watch_party(now);
         self.watch_party.take_following()
@@ -4479,6 +4484,16 @@ impl Bridge<'_> {
             name: self.seated_profile_title().filter(|name| !name.is_empty()).unwrap_or("?").to_owned(),
             thumb: user.thumb.clone(), uid: room_uid(&user.uuid), sid: plx_plex::plex::current_server().raw(),
         }
+    }
+
+    /// PlxTizen fork: with whose eyes plex.tv's social side is read.
+    pub(crate) fn social_asker(&self) -> super::plx_social::Asker {
+        let inputs = &self.retained.screen_inputs;
+        let user = inputs.profile.user.as_ref().unwrap_or(&inputs.session.user);
+        let account = Self::seated_profile().user.as_ref().and_then(plx_plex::plex::session::plex_tv_credential)
+            .map(|token| (plx_plex::plex::session::peek().client_id.clone(), token));
+        super::plx_social::Asker { uid: user.uuid.clone(), name: self.seated_profile_title().unwrap_or_default().to_owned(), thumb: user.thumb.clone(), account,
+            sid: plx_plex::plex::current_server(), activity: inputs.session.plx().friends_activity }
     }
 
     /// PlxTizen fork: whose invites to read, and who they can invite.

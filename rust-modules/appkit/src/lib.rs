@@ -41,6 +41,7 @@ pub mod preplay_tracks; // Audio & Subtitles before playback (#1532): rows, pick
 pub mod track_menu;
 pub mod track_rows; // the one place an item's tracks become menu rows: the player's Tracks menu and Detail's Audio & Subtitles pages
 pub mod watch_party;
+pub mod plx_social; // PlxTizen fork: friends' activity, editions and the profile's page, as the pages read them
 pub mod watchlist_disc; // the Watchlist bookmark disc's faces, glyphs and flip (Detail's hero and Home's)
 pub mod up_next; // end-of-episode Up Next card + auto-advance countdown
 pub mod version_list; // the Play Version rows, shared by the item menu and the Detail hero's panel

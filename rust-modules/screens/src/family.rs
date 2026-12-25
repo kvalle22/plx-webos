@@ -80,6 +80,9 @@ pub enum SettingsPage {
     SubtitleStyle,
     WatchParty,
     WatchPartyJoin,
+    /// PlxTizen fork: two lists of the title that is shown (`plx_lists`).
+    PlxActivity,
+    PlxEditions,
 }
 
 /// Which preference a [`SettingsPage::Picker`] edits. The parent page (`Playback` for the local ones,
@@ -173,6 +176,8 @@ impl SettingsPage {
             | SettingsPage::HudDetail(_)
             | SettingsPage::HudAbout(_)
             | SettingsPage::WatchParty
+            | SettingsPage::PlxActivity
+            | SettingsPage::PlxEditions
             | SettingsPage::WatchPartyJoin => true,
             SettingsPage::HudPreview(_) | SettingsPage::SubtitleStyle | SettingsPage::ConsentStage(_) => false,
         }
@@ -242,6 +247,8 @@ impl ScreenArg for SettingsPage {
             SettingsPage::Diagnostics => 121,
             SettingsPage::WatchParty => 123,
             SettingsPage::WatchPartyJoin => 124,
+            SettingsPage::PlxActivity => 126,
+            SettingsPage::PlxEditions => 127,
         })
     }
     fn title(&self) -> Option<&str> {
@@ -291,6 +298,8 @@ impl LogicalState for SettingsPage {
             | SettingsPage::SubtitleStyle
             | SettingsPage::WatchParty
             | SettingsPage::WatchPartyJoin
+            | SettingsPage::PlxActivity
+            | SettingsPage::PlxEditions
             | SettingsPage::About => 0,
             SettingsPage::Document(i) | SettingsPage::Preview(i) | SettingsPage::ConsentStage(i) => *i,
             SettingsPage::Picker(kind) => *kind as u8,
@@ -326,6 +335,8 @@ impl LogicalState for SettingsPage {
             SettingsPage::Diagnostics => "diagnostics",
             SettingsPage::WatchParty => "watch-party",
             SettingsPage::WatchPartyJoin => "watch-party-join",
+            SettingsPage::PlxActivity => "activity",
+            SettingsPage::PlxEditions => "editions",
         });
         if let SettingsPage::Document(i) | SettingsPage::Preview(i) | SettingsPage::ConsentStage(i) = self {
             out.push_str(&format!("[{i}]"));
@@ -524,6 +535,8 @@ mod tests {
             SettingsPage::SubtitleStyle,
             SettingsPage::WatchParty,
             SettingsPage::WatchPartyJoin,
+            SettingsPage::PlxActivity,
+            SettingsPage::PlxEditions,
         ];
         let mut ids: Vec<u32> = pages.iter().map(|p| plx_ui::screen::ScreenArg::id(p).0).collect();
         ids.sort_unstable();

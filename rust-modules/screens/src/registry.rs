@@ -2032,6 +2032,8 @@ pub enum LoopReq {
     /// software, and LG requires the privacy notice to be readable in the app rather than only on
     /// the store listing.
     OpenSettings(SettingsPage),
+    /// PlxTizen fork: the avatar menu's Your profile.
+    OpenProfile,
     WatchWithRoom,
     /// Lab builds only, and it changes no route: the tester stays where they were and the toast
     /// says what happened.
@@ -2658,6 +2660,7 @@ impl AppArg {
             Self::Content(ContentArg::Person { .. } | ContentArg::Filmography { .. }) => ("person", Content),
             Self::Content(ContentArg::Collection(_)) => ("collection", Content),
             Self::Content(ContentArg::Catalog { .. }) => ("catalog", Content),
+            Self::Content(ContentArg::Me) => ("person", Content),
             Self::Extension(_) => ("extension", Generic),
             Self::Settings(_) | Self::FirstRunConsent(_) | Self::LibraryMenu(_)
             | Self::AccountMenu | Self::WatchlistMenu(_) | Self::ItemMenu(_)
@@ -2864,6 +2867,7 @@ impl plx_ui::screen::ScreenArg for AppArg {
             AppArg::Content(ContentArg::Collection(_)) => page_id::COLLECTION.0,
             // 27, forward of the Watchlist menu's 26: the catalog page (plan W6).
             AppArg::Content(ContentArg::Catalog { .. }) => 27,
+            AppArg::Content(ContentArg::Me) => 60,
             // 30, forward of the Recommended page's 29.
             AppArg::VersionsPanel(_) => 30,
             // 32, forward of the Live TV page's 31.
@@ -3061,6 +3065,11 @@ where
                 Box::new(page)
             }
             AppArg::Content(ContentArg::Catalog { hex }) => Box::new(crate::catalog::CatalogScreen::new(entry, *hex)),
+            AppArg::Content(ContentArg::Me) => {
+                let mut page = crate::plx_me::MeScreen::new(entry);
+                if let PageMemory::Person(memory) = &ret.memory { page.restore(memory); }
+                Box::new(page)
+            }
             // the first-run Favourites screen is OWNED (§14: "retirement 5b Onboard"); the route
             // word stays the loop's while the loop still names the page
             AppArg::Onboard => Box::new(crate::onboard::OnboardScreen::first_run(
@@ -4052,6 +4061,7 @@ mod a11y_coverage_tests {
                 ContentArg::Filmography { .. } => Covered("Content::Filmography", crate::filmography::tests::filmography_conforms),
                 ContentArg::Collection(_) => Covered("Content::Collection", crate::collection::cards_harness::collection_conforms),
                 ContentArg::Catalog { .. } => Covered("Content::Catalog", crate::catalog::tests::catalog_conforms),
+                ContentArg::Me => Coverage::Pending("Content::Me", "PlxTizen fork: its cards and sections are the stack's, as the Person page's"),
             },
             AppArg::Settings(page) => match page {
                 SettingsPage::Root => Covered("Settings::Root", || surface(SettingsPage::Root)),
@@ -4084,6 +4094,8 @@ mod a11y_coverage_tests {
                 SettingsPage::SubtitleStyle => Covered("Settings::SubtitleStyle", crate::preferences::subtitle_style_conforms),
                 SettingsPage::WatchParty => Covered("Settings::WatchParty", || surface(SettingsPage::WatchParty)),
                 SettingsPage::WatchPartyJoin => Covered("Settings::WatchPartyJoin", || surface(SettingsPage::WatchPartyJoin)),
+                SettingsPage::PlxActivity => Covered("Settings::PlxActivity", || surface(SettingsPage::PlxActivity)),
+                SettingsPage::PlxEditions => Covered("Settings::PlxEditions", || surface(SettingsPage::PlxEditions)),
             },
             AppArg::FirstRunConsent(_) => Covered("FirstRunConsent", crate::settings::root_navigation_tests::first_run_consent_conforms),
             AppArg::Extension(_) => Coverage::Pending("Extension", "external ProductExtension screen mounted outside public plyn-tv/plyn"),
@@ -4133,6 +4145,8 @@ mod a11y_coverage_tests {
                 SettingsPage::SubtitleStyle,
                 SettingsPage::WatchParty,
                 SettingsPage::WatchPartyJoin,
+                SettingsPage::PlxActivity,
+                SettingsPage::PlxEditions,
             ]
             .map(AppArg::Settings),
         );

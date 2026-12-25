@@ -130,6 +130,8 @@ pub(crate) enum Out {
 pub(crate) struct Room {
     pub me: String,
     pub peers: Vec<Peer>,
+    /// Who left last: the note that says so wants their picture.
+    left: Option<Peer>,
     /// We keep the time.
     pub host: bool,
     pub last: Option<State>,
@@ -174,7 +176,7 @@ impl Room {
     }
 
     pub(crate) fn thumb_of(&self, name: &str) -> Option<&str> {
-        self.peers.iter().find(|p| p.name == name).map(|p| p.thumb.as_str()).filter(|t| !t.is_empty())
+        self.peers.iter().chain(&self.left).find(|p| p.name == name).map(|p| p.thumb.as_str()).filter(|t| !t.is_empty())
     }
 
     /// Who here can't change speed, or none.
@@ -260,7 +262,7 @@ impl Room {
             }
             "leave" => {
                 let name = word("name");
-                if let Some(i) = self.peers.iter().position(|p| p.name == name) { self.peers.remove(i); }
+                if let Some(i) = self.peers.iter().position(|p| p.name == name) { self.left = Some(self.peers.remove(i)); }
                 self.loading.remove(&name);
                 self.caps.remove(&name);
                 self.wait_for(&name, false, seen, now, out); // gone while buffering: don't wait for them

@@ -14,6 +14,8 @@ pub enum ContentArg {
     /// the 12 bytes of the catalog id (`watchlist::decode_hex` / `encode_hex`). Appended last so the
     /// recorded tags of every earlier variant stand.
     Catalog { hex: [u8; 12] },
+    /// PlxTizen fork: the seated profile's own page.
+    Me,
 }
 
 impl plx_machine::machine::LogicalState for ContentArg {
@@ -25,6 +27,7 @@ impl plx_machine::machine::LogicalState for ContentArg {
             Self::Collection(id) => {
                 c.u32(3).u32(u32::from(id.sid.raw())).str(&id.rk).u64(id.sec as u64).u64(id.tag as u64).str(&id.name);
             }
+            Self::Me => { c.u32(5); }
             Self::Catalog { hex } => { c.u32(4).str(&crate::watchlist::encode_hex(hex)); }
         }
     }
@@ -43,6 +46,7 @@ impl ContentArg {
                 a == b && x == y,
             (Self::Collection(a), Self::Collection(b)) => a.same_collection(b),
             (Self::Catalog { hex: a }, Self::Catalog { hex: b }) => a == b,
+            (Self::Me, Self::Me) => true,
             _ => false,
         }
     }

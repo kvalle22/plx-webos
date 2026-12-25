@@ -65,7 +65,7 @@ pub(super) fn buttons(view: &PartyView) -> Vec<(RowId, &'static str)> {
 fn copy(view: &PartyView) -> String {
     let title = || view.media.as_ref().map(|m| m.title.as_str()).unwrap_or_default();
     match view.here {
-        _ if view.phase == Phase::Connecting => words::connecting().to_owned(),
+        _ if view.phase == Phase::Connecting && !view.lobby => words::connecting().to_owned(),
         Here::NoCopy => words::not_on_servers(title()),
         Here::Away => words::starting().to_owned(),
         _ if view.lobby => words::lobby_copy().to_owned(),
@@ -171,7 +171,9 @@ pub(super) fn draw(p: Painter, view: &PartyView, focus: Option<RowId>, measure: 
     let line = |text: &str, y: f32, h: f32, size: i32, bold: bool, ink: [f32; 4]| run(p, text, laid.cx, y, h, size, bold, ink, laid.width, measure);
     line(words::title(), laid.head_y, HEAD_H, HEAD, true, white);
     for (i, text) in laid.title.1.iter().enumerate() { line(text, laid.title.0 + TITLE_H * i as f32, TITLE_H, TITLE, false, theme::with_a(white, 0.8)) }
-    if let Some(y) = laid.code_y { draw_code(p, &view.code, laid.cx, y, measure) }
+    if let Some(y) = laid.code_y {
+        if view.phase == Phase::Connecting { line(words::connecting(), y, CODE_H, COPY, false, white) } else { draw_code(p, &view.code, laid.cx, y, measure) }
+    }
     for (i, text) in laid.copy.1.iter().enumerate() { line(text, laid.copy.0 + COPY_H * i as f32, COPY_H, COPY, false, white) }
     let (x, y, slot) = laid.people;
     for (i, person) in view.people.iter().enumerate() {
@@ -237,6 +239,17 @@ mod tests {
             assert!((poster.x + laid.cx + laid.width * 0.5 - 1920.0).abs() < 1.0, "in the middle");
             assert!(laid.title.1.len() <= 2 && laid.code_y.is_some() == lobby);
         }
+    }
+
+    #[test]
+    fn nothing_moves_when_the_code_comes() {
+        let there = room(true, "Up", 1);
+        let making = PartyView { phase: Phase::Connecting, code: String::new(), ..there.clone() };
+        let at = |view: &PartyView| {
+            let laid = lay(view, &Even);
+            (laid.poster, laid.head_y, laid.title, laid.code_y, laid.copy, laid.people, laid.buttons)
+        };
+        assert!(at(&making) == at(&there));
     }
 
     #[test]

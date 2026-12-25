@@ -599,7 +599,7 @@ impl AccountClient {
     }
 
     /// [`Self::get`], keeping what the call observed when it yields nothing — see [`CallEvidence`].
-    fn get_evidence<T: DeserializeOwned>(&self, url: &str) -> Result<T, CallEvidence> {
+    pub(super) fn get_evidence<T: DeserializeOwned>(&self, url: &str) -> Result<T, CallEvidence> {
         decode_evidence("GET", url, self.get_raw(url))
     }
 

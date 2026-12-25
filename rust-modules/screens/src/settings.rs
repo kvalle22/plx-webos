@@ -512,6 +512,12 @@ fn mount_page(
         SettingsPage::Diagnostics => Box::new(diagnostics::DiagnosticsPage::new(entry)),
         SettingsPage::WatchParty => Box::new(super::watch_party::PartyPage::new(entry, cx.views.inputs)),
         SettingsPage::WatchPartyJoin => Box::new(super::watch_party::JoinPage::new(entry)),
+        SettingsPage::PlxActivity | SettingsPage::PlxEditions => {
+            use super::plx_lists::{List, ListPage};
+            let inputs = &cx.views.inputs;
+            let me = inputs.profile.user.as_ref().map_or("", |u| u.title.as_str());
+            Box::new(ListPage::new(entry, if arg == SettingsPage::PlxActivity { List::Activity } else { List::Editions }, &inputs.watch_party.social, me))
+        }
         page @ (SettingsPage::HudGallery | SettingsPage::HudDetail(..) | SettingsPage::HudAbout(..) | SettingsPage::HudPreview(..)) =>
             Box::new(super::hud_settings::HudPage::at(entry, page)),
     }

@@ -14,6 +14,7 @@ mod extras;
 mod failed;
 mod hero;
 mod plx; // PlxTizen fork: our hero
+pub(crate) use plx::resolution as plx_resolution;
 mod plx_season; // PlxTizen fork: the seasons page
 mod plx_sections; // PlxTizen fork: the sections under the hero
 pub use hero::{face as hero_face, HeroCtl};
@@ -338,6 +339,8 @@ pub struct DetailScreen {
     ctl_pop: CtlPop<{ hero::MAX_CTLS }>,
     /// PlxTizen fork: the hero button the focus was last on; Down from the links and Back from below return to it.
     hero_button: hero::HeroCtl,
+    /// PlxTizen fork: what plex.tv says of the title: its line under the buttons, its other editions.
+    extra: plx::Extra,
     /// PlxTizen fork: the season posters, their rows, and the seasons page ([`plx_season`]).
     seasons: Shelf,
     season_items: Vec<plx_data::pms::PmsMovie>,
@@ -630,6 +633,7 @@ impl DetailScreen {
             season_pop: CtlPop::new(),
             ctl_pop: CtlPop::new(),
             hero_button: hero::HeroCtl::Play,
+            extra: Default::default(),
             seasons: Shelf::new(entry, *cards::Which::Season.style()),
             season_items: Vec::new(),
             season_mode: plx_season::Mode::default(),
@@ -1120,7 +1124,7 @@ impl DetailScreen {
     ) -> plx_ui::detail_layout::HeroChain {
         if look::HERO {
             let rows = d.map_or_else(|| plx_appkit::plx_hero::rows(look::HERO_FOOT - look::ACTIVITY_H, 0, false, false),
-                |d| plx::hero(d, true).rows(measure));
+                |d| plx::hero(d, true, 0).rows(measure));
             return plx_ui::detail_layout::HeroChain { meta_y: rows.line, ratings_y: rows.scores, syn_y: rows.summary.y,
                 facts_y: rows.facts, btn_y: rows.buttons };
         }
@@ -2339,7 +2343,7 @@ impl<H: ContentLike + crate::registry::MetadataLike + PlayerLike> Focusable<H> f
                 return;
             }
             let set = self.hero_set(meta);
-            out.extend([hero::HeroCtl::Summary, hero::HeroCtl::GoToShow, hero::HeroCtl::GoToSeason].iter()
+            out.extend([hero::HeroCtl::Summary, hero::HeroCtl::GoToShow, hero::HeroCtl::GoToSeason, hero::HeroCtl::Activity].iter()
                 .filter(|c| look::HERO && plx::above(set, **c)).map(|c| c.elem()));
             out.extend(ctls[..n].iter().map(|ctl| ctl.elem()));
             return;
@@ -3795,7 +3799,7 @@ impl DetailScreen {
             let (controls, n) = hero::hero_ctls(set);
             elems.extend(controls[..n].iter().map(|c| (c.elem(), Activate::Press)));
             if look::HERO && self.detail(meta).is_some() {
-                elems.extend([hero::HeroCtl::Summary, hero::HeroCtl::GoToShow, hero::HeroCtl::GoToSeason].iter()
+                elems.extend([hero::HeroCtl::Summary, hero::HeroCtl::GoToShow, hero::HeroCtl::GoToSeason, hero::HeroCtl::Activity].iter()
                     .filter(|c| plx::above(set, **c)).map(|c| (c.elem(), Activate::Press)));
             }
         }
@@ -4439,6 +4443,7 @@ impl DetailScreen {
 
     fn tick<H: ContentLike + crate::registry::MetadataLike + PlayerLike>(&mut self, t: Tick, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
         let meta = H::metadata(cx);
+        self.plx_extra(H::screen_inputs(cx), meta, fx);
         self.refresh_spot_facts(meta);
         self.layout.set(None);
         let dt = t.dt();
@@ -5011,7 +5016,7 @@ impl DetailScreen {
         // `!hero_set().trailer` and then drive `ELEM_TRAILER` directly to prove `activate_hero`'s
         // handling stays correct even though the disc itself is never shown.)
         let set = hero::HeroSet {
-            audio: false, subtitles: false, summary: false, go_season: false, more: false, together: false,
+            audio: false, subtitles: false, summary: false, go_season: false, more: false, together: false, edition: false, activity: false,
             delete: self.delete_allowed && self.detail(meta).and_then(hero_delete_subject).is_some(),
             play_trailer: self.detail(meta).and_then(hero::trailer_play).is_some(),
             version: self.detail(meta).is_some_and(|d| hero_versions(d).len() >= 2),
@@ -5255,6 +5260,13 @@ impl DetailScreen {
                 let resume_ms = plx_data::metadata::resume_ns(d.resume_ms, d.dur_ms) / 1_000_000;
                 fx.push(Fx::App(AppFx::WatchParty(plx_appkit::watch_party::WatchPartyReq::Host { sid: d.sid, rk: d.rk.clone(), resume_ms })));
                 fx.push(Fx::App(AppFx::Loop(crate::registry::LoopReq::OpenSettings(crate::registry::SettingsPage::WatchParty))));
+            }
+            hero::HeroCtl::Edition | hero::HeroCtl::Activity => {
+                use plx_appkit::{plx_social::SocialReq, watch_party::WatchPartyReq};
+                let Some(d) = self.detail(meta) else { return };
+                let page = if ctl == hero::HeroCtl::Edition { crate::registry::SettingsPage::PlxEditions } else { crate::registry::SettingsPage::PlxActivity };
+                fx.push(Fx::App(AppFx::WatchParty(WatchPartyReq::Social(SocialReq::Show { sid: d.sid, rk: d.rk.clone(), title: d.title.clone() }))));
+                fx.push(Fx::App(AppFx::Loop(crate::registry::LoopReq::OpenSettings(page))));
             }
             hero::HeroCtl::Summary => self.content(fx, ContentReq::Panel(ContentPanel::About)),
             hero::HeroCtl::GoToSeason => {
@@ -5535,7 +5547,7 @@ pub(crate) fn hero_control_subject<'a>(
         HeroCtl::MarkWatched | HeroCtl::MarkUnwatched => Some(d.resume_episode().map_or(d.rk.as_str(), |ep| ep.rk.as_str())),
         HeroCtl::Watchlist | HeroCtl::Unlist | HeroCtl::Trailer => Some(d.rk.as_str()),
         HeroCtl::GoToShow | HeroCtl::Alt | HeroCtl::Version | HeroCtl::AudioSubtitles | HeroCtl::More
-        | HeroCtl::Summary | HeroCtl::GoToSeason | HeroCtl::Audio | HeroCtl::Subtitles | HeroCtl::Shuffle | HeroCtl::Together => None,
+        | HeroCtl::Summary | HeroCtl::GoToSeason | HeroCtl::Audio | HeroCtl::Subtitles | HeroCtl::Shuffle | HeroCtl::Together | HeroCtl::Edition | HeroCtl::Activity => None,
     }
 }
 

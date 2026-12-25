@@ -3808,6 +3808,9 @@ pub(super) fn execute_loop_command(
                     );
                 }
             }
+            plx_screens::registry::LoopReq::OpenProfile => {
+                super::bridge::nav_push(pages, AppArg::Content(plx_screens::registry::ContentArg::Me));
+            }
             plx_screens::registry::LoopReq::OpenUpdate => {
                 super::update_ui::open_update(bridge);
             }

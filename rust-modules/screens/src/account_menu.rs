@@ -52,6 +52,8 @@ pub enum Action {
     ChangeProfile,
     WatchParty,
     SignIn,
+    /// PlxTizen fork: who you are, what you watched and rated.
+    Profile,
     Update,
     SignOut,
     /// **Settings** — the reachable owner of Home sources, Privacy, Legal notices and About
@@ -85,6 +87,7 @@ impl FormId for Action {
             Action::WatchParty => 6,
             Action::Extension(_) => 7,
             Action::Update => 8,
+            Action::Profile => 9,
         })
     }
     fn a11y(&self) -> Option<&'static str> {
@@ -93,6 +96,7 @@ impl FormId for Action {
             Action::WatchParty => "watch_party",
             Action::SignIn => "sign_in",
             Action::Update => "update",
+            Action::Profile => "profile",
             Action::SignOut => "sign_out",
             Action::Settings => "settings",
             Action::SendDiagnostics => "send_diagnostics",
@@ -137,6 +141,7 @@ fn request_of(act: Action) -> LoopReq {
         Action::WatchParty => LoopReq::OpenSettings(crate::registry::SettingsPage::WatchParty),
         Action::SignIn => LoopReq::AccountSignIn,
         Action::Update => LoopReq::OpenUpdate,
+        Action::Profile => LoopReq::OpenProfile,
         Action::SignOut => LoopReq::AccountSignOut,
         Action::Settings => LoopReq::OpenSettings(crate::registry::SettingsPage::Root),
         Action::SendDiagnostics => LoopReq::AccountSendDiagnostics,
@@ -211,6 +216,7 @@ fn label(a: Action) -> &'static str {
         Action::WatchParty => plx_os::i18n::msg::watch_party_title(),
         Action::SignIn => plx_os::i18n::msg::settings_account_sign_in(),
         Action::Update => plx_os::i18n::msg::update_row(),
+        Action::Profile => plx_ui::plx_look::activity::profile(),
         Action::SignOut => plx_os::i18n::msg::settings_account_sign_out(),
         Action::Settings => plx_os::i18n::msg::settings_account_settings(),
         Action::SendDiagnostics => plx_os::i18n::msg::settings_account_diagnostics(),
@@ -243,6 +249,7 @@ fn account_form(inputs: &AccountInputs) -> (String, Form<Action, Action, Infalli
     let together = plx_ui::plx_look::social::TOGETHER;
     let rows = [
         // PlxTizen fork: ours stands first, as in the Samsung app's menu
+        (Action::Profile, signed_in && together),
         (Action::WatchParty, signed_in && together),
         (Action::ChangeProfile, signed_in && inputs.can_switch),
         (Action::WatchParty, signed_in && inputs.party.is_some() && !plx_ui::plx_look::AVATAR_MENU && !together),
@@ -297,6 +304,7 @@ fn action_row(a: Action) -> Row {
         .chevron(matches!(
             a,
             Action::ChangeProfile
+                | Action::Profile
                 | Action::WatchParty
                 | Action::SignIn
                 | Action::Update

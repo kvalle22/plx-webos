@@ -1372,6 +1372,8 @@ pub(crate) fn settings_boot_page(target: &str) -> Option<plx_screens::family::Se
         "subtitle-style" => SettingsPage::SubtitleStyle,
         "watch-party" => SettingsPage::WatchParty,
         "watch-party-join" => SettingsPage::WatchPartyJoin,
+        "activity" => SettingsPage::PlxActivity,
+        "editions" => SettingsPage::PlxEditions,
         _ => return None,
     })
 }

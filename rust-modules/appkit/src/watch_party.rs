@@ -129,6 +129,8 @@ pub enum WatchPartyReq {
     Host { sid: plx_plex::plex::ServerId, rk: String, resume_ms: i64 },
     Start,
     Invite { uid: String },
+    /// PlxTizen fork: not of a room, but on its way.
+    Social(crate::plx_social::SocialReq),
 }
 
 impl WatchPartyReq {
@@ -136,7 +138,7 @@ impl WatchPartyReq {
         match self {
             WatchPartyReq::Create | WatchPartyReq::Host { .. } | WatchPartyReq::Start | WatchPartyReq::Invite { .. } => Asked::Create,
             WatchPartyReq::Join { .. } | WatchPartyReq::Rejoin { .. } => Asked::Join,
-            WatchPartyReq::Leave => Asked::Leave,
+            WatchPartyReq::Leave | WatchPartyReq::Social(_) => Asked::Leave,
             WatchPartyReq::End => Asked::End,
             WatchPartyReq::EveryoneControls(_) => Asked::Control,
             WatchPartyReq::Lock(_) => Asked::Lock,
@@ -221,6 +223,7 @@ pub struct PartyView {
     pub tiles: Tiles,
     pub tiles_revision: u32,
     pub look: RoomLook,
+    pub social: crate::plx_social::SocialView,
 }
 
 /// PlxTizen fork: what the room looks like before it plays.

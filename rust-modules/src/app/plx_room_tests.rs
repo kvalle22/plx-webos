@@ -201,3 +201,11 @@ fn nonsense_from_the_wire_changes_nothing() {
     }
     assert_eq!(room.position(0), Some(50_000));
 }
+
+#[test]
+fn who_left_is_still_known_by_their_picture() {
+    let mut room = Room::new("Me");
+    hear(&mut room, r#"{"type":"join","name":"Ana","thumb":"https://p/a","host":false}"#, None, 0);
+    hear(&mut room, r#"{"type":"leave","name":"Ana"}"#, None, 1_000);
+    assert_eq!((room.peers.len(), room.thumb_of("Ana"), room.thumb_of("Leo")), (0, Some("https://p/a"), None));
+}

@@ -202,6 +202,7 @@ pub(super) fn bare_held(sid: ServerId, rk: &str) -> DetailScreen {
         tabs: TabStrip::new(),
         season_pop: CtlPop::new(),
         hero_button: hero::HeroCtl::Play,
+        extra: Default::default(),
         seasons: plx_ui::cards::Shelf::new(EntryId(7), *super::cards::Which::Season.style()),
         season_items: Vec::new(),
         season_mode: Default::default(),

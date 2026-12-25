@@ -24,12 +24,13 @@ pub(super) fn row(set: HeroSet) -> ([HeroCtl; MAX_CTLS], usize) {
     (v, n)
 }
 
-/// Whether the hero has `ctl` above its buttons: the summary and an episode's links.
+/// Whether the hero has `ctl` beside its buttons: the summary, an episode's links, the activity under them.
 pub(super) fn above(set: HeroSet, ctl: HeroCtl) -> bool {
     match ctl {
         HeroCtl::Summary => set.summary,
         HeroCtl::GoToShow => set.go_show,
         HeroCtl::GoToSeason => set.go_season,
+        HeroCtl::Activity => set.activity,
         _ => false,
     }
 }
@@ -51,8 +52,10 @@ pub(super) fn step(set: HeroSet, at: HeroCtl, dir: Dir, stops: Stops, button: He
         (HeroCtl::GoToShow, Dir::Right) => set.go_season.then_some(HeroCtl::GoToSeason),
         (HeroCtl::GoToSeason, Dir::Left) => link,
         (HeroCtl::GoToShow | HeroCtl::GoToSeason, _) => None,
+        (HeroCtl::Activity, Dir::Up) => Some(back()),
+        (HeroCtl::Activity, _) => None,
         (_, Dir::Up) => link.or(summary),
-        (_, Dir::Down) => None,
+        (_, Dir::Down) => set.activity.then_some(HeroCtl::Activity),
         (_, Dir::Left | Dir::Right) => {
             let i = buttons[..n].iter().position(|c| *c == at)?;
             plx_ui::focus::next_enabled_index(i, n, dir == Dir::Right, |j| hero::focusable(buttons[j], stops)).map(|j| buttons[j])
@@ -66,6 +69,7 @@ pub(super) fn more(set: HeroSet, on_list: bool) -> Vec<HeroCtl> {
         (HeroCtl::Restart, set.restart),
         (HeroCtl::Version, set.version),
         (HeroCtl::Alt, set.alt),
+        (HeroCtl::Edition, set.edition),
         (if on_list { HeroCtl::Unlist } else { HeroCtl::Watchlist }, set.watchlist),
     ].into_iter().filter_map(|(ctl, on)| on.then_some(ctl)).collect()
 }
@@ -81,7 +85,7 @@ pub(super) fn code(season: i64, index: i64) -> String {
 }
 
 /// `1080p`, `4K`.
-pub(super) fn resolution(res: &str) -> String {
+pub(crate) fn resolution(res: &str) -> String {
     if !res.is_empty() && res.bytes().all(|b| b.is_ascii_digit()) { format!("{res}p") } else { res.to_uppercase() }
 }
 
@@ -91,7 +95,7 @@ pub(super) fn has_cc(d: &Detail) -> bool {
 }
 
 /// What the hero says about `d`.
-pub(super) fn hero(d: &Detail, playable: bool) -> Hero<'_> {
+pub(super) fn hero(d: &Detail, playable: bool, editions: usize) -> Hero<'_> {
     let episode = d.kind == "episode";
     let mut line: Vec<String> = if episode {
         vec![code(d.season, d.index), d.title.clone()]
@@ -102,6 +106,7 @@ pub(super) fn hero(d: &Detail, playable: bool) -> Hero<'_> {
     let mut badges = Vec::new();
     let mut badge = |text: String, ring| if !text.is_empty() { badges.push(Badge { text, ring }) };
     badge(d.edition.clone(), true);
+    if editions > 1 { badge(plx_ui::plx_look::activity::editions(editions), true) }
     if !d.is_show {
         badge(resolution(&d.video_resolution), false);
         if has_cc(d) { badge("CC".into(), true) }
@@ -142,7 +147,45 @@ fn how_it_plays(d: &Detail, playable: bool) -> String {
     }
 }
 
+/// What plex.tv says of the title, as the page shows it (`plx_appkit::plx_social`).
+#[derive(Default)]
+pub(super) struct Extra {
+    asked: bool,
+    revision: u32,
+    /// "Activity by You, Ana and 2 more", and the first three's name and picture.
+    line: String,
+    faces: Vec<(String, String)>,
+    editions: usize,
+}
+
 impl DetailScreen {
+    /// Ask once there is an item, and take in what has landed.
+    pub(super) fn plx_extra<H: Host<Fx = AppFx>>(&mut self, inputs: &crate::registry::ScreenInputs, meta: plx_data::metadata::MetadataView<'_>, fx: &mut Effects<'_, H>) {
+        use plx_appkit::{plx_social::SocialReq, watch_party::WatchPartyReq};
+        let social = &inputs.watch_party.social;
+        let Some(d) = self.detail(meta) else { return };
+        let ask = (!self.extra.asked).then(|| SocialReq::Title { sid: d.sid, rk: d.rk.clone(), guid: d.guid.clone(), movie: d.kind == "movie" });
+        let title = social.title(d.sid, &d.rk);
+        if let Some(ask) = ask {
+            self.extra.asked = true;
+            fx.push(Fx::App(AppFx::WatchParty(WatchPartyReq::Social(ask))));
+        } else if self.extra.revision == social.revision { return }
+        self.extra.revision = social.revision;
+        let me = inputs.profile.user.as_ref().map_or("", |u| u.title.as_str());
+        let mut people: Vec<(String, String)> = Vec::new();
+        for a in title.iter().flat_map(|t| &t.activity) {
+            let name = crate::plx_lists::who(&a.who, me);
+            if !people.iter().any(|p| p.0 == name) { people.push((name, a.avatar.clone())) }
+        }
+        let line = plx_ui::plx_look::activity::by(&people.iter().map(|p| p.0.as_str()).collect::<Vec<_>>());
+        let editions = title.map_or(0, |t| t.editions.len());
+        people.truncate(3);
+        if (&line, editions) != (&self.extra.line, self.extra.editions) {
+            (self.extra.line, self.extra.faces, self.extra.editions) = (line, people, editions);
+            fx.invalidate(plx_machine::present::Provenance::Input);
+        }
+    }
+
     /// The audio and the subtitles Play would start with, as their buttons say them: `None` for no button (a show, or
     /// one audio track).
     fn plx_tracks(&self, d: &Detail, meta: plx_data::metadata::MetadataView<'_>) -> (Option<String>, Option<String>) {
@@ -163,6 +206,8 @@ impl DetailScreen {
         set.restart &= !d.is_show;
         set.together = !d.is_show && !d.part.is_empty() && plx_ui::plx_look::social::TOGETHER;
         set.watchlist &= plx_ui::plx_look::watchlist();
+        set.edition = self.extra.editions > 1;
+        set.activity = !self.extra.line.is_empty();
         // our button marks the whole show, not the episode it goes on with
         if d.is_show { set.mark = if d.watched { PosterMark::Watched } else { PosterMark::None } }
         set.more = !more(set, false).is_empty();
@@ -198,10 +243,11 @@ impl DetailScreen {
             return Some(Rect::new(plx_ui::consts::MARGIN_X, look::HERO_FOOT - look::ACTIVITY_H - plx_hero::BTN_H, plx_hero::BTN_H, plx_hero::BTN_H));
         };
         let set = self.hero_set(meta);
-        let hero = hero(d, true);
+        let hero = hero(d, true, self.extra.editions);
         let rows = hero.rows(cx.measure);
         match ctl {
             HeroCtl::Summary => Some(rows.summary),
+            HeroCtl::Activity => Some(plx_hero::activity_rect(&self.extra.line, self.extra.faces.len(), rows.buttons, cx.measure)),
             HeroCtl::GoToShow | HeroCtl::GoToSeason => {
                 let i = usize::from(ctl == HeroCtl::GoToSeason);
                 plx_hero::links(link_labels(set).into_iter(), rows.links, cx.measure).get(i).copied()
@@ -221,6 +267,7 @@ impl DetailScreen {
         let set = self.hero_set(meta);
         match ctl {
             HeroCtl::Summary => Some(d.summary.clone()),
+            HeroCtl::Activity => Some(self.extra.line.clone()),
             HeroCtl::GoToShow => Some(words::go_to_show().into()),
             HeroCtl::GoToSeason => Some(words::go_to_season().into()),
             _ => self.plx_buttons(d, set, meta).into_iter().find(|b| b.0 == ctl).map(|b| b.2),
@@ -235,11 +282,14 @@ impl DetailScreen {
         let meta = H::metadata(cx);
         let set = self.hero_set(meta);
         let playable = H::screen_inputs(cx).can_play();
-        let hero = hero(d, playable);
+        let hero = hero(d, playable, self.extra.editions);
         let rows: Rows = hero.rows(cx.measure);
         let focus = self.plx_focus(cx);
         if only.is_none() {
             hero.draw(p, f32::from(focus == Some(HeroCtl::Summary)), cx.measure);
+            if set.activity {
+                plx_hero::draw_activity(p, d.sid.raw(), &self.extra.line, &self.extra.faces, rows.buttons, focus == Some(HeroCtl::Activity), cx.measure);
+            }
             let labels = link_labels(set);
             for (i, r) in plx_hero::links(labels.clone().into_iter(), rows.links, cx.measure).into_iter().enumerate() {
                 let (ctl, icon) = [(HeroCtl::GoToShow, Icon::Show), (HeroCtl::GoToSeason, Icon::Sort)][i];
@@ -260,7 +310,7 @@ impl DetailScreen {
     /// The small logo in the middle of the top once the page has left the hero (`.dt-top`).
     pub(super) fn plx_draw_top(&self, p: Painter, d: &Detail, scrolled: f32, measure: &dyn Measure) {
         if scrolled <= 0.0 { return }
-        let hero = hero(d, true);
+        let hero = hero(d, true, 0);
         let rung = LogoRung::Custom { area: 1.0e9, band_h: 64.8, w_max: 384.0, h_max: 64.8, fallback_sz: 32, descent_share: 1.0 };
         HeroLogo::new(hero.sid, hero.logo, hero.title, rung).align(HAlign::Center)
             .draw(p.alpha(scrolled), Rect::new(plx_ui::consts::MARGIN_X, 37.8, plx_ui::consts::SCR_W - 2.0 * plx_ui::consts::MARGIN_X, 64.8), measure);
@@ -316,6 +366,14 @@ mod tests {
         assert_eq!(go(HeroCtl::GoToShow, Dir::Down), Some(HeroCtl::Subtitles));
         assert_eq!(go(HeroCtl::Play, Dir::Down), None);
         assert_eq!(go(HeroCtl::More, Dir::Right), None);
+    }
+
+    #[test]
+    fn the_activity_is_under_the_buttons() {
+        let set = HeroSet { activity: true, more: true, ..Default::default() };
+        assert_eq!(step(set, HeroCtl::More, Dir::Down, STOPS, HeroCtl::More), Some(HeroCtl::Activity));
+        assert_eq!(step(set, HeroCtl::Activity, Dir::Up, STOPS, HeroCtl::More), Some(HeroCtl::More));
+        assert_eq!(step(set, HeroCtl::Activity, Dir::Down, STOPS, HeroCtl::More), None, "on to the sections");
     }
 
     #[test]

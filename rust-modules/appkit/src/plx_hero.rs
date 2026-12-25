@@ -239,6 +239,32 @@ pub fn draw_button_with(p: Painter, r: Rect, label: &str, focused: bool, on: boo
     }
 }
 
+/// "Activity by You and …" under the buttons (`.dt-act`): faces, then the words.
+const ACT_H: f32 = 58.3;
+const ACT_GAP: f32 = 23.8;
+const ACT_FACE: f32 = 45.4;
+const ACT_STEP: f32 = ACT_FACE - 10.8;
+const ACT_SIZE: i32 = 25;
+
+/// Its place; `buttons` is the row's top.
+pub fn activity_rect(line: &str, faces: usize, buttons: f32, measure: &dyn Measure) -> Rect {
+    let people = ACT_FACE + ACT_STEP * faces.saturating_sub(1) as f32;
+    Rect::new(MARGIN_X, buttons + BTN_H + ACT_GAP, 8.6 + people + 13.0 + measure.fit_line_measured(line, f32::INFINITY, ACT_SIZE, false).1 + 23.8, ACT_H)
+}
+
+pub fn draw_activity(p: Painter, sid: u16, line: &str, faces: &[(String, String)], buttons: f32, focused: bool, measure: &dyn Measure) {
+    let r = activity_rect(line, faces.len(), buttons, measure);
+    if focused { p.rrect(r, ACT_H * 0.5, ACT_H * 0.5, look::FOCUS_FILL) }
+    for (i, (name, picture)) in faces.iter().enumerate() {
+        let face = Rect::new(r.x + 8.6 + ACT_STEP * i as f32, r.cy() - ACT_FACE * 0.5, ACT_FACE, ACT_FACE);
+        let ring = Rect::new(face.x - 3.2, face.y - 3.2, face.w + 6.4, face.h + 6.4);
+        p.rrect(ring, ring.w * 0.5, ring.w * 0.5, [0.0, 0.0, 0.0, 0.5]);
+        plx_ui::plx_widgets::face(p, sid, name, picture, face, 22, measure);
+    }
+    let x = r.x + 8.6 + ACT_FACE + ACT_STEP * faces.len().saturating_sub(1) as f32 + 13.0;
+    run(p, line, x, r.y, r.h, ACT_SIZE, if focused { look::FOCUS_INK } else { white(0.85) }, false, measure);
+}
+
 /// The links' places (`Go to Show`, `Go to Season`).
 pub fn links<'a>(labels: impl Iterator<Item = &'a str>, y: f32, measure: &dyn Measure) -> Vec<Rect> {
     let mut x = MARGIN_X;
