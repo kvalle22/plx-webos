@@ -1972,6 +1972,10 @@ impl Bridge<'_> {
         self.update.view()
     }
 
+    /// PlxTizen fork: the screens are told which language runs.
+    pub(super) fn language_changed(&mut self) {
+        self.retained.screen_inputs.running_language = plx_os::i18n::current().preference();
+    }
     fn capture_screen_inputs(&mut self) -> bool {
         self.capture_screen_inputs_with(plx_plex::plex::session::screen_input_revision)
     }

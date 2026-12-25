@@ -140,8 +140,8 @@ pub mod words {
         profile: "Profile", "Perfil";
         remember: "Remember profile", "Recordar perfil";
         language: "Language", "Idioma";
-        language_sub: "The app's language on this television. System follows the TV. It changes when the app starts again.",
-            "El idioma de la app en este televisor. Sistema sigue al televisor. Cambia al abrir la app de nuevo.";
+        language_sub: "The app's language on this television. System follows the TV.",
+            "El idioma de la app en este televisor. Sistema sigue al televisor.";
         lg: "LG TV", "Televisor LG";
         lg_playback: "LG playback", "Reproducción en LG";
         lg_playback_sub: "Quality, direct play, Dolby Vision, receiver sound, the player's look and more.",
@@ -156,8 +156,8 @@ pub mod words {
         light: "Light", "Suave";
         medium: "Medium", "Mediano";
         strong: "Strong", "Fuerte";
-        language_copy: "The app's language on this television. System follows the TV. A change shows the next time PlxTizen opens: press Back on Home and choose Exit.",
-            "El idioma de la app en este televisor. Sistema sigue al televisor. El cambio se ve la próxima vez que abras PlxTizen: pulsa Atrás en Inicio y elige Salir.";
+        language_copy: "The app's language on this television. System follows the TV.",
+            "El idioma de la app en este televisor. Sistema sigue al televisor.";
         wrong_pin: "Incorrect PIN. Try again.", "PIN incorrecto. Inténtalo de nuevo.";
         sign_in: "Sign in to your Plex account", "Inicia sesión en tu cuenta de Plex";
         visit_link: "Visit this link in a browser", "Visita este enlace en un navegador";

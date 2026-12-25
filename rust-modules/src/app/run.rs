@@ -503,6 +503,7 @@ fn clock_and_press(app: &mut App, fr: &mut Frame) {
 /// changed setting is the "confirmed next-launch" one) and takes effect at the next launch. `builtin:classic` always
 /// loads, so after this `app.hud` is `Some`.
 fn refresh_hud(app: &mut App) {
+    // PlxTizen fork: see [`follow_language`], which does change it while the app runs
     use plx_appkit::player_hud::loaded::{DevHud, DevStep};
     let cx = plx_os::i18n::current();
     // `plxnative-hud=<path>`: a package from a file replaces classic while it loads. Read once; a file that
@@ -534,6 +535,17 @@ fn refresh_hud(app: &mut App) {
         let hud = plx_appkit::player_hud::loaded::load_classic(plx_plex::plex::identity::version(), cx, app.runtime.bridge(&mut app.bridge).measure());
         adopt_hud(&mut app.runtime.bridge(&mut app.bridge), &mut app.hud, hud);
     }
+}
+
+/// PlxTizen fork: a language picked in Settings is spoken at once. Nearly every text is asked for as it is drawn; here is what was made
+/// beforehand: the player's labels, and the rows the server named.
+fn follow_language(app: &mut App) {
+    if !matches!(app.rec, super::recorder::Recplay::Off) || !plx_os::i18n::apply_saved() { return }
+    plx_base::eventlog::log(&format!("locale: now {}", plx_os::i18n::current().language().tag()));
+    let mut bridge = app.runtime.bridge(&mut app.bridge);
+    app.hud = boot_hud(&mut bridge, false);
+    bridge.language_changed();
+    app.refresh_hubs = true;
 }
 
 /// **The app's HUD at construction, compiled outside any frame**: bridge's measurer and the viewer's
@@ -618,6 +630,7 @@ fn publish_resources(app: &mut App, fr: &mut Frame) {
     // dispatcher receives the current transport and marker facts before its input/Tick from
     // `publish_player_model`; this refresh includes the changes that turn made. The scrub's clock
     // prewarm takes its target from the screen's own scrub, which may have moved during that Tick.
+    if !fr.player { follow_language(app) }
     if fr.player {
         publish_player_model(app);
         refresh_hud(app);
@@ -1725,6 +1738,11 @@ unsafe fn ingest_key(app: &mut App, press: KeyPress) {
         if key == Key::Back { plx_back::up(); }
         return;
     }
+    // PlxTizen fork: a tick for every press, one for a held key; not in the player, where OK pauses
+    if (state & 0x100 == 0 || sym != app.down_sym) && matches!(key, Key::Up | Key::Down | Key::Left { .. } | Key::Right { .. } | Key::Ok | Key::Back)
+        && !matches!(app.route(), AppArg::Player) {
+        plx_shell_sdl::ui_sounds::play(plx_shell_sdl::ui_sounds::Sound::Click);
+    }
     // A repeat is only a repeat if we watched the key go down. See `App::down_sym`:
     // the system keyboard eats key-ups, so the driver stamps 0x100 on presses that are
     // the FIRST of their own gesture, and dropping those loses one press in two.
@@ -2082,6 +2100,7 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
 /// and button up. `HostEvent::Pointer` is what the SDL drain decodes them to, and the loop's whole
 /// reaction to them is here.
 unsafe fn ingest_pointer(app: &mut App, x: f32, y: f32, edge: PointerEdge) {
+    if matches!(edge, PointerEdge::Down) && !matches!(app.route(), AppArg::Player) { plx_shell_sdl::ui_sounds::play(plx_shell_sdl::ui_sounds::Sound::Click) }
     match edge {
         PointerEdge::Move => ingest_pointer_motion(app, x, y),
         PointerEdge::Down => ingest_pointer_down(app, x, y),

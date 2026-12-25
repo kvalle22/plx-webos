@@ -35,6 +35,10 @@ pub const EPISODES: usize = 24;
 /// The row's two names ("Chapters" is Plyn's own word).
 pub fn episodes() -> &'static str { super::library::words::pick("Episodes", "Episodios") }
 
+/// What a video without chapters of its own shows (`data/src/metadata/plx_scenes.rs`).
+pub fn scenes() -> &'static str { super::library::words::pick("Scenes", "Escenas") }
+pub fn scene(n: i64) -> String { format!("{} {n}", super::library::words::pick("Scene", "Escena")) }
+
 /// The Up Next card (`.upnext`), its foot where it stands clear of the timeline, and what is in it.
 pub const CARD_W: f32 = 499.2;
 pub const CARD_X: f32 = 1344.0;

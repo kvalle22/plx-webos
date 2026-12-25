@@ -37,6 +37,7 @@ mod sys;
 pub mod text;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+pub mod ui_sounds;
 pub mod window;
 
 pub use init::{set_hint, GlProfile, InitFailed, InitHooks, InitSteps, SdlFlavor, SdlQuit};
@@ -46,7 +47,7 @@ pub use window::{OpenAsk, OpenFailed, Placement, Window};
 mod pins {
     /// Every source file of this crate, by name, for the tests that read source. A new file that is
     /// not listed here is not scanned, which is why the list is checked against the directory.
-    const SOURCES: [(&str, &str); 9] = [
+    const SOURCES: [(&str, &str); 10] = [
         ("lib.rs", include_str!("lib.rs")),
         ("sys.rs", include_str!("sys.rs")),
         ("audio.rs", include_str!("audio.rs")),
@@ -56,6 +57,7 @@ mod pins {
         ("inject.rs", include_str!("inject.rs")),
         ("text.rs", include_str!("text.rs")),
         ("testing.rs", include_str!("testing.rs")),
+        ("ui_sounds.rs", include_str!("ui_sounds.rs")),
     ];
 
     #[test]

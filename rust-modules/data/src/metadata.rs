@@ -6,6 +6,7 @@
 use std::os::raw::c_int;
 pub mod episode_list;
 mod plx_lang;
+mod plx_scenes;
 pub mod record;
 pub mod sub_layout;
 pub mod track_label;
@@ -2654,7 +2655,7 @@ fn fetch_detail(client: &'static plx_plex::plex::Client, sid: plx_plex::plex::Se
         related: Vec::new(),
         related_tail: RelatedTail::default(),
         collection: None,
-        chapters: convert_chapters(&it.chapter),
+        chapters: plx_scenes::or_scenes(convert_chapters(&it.chapter), Some(&it), media0),
         markers: convert_markers(&it.marker, it.duration),
         ratings: convert_ratings(&it),
         extras: Vec::new(),
@@ -3454,6 +3455,7 @@ fn playing_item_of(
         .as_ref()
         .map(|it| convert_chapters(&it.chapter))
         .unwrap_or_default();
+    let chapters = plx_scenes::or_scenes(chapters, it, media);
     let st = media
         .and_then(|m| m.part.first().map(|p| {
             let mut s = convert_streams(&p.stream);
@@ -3548,6 +3550,17 @@ fn append_playing_sub(state: &mut MetadataState, sid: plx_plex::plex::ServerId, 
     }
     plx_base::eventlog::log(&format!("playing item: rk={rk} gained subtitle stream {}", stream.id));
     pt.subs.push(stream);
+    true
+}
+
+/// PlxTizen fork: the same for the title page that holds the item: its Subtitles button names the new one, and a start finds it.
+fn append_page_sub(state: &mut MetadataState, sid: plx_plex::plex::ServerId, rk: &str, stream: &Stream) -> bool {
+    let Some(page) = state.current.as_mut().filter(|d| d.sid == sid && d.held_item(sid, rk).is_some()) else { return false };
+    let part = page.streams_part().to_owned();
+    let versions = page.version_parts.iter_mut().filter(|v| v.part == part).map(|v| &mut v.subs);
+    for subs in std::iter::once(&mut page.subs).chain(versions) {
+        match subs.iter_mut().find(|s| s.id == stream.id || s.same_subtitle(stream)) { Some(old) => *old = stream.clone(), None => subs.push(stream.clone()) }
+    }
     true
 }
 
@@ -4621,7 +4634,10 @@ pub fn run_with_keys(state: &mut MetadataState, adapter: &std::sync::Arc<Metadat
             install_playing(state, p);
             true
         }
-        MetadataCmd::AppendPlayingSub { sid, rk, stream } => append_playing_sub(state, sid, &rk, stream),
+        MetadataCmd::AppendPlayingSub { sid, rk, stream } => {
+            let page = append_page_sub(state, sid, &rk, &stream);
+            append_playing_sub(state, sid, &rk, stream) || page
+        }
         MetadataCmd::PatchTracks { sid, rk, pick } => pick_step(state, PickEvent::Chose { sid, rk: &rk, pick }),
         MetadataCmd::SpendPick { sid, rk, part_id } => pick_step(state, PickEvent::Started { sid, rk: &rk, part_id }),
         MetadataCmd::MarkPlayed { sid, rk } => mark_played(state, sid, rk),

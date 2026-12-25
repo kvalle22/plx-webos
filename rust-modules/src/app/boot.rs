@@ -1611,6 +1611,7 @@ pub(crate) unsafe fn construct(
         runtime,
         bridge: retained,
         theme_music: if !controlled && platform.shell.uses_sdl_audio() {
+            plx_shell_sdl::ui_sounds::start(platform.shell.sdl().flavor);
             super::theme_music::ThemeMusicController::new(plx_shell_sdl::audio::ThemeAudioSink::sdl(
                 platform.shell.sdl().flavor,
             ))

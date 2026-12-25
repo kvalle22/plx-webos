@@ -1,0 +1,151 @@
+//! PlxTizen fork: the app's own sounds (plx-tizen `src/ui/sound.ts`): a tick on every press, a chime when someone joins or leaves a Watch
+//! together room. Made here, not read from files. The device opens with the first sound and closes after a quiet while, so that nothing of
+//! ours holds the television's sound output while a film plays.
+
+use std::os::raw::{c_int, c_void};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use crate::audio::{BYTES_PER_FRAME, CHANNELS, SAMPLE_RATE};
+use crate::sys::{self, SDL_AudioSpec, AUDIO_S16LSB, SDL_INIT_AUDIO};
+use crate::SdlFlavor;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sound { Click, Join, Leave }
+
+/// About 11 ms: a tick has to follow the key at once.
+const CALLBACK_SAMPLES: u16 = 512;
+const QUIET: Duration = Duration::from_secs(5);
+
+/// (pitch, start, length, loudness) of each note, in seconds: struck, then fading.
+fn notes(sound: Sound) -> &'static [(f32, f32, f32, f32)] {
+    match sound {
+        Sound::Click => &[(1880.0, 0.0, 0.006, 0.4)],
+        Sound::Join => &[(587.3, 0.0, 0.26, 0.14), (880.0, 0.07, 0.36, 0.14)],
+        Sound::Leave => &[(392.0, 0.0, 0.2, 0.24), (261.6, 0.13, 0.3, 0.24)],
+    }
+}
+
+/// The sound as mono samples.
+fn made(sound: Sound) -> Vec<i16> {
+    let notes = notes(sound);
+    let rate = SAMPLE_RATE as f32;
+    let end = notes.iter().map(|n| n.1 + n.2).fold(0.0, f32::max);
+    (0..(end * rate) as usize).map(|i| {
+        let at = i as f32 / rate;
+        let sum: f32 = notes.iter().filter(|n| at >= n.1 && at < n.1 + n.2).map(|&(pitch, start, length, loud)| {
+            let t = at - start;
+            let fade = (1.0 - t / length).powi(2) * (t / 0.002).min(1.0);
+            (t * pitch * std::f32::consts::TAU).sin() * fade * loud
+        }).sum();
+        (sum.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16
+    }).collect()
+}
+
+type Voices = Mutex<Vec<(Arc<[i16]>, usize)>>;
+
+/// What is sounding, mixed into `dst` (stereo S16LE); what has ended is dropped.
+fn mix(voices: &mut Vec<(Arc<[i16]>, usize)>, dst: &mut [u8]) {
+    for frame in dst.chunks_exact_mut(BYTES_PER_FRAME) {
+        let sum: i32 = voices.iter_mut().filter_map(|(pcm, at)| { *at += 1; pcm.get(*at - 1).map(|s| i32::from(*s)) }).sum();
+        let sample = (sum.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16).to_le_bytes();
+        frame[..2].copy_from_slice(&sample);
+        frame[2..].copy_from_slice(&sample);
+    }
+    voices.retain(|(pcm, at)| *at < pcm.len());
+}
+
+unsafe extern "C" fn callback(voices: *mut c_void, stream: *mut u8, len: c_int) {
+    if stream.is_null() || len <= 0 { return }
+    let dst = std::slice::from_raw_parts_mut(stream, len as usize);
+    dst.fill(0);
+    // SAFETY: `open` hands over a `&'static Voices`
+    if let Some(voices) = (voices as *const Voices).as_ref() { mix(&mut voices.lock().unwrap_or_else(|e| e.into_inner()), dst) }
+}
+
+fn open(voices: &'static Voices) -> u32 {
+    let spec = |callback, userdata| SDL_AudioSpec { freq: SAMPLE_RATE as c_int, format: AUDIO_S16LSB, channels: CHANNELS as u8, silence: 0,
+        samples: CALLBACK_SAMPLES, padding: 0, size: 0, callback, userdata };
+    let desired = spec(Some(callback), voices as *const Voices as *mut c_void);
+    let mut obtained = spec(None, std::ptr::null_mut());
+    unsafe {
+        let dev = sys::SDL_OpenAudioDevice(std::ptr::null(), 0, &desired, &mut obtained, 0);
+        if dev != 0 { sys::SDL_PauseAudioDevice(dev, 0) }
+        dev
+    }
+}
+
+fn run(flavor: SdlFlavor, line: Receiver<Sound>) {
+    // The driver comes up once, here, and stays: the theme music then finds it up and leaves it up (`audio::SubsystemTeardown::Preexisting`).
+    let up = unsafe {
+        !sys::SDL_GetCurrentAudioDriver().is_null()
+            || (matches!(flavor, SdlFlavor::Lg) && sys::SDL_AudioInit(c"pulseaudio".as_ptr()) == 0)
+            || sys::SDL_InitSubSystem(SDL_INIT_AUDIO) == 0
+    };
+    plx_base::eventlog::log(&format!("ui-sounds: driver {}", if up { "up" } else { "down" }));
+    if !up { return plx_base::eventlog::log("ui-sounds: no audio driver") }
+    let made = [Sound::Click, Sound::Join, Sound::Leave].map(|s| Arc::<[i16]>::from(made(s)));
+    let voices: &'static Voices = Box::leak(Box::default());
+    let mut dev = 0;
+    loop {
+        match line.recv_timeout(QUIET) {
+            Ok(sound) => {
+                voices.lock().unwrap_or_else(|e| e.into_inner()).push((Arc::clone(&made[sound as usize]), 0));
+                if dev == 0 {
+                    dev = open(voices);
+                    plx_base::eventlog::log(if dev == 0 { "ui-sounds: the device did not open" } else { "ui-sounds: open" });
+                    if dev == 0 { voices.lock().unwrap_or_else(|e| e.into_inner()).clear() }
+                }
+            }
+            Err(ended) => {
+                if dev != 0 { unsafe { sys::SDL_CloseAudioDevice(std::mem::take(&mut dev)) } }
+                if ended == RecvTimeoutError::Disconnected { return }
+                // nothing to do until the next sound
+                let Ok(sound) = line.recv() else { return };
+                voices.lock().unwrap_or_else(|e| e.into_inner()).push((Arc::clone(&made[sound as usize]), 0));
+                dev = open(voices);
+                if dev == 0 { voices.lock().unwrap_or_else(|e| e.into_inner()).clear() }
+            }
+        }
+    }
+}
+
+static LINE: OnceLock<Sender<Sound>> = OnceLock::new();
+
+/// Once, at launch, where SDL plays sound. Before it, and where it is never called, [`play`] does nothing.
+pub fn start(flavor: SdlFlavor) {
+    let (line, sounds) = std::sync::mpsc::channel();
+    if plx_base::task::spawn("ui-sounds", move || run(flavor, sounds)).is_some() { let _ = LINE.set(line); }
+}
+
+pub fn play(sound: Sound) {
+    if let Some(line) = LINE.get() { let _ = line.send(sound); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sounds_are_heard_and_end() {
+        for sound in [Sound::Click, Sound::Join, Sound::Leave] {
+            let pcm = made(sound);
+            let peak = pcm.iter().map(|s| s.unsigned_abs()).max().unwrap();
+            assert!((3_000..20_000).contains(&peak), "{sound:?} peaks at {peak}");
+            assert!(pcm.last().unwrap().abs() < 300, "{sound:?} fades out");
+        }
+        assert!(made(Sound::Click).len() < SAMPLE_RATE / 100);
+    }
+
+    #[test]
+    fn two_at_once_are_added_and_dropped_when_done() {
+        let mut voices: Vec<(Arc<[i16]>, usize)> = vec![(Arc::from([100, 200, 300]), 0), (Arc::from([i16::MAX]), 0)];
+        let mut out = [0u8; 2 * BYTES_PER_FRAME];
+        mix(&mut voices, &mut out);
+        let samples: Vec<i16> = out.chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        assert_eq!((samples.as_slice(), voices.len()), ([i16::MAX, i16::MAX, 200, 200].as_slice(), 1));
+        mix(&mut voices, &mut out);
+        assert!(voices.is_empty());
+    }
+}

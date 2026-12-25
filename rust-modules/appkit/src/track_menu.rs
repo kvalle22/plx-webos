@@ -1192,83 +1192,11 @@ impl TrackCore {
     /// none found, or the failure — so the empty answer and the fault never read alike, and no
     /// failure is ever drawn as an alarm (`ui/src/CLAUDE.md`: failure read-outs are never red).
     fn search_form(&self) -> TrackForm {
-        use plx_data::subsearch::{DownloadPhase, SearchFailure, SearchStatus};
-        use plx_os::i18n::msg;
-        let Some(s) = self.search.as_ref() else { return Form::new() };
-        let busy = s.download.busy();
-        let lang = if s.lang.is_empty() { String::new() } else { plx_plex::plex::languages::label(&s.lang).to_string() };
-        // a language change mid-download is refused by the store, so the row is inert meanwhile
-        let mut top = FormSection::new("")
-            .item(
-                TrackRow::SearchLang,
-                RowKind::Nav(TrackPage::SearchLanguage),
-                (),
-                Row::new(msg::widgets_tracks_search_language()).value(lang),
-            )
-            .disabled(busy);
-        if s.failure == Some(SearchFailure::Transport) {
-            top = top.item(TrackRow::SearchRetry, RowKind::Button, (), Row::new(msg::widgets_tracks_search_retry()));
-        }
-        let mut results = FormSection::new(msg::widgets_tracks_search_results());
-        for (i, h) in s.hits.iter().enumerate() {
-            let state = match &s.download {
-                DownloadPhase::Sending { hit } | DownloadPhase::Waiting { hit, .. } if *hit == i => {
-                    Some(msg::widgets_tracks_search_adding())
-                }
-                DownloadPhase::Installed { hit, .. } if *hit == i => Some(msg::widgets_tracks_search_added()),
-                DownloadPhase::Unconfirmed { hit } if *hit == i => Some(msg::widgets_tracks_search_requested()),
-                DownloadPhase::Failed { hit, .. } if *hit == i => Some(msg::widgets_tracks_search_add_failed()),
-                // not this session's install, but the item already lists it: read it the same way
-                _ if self.hit_on_item(h) => Some(msg::widgets_tracks_search_added()),
-                _ => None,
-            };
-            let title = if h.title.is_empty() { h.language.clone() } else { h.title.clone() };
-            let detail: Vec<&str> =
-                [h.provider.as_str(), h.language.as_str()].into_iter().filter(|p| !p.is_empty()).collect();
-            let mut row = Row::new(title).server_label();
-            if !detail.is_empty() {
-                row = row.detail(detail.join(" \u{b7} ")).server_detail();
-            }
-            if h.hearing_impaired {
-                row = row.badge(Badge::Sdh);
-            }
-            if h.forced {
-                row = row.badge(Badge::Forced);
-            }
-            if let Some(state) = state {
-                row = row.value(state);
-            }
-            results = results.item(TrackRow::SearchHit(i), RowKind::Button, (), row).disabled(busy);
-        }
-        let status = match (s.status, s.failure) {
-            (SearchStatus::Idle | SearchStatus::Searching, _) => Some(msg::widgets_tracks_search_searching()),
-            (SearchStatus::Ready, _) if s.hits.is_empty() => Some(msg::widgets_tracks_search_none()),
-            (SearchStatus::Failed, Some(SearchFailure::Denied)) => Some(msg::widgets_tracks_search_denied()),
-            (SearchStatus::Failed, Some(SearchFailure::Missing)) => Some(msg::widgets_tracks_search_missing()),
-            (SearchStatus::Failed, Some(SearchFailure::BadLanguage)) => {
-                Some(msg::widgets_tracks_search_bad_language())
-            }
-            (SearchStatus::Failed, _) => Some(msg::widgets_tracks_search_failed()),
-            _ => None,
-        };
-        if let Some(status) = status {
-            results = results.note(status);
-        }
-        if matches!(s.download, DownloadPhase::Failed { .. }) {
-            results = results.note(msg::widgets_tracks_search_add_failed_note());
-        }
-        Form::new().section(top).section(results)
+        self.search.as_ref().map_or_else(Form::new, |s| search_form_of(s, &|h| self.hit_on_item(h)))
     }
 
-    /// The language page: every language the search can use, the one being searched checked.
     fn search_language_form(&self) -> TrackForm {
-        let langs = search_languages();
-        let lang = self.search.as_ref().map_or("", |s| s.lang.as_str());
-        let current = langs.iter().position(|l| l.code == lang).map(TrackRow::LangChoice);
-        let sec = langs.iter().enumerate().fold(FormSection::new(""), |sec, (i, l)| {
-            sec.choice(TrackRow::LangChoice(i), (), Row::new(l.name), |id| Some(*id) == current)
-        });
-        Form::new().section(sec)
+        search_language_form_of(self.search.as_ref().map_or("", |s| s.lang.as_str()))
     }
 
     /// OK on a result: ask the store to install it, quoting the generation on screen so a press
@@ -1303,30 +1231,16 @@ impl TrackCore {
     /// it on its side (`docs/pms-api.md` §8); this is what makes OUR renderer draw it.
     pub fn take_search_commit(&mut self) -> Option<(metadata::Stream, TrackCommit)> {
         let s = self.search.as_ref()?;
-        let plx_data::subsearch::DownloadPhase::Installed { hit, stream } = &s.download else { return None };
+        let sub = installed_sub(s)?;
         if !std::mem::take(&mut self.search_watching) {
             return None;
         }
-        let picked = s.hits.get(*hit);
-        let sub = metadata::Stream {
-            id: stream.id,
-            key: stream.key.clone(),
-            codec: stream.codec.clone(),
-            lang: picked.map(|h| h.language.clone()).unwrap_or_default(),
-            lang_code: stream.language_code.clone(),
-            title: picked.map(|h| h.title.clone()).unwrap_or_default(),
-            // the hit's own badges, so the row reads the same here as on the Search page
-            sdh: picked.is_some_and(|h| h.hearing_impaired),
-            forced: picked.is_some_and(|h| h.forced),
-            external: true,
-            ..Default::default()
-        };
         let sidecar = sub.sidecar_renderable();
         let commit = TrackCommit::Subtitle {
             render_ordinal: -1,
-            stream_id: stream.id,
-            sidecar_key: sidecar.then(|| stream.key.clone()),
-            sidecar_codec: if sidecar { stream.codec.clone() } else { String::new() },
+            stream_id: sub.id,
+            sidecar_key: sidecar.then(|| sub.key.clone()),
+            sidecar_codec: if sidecar { sub.codec.clone() } else { String::new() },
             // A subtitle the viewer fetched is the viewer's pick too: remembered by what it is.
             memo: Some(plx_media::route::memo_of_subtitle(&sub)),
         };
@@ -1572,12 +1486,7 @@ impl TrackCore {
         if self.search.is_some() {
             // offered on direct play AND during a transcode: a downloaded sidecar is drawn by the
             // client on one and burned by the server on the other, so it reaches the picture either way
-            page.form = page.form.section(FormSection::new("").item(
-                TrackRow::OpenSearch,
-                RowKind::Nav(TrackPage::Search),
-                (),
-                Row::new(plx_os::i18n::msg::widgets_tracks_search_open()),
-            ));
+            page.form = page.form.section(search_section());
         }
         (page, model)
     }
@@ -2573,6 +2482,109 @@ fn audio_sub_line(ps: &plx_media::route::PlaybackSession, sub: String, s: &metad
 }
 
 // ---- Subtitles-tab sections (the model is `metadata::sub_layout`, plan §3) ------------------
+
+/// The language page: every language the search can use, the one being searched checked.
+pub(crate) fn search_language_form_of(lang: &str) -> TrackForm {
+    let langs = search_languages();
+    let current = langs.iter().position(|l| l.code == lang).map(TrackRow::LangChoice);
+    let sec = langs.iter().enumerate().fold(FormSection::new(""), |sec, (i, l)| {
+        sec.choice(TrackRow::LangChoice(i), (), Row::new(l.name), |id| Some(*id) == current)
+    });
+    Form::new().section(sec)
+}
+
+/// PlxTizen fork: the row that opens the search, on the player's Subtitles page and on the title page's.
+pub(crate) fn search_section() -> FormSection<TrackRow, (), TrackPage> {
+    FormSection::new("").item(TrackRow::OpenSearch, RowKind::Nav(TrackPage::Search), (), Row::new(plx_os::i18n::msg::widgets_tracks_search_open()))
+}
+
+/// The subtitle a finished download put on the item, as its list should show it.
+pub(crate) fn installed_sub(s: &plx_data::subsearch::SubSearchSnapshot) -> Option<metadata::Stream> {
+    let plx_data::subsearch::DownloadPhase::Installed { hit, stream } = &s.download else { return None };
+    let picked = s.hits.get(*hit);
+    Some(metadata::Stream {
+        id: stream.id,
+        key: stream.key.clone(),
+        codec: stream.codec.clone(),
+        lang: picked.map(|h| h.language.clone()).unwrap_or_default(),
+        lang_code: stream.language_code.clone(),
+        title: picked.map(|h| h.title.clone()).unwrap_or_default(),
+        // the hit's own badges, so the row reads the same here as on the Search page
+        sdh: picked.is_some_and(|h| h.hearing_impaired),
+        forced: picked.is_some_and(|h| h.forced),
+        external: true,
+        ..Default::default()
+    })
+}
+
+/// The Search page: the language row (and a retry row after a transport failure), then the results; `listed`: the item has it already.
+pub(crate) fn search_form_of(s: &plx_data::subsearch::SubSearchSnapshot, listed: &dyn Fn(&plx_data::subsearch::SubHit) -> bool) -> TrackForm {
+    use plx_data::subsearch::{DownloadPhase, SearchFailure, SearchStatus};
+    use plx_os::i18n::msg;
+    let busy = s.download.busy();
+    let lang = if s.lang.is_empty() { String::new() } else { plx_plex::plex::languages::label(&s.lang).to_string() };
+    // a language change mid-download is refused by the store, so the row is inert meanwhile
+    let mut top = FormSection::new("")
+        .item(
+            TrackRow::SearchLang,
+            RowKind::Nav(TrackPage::SearchLanguage),
+            (),
+            Row::new(msg::widgets_tracks_search_language()).value(lang),
+        )
+        .disabled(busy);
+    if s.failure == Some(SearchFailure::Transport) {
+        top = top.item(TrackRow::SearchRetry, RowKind::Button, (), Row::new(msg::widgets_tracks_search_retry()));
+    }
+    let mut results = FormSection::new(msg::widgets_tracks_search_results());
+    for (i, h) in s.hits.iter().enumerate() {
+        let state = match &s.download {
+            DownloadPhase::Sending { hit } | DownloadPhase::Waiting { hit, .. } if *hit == i => {
+                Some(msg::widgets_tracks_search_adding())
+            }
+            DownloadPhase::Installed { hit, .. } if *hit == i => Some(msg::widgets_tracks_search_added()),
+            DownloadPhase::Unconfirmed { hit } if *hit == i => Some(msg::widgets_tracks_search_requested()),
+            DownloadPhase::Failed { hit, .. } if *hit == i => Some(msg::widgets_tracks_search_add_failed()),
+            // not this session's install, but the item already lists it: read it the same way
+            _ if listed(h) => Some(msg::widgets_tracks_search_added()),
+            _ => None,
+        };
+        let title = if h.title.is_empty() { h.language.clone() } else { h.title.clone() };
+        let detail: Vec<&str> =
+            [h.provider.as_str(), h.language.as_str()].into_iter().filter(|p| !p.is_empty()).collect();
+        let mut row = Row::new(title).server_label();
+        if !detail.is_empty() {
+            row = row.detail(detail.join(" \u{b7} ")).server_detail();
+        }
+        if h.hearing_impaired {
+            row = row.badge(Badge::Sdh);
+        }
+        if h.forced {
+            row = row.badge(Badge::Forced);
+        }
+        if let Some(state) = state {
+            row = row.value(state);
+        }
+        results = results.item(TrackRow::SearchHit(i), RowKind::Button, (), row).disabled(busy);
+    }
+    let status = match (s.status, s.failure) {
+        (SearchStatus::Idle | SearchStatus::Searching, _) => Some(msg::widgets_tracks_search_searching()),
+        (SearchStatus::Ready, _) if s.hits.is_empty() => Some(msg::widgets_tracks_search_none()),
+        (SearchStatus::Failed, Some(SearchFailure::Denied)) => Some(msg::widgets_tracks_search_denied()),
+        (SearchStatus::Failed, Some(SearchFailure::Missing)) => Some(msg::widgets_tracks_search_missing()),
+        (SearchStatus::Failed, Some(SearchFailure::BadLanguage)) => {
+            Some(msg::widgets_tracks_search_bad_language())
+        }
+        (SearchStatus::Failed, _) => Some(msg::widgets_tracks_search_failed()),
+        _ => None,
+    };
+    if let Some(status) = status {
+        results = results.note(status);
+    }
+    if matches!(s.download, DownloadPhase::Failed { .. }) {
+        results = results.note(msg::widgets_tracks_search_add_failed_note());
+    }
+    Form::new().section(top).section(results)
+}
 
 /// The languages a subtitle search can be asked in: the account picker's list (`plex::languages`)
 /// narrowed to plain TWO-letter codes, the only form PMS accepts (`docs/pms-api.md` §8) — a region

@@ -2267,6 +2267,12 @@ impl Machine<InnerHost> for LanguagePage {
             }
             ScreenEvent::Tick(t) => {
                 if self.poll_save() { fx.invalidate(plx_machine::present::Provenance::Input); }
+                let running = plx_os::i18n::current().preference();
+                if ROOT_ROWS && running != self.running_language && !self.state.busy { // ours changes while it runs
+                    self.running_language = running;
+                    self.rebuild();
+                    fx.invalidate(plx_machine::present::Provenance::Input);
+                }
                 self.form.table.update(t.dt(), RouteLayout::screen().sectioned_table().h);
                 Handled::Yes
             }

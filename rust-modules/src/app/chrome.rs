@@ -70,6 +70,8 @@ pub(crate) struct ChromeSnapshot {
     tabs_generation: Option<u32>,
     live_tv: bool,
     labels_generation: u32,
+    /// PlxTizen fork: the language the labels are in: it can change while the app runs.
+    spoken: Option<plx_os::i18n::Language>,
     profile_generation: Option<u32>,
     session_watch: plx_plex::plex::session::VisibleSessionWatch,
     faces: Vec<TabFace>,
@@ -150,7 +152,8 @@ impl ChromeSnapshot {
     pub(crate) fn refresh_with_profile(&mut self, measure: &dyn Measure, directory: DirectoryView<'_>, live_tv: bool,
         captured: Option<(&plx_plex::plex::session::CurrentProfile, &plx_plex::plex::session::Session)>) {
         let generation = directory.tabs_gen();
-        let strip_changed = self.tabs_generation != Some(generation) || self.live_tv != live_tv
+        let spoken = Some(plx_os::i18n::current().language());
+        let strip_changed = self.tabs_generation != Some(generation) || self.live_tv != live_tv || self.spoken != spoken
             || self.keys.contains(&widgets::TAB_KEY_WATCHLIST) != plx_ui::plx_look::watchlist();
         if strip_changed {
             self.keys = strip_keys(directory, live_tv);
@@ -167,6 +170,7 @@ impl ChromeSnapshot {
             self.widths = widgets::tab_widths(&self.faces, measure);
             self.tabs_generation = Some(generation);
             self.live_tv = live_tv;
+            self.spoken = spoken;
             self.labels_generation = self.labels_generation.wrapping_add(1);
         }
         let generation = captured.map_or_else(plx_plex::plex::session::current_gen, |(profile, _)| profile.generation);

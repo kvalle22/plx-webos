@@ -47,7 +47,8 @@ use plx_ui::table::{Row, Section};
 use plx_ui::Rect;
 
 use plx_media::route::PreplayItem;
-use crate::track_menu::{TrackPage, TrackRow};
+use crate::track_menu::{self, TrackPage, TrackRow};
+use plx_data::subsearch::{DownloadPhase, SubHit, SubSearchCmd, SubSearchSnapshot};
 use crate::track_rows::{self, TrackCx, TrackPageOf};
 
 /// The panel's pages. The root is the two rows; Audio and Subtitles are pushed by OK on one, and Other languages
@@ -60,6 +61,9 @@ pub enum PickPage {
     OtherLanguages,
     /// One several-track language's tracks; the payload is the language's [`LangId::stream`].
     Language(i64),
+    /// PlxTizen fork: the subtitle search, and its languages (the title page's own Subtitles list only).
+    Search,
+    SearchLanguage,
 }
 
 /// A row's identity: a family base plus the track's index in the item's list, never a list
@@ -75,6 +79,8 @@ pub enum PickRow {
     Audio(usize),
     SubOff,
     Sub(usize),
+    /// PlxTizen fork: a row of the subtitle search, by the player's name for it.
+    Search(TrackRow),
 }
 
 impl FormId for PickRow {
@@ -88,6 +94,11 @@ impl FormId for PickRow {
             PickRow::OpenLang(lang) => 100 + (lang.slot as u32).min(899),
             PickRow::Audio(i) => 1000 + *i as u32,
             PickRow::Sub(i) => 2000 + *i as u32,
+            PickRow::Search(TrackRow::SearchLang) => 6,
+            PickRow::Search(TrackRow::SearchRetry) => 7,
+            PickRow::Search(TrackRow::SearchHit(i)) => 3000 + (*i as u32).min(999),
+            PickRow::Search(TrackRow::LangChoice(i)) => 4000 + *i as u32,
+            PickRow::Search(_) => 5,
         })
     }
 }
@@ -199,22 +210,20 @@ fn pick_row(id: &TrackRow) -> Option<PickRow> {
         | TrackRow::Style
         | TrackRow::StyleEditor
         | TrackRow::OpenField(_)
-        | TrackRow::Choice(..)
-        | TrackRow::OpenSearch
-        | TrackRow::SearchLang
-        | TrackRow::SearchRetry
-        | TrackRow::SearchHit(_)
-        | TrackRow::LangChoice(_) => return None,
+        | TrackRow::Choice(..) => return None,
+        TrackRow::OpenSearch | TrackRow::SearchLang | TrackRow::SearchRetry | TrackRow::SearchHit(_) | TrackRow::LangChoice(_) => PickRow::Search(*id),
     })
 }
 
-/// A page a shared builder's drill-in names, as this panel's. The pages behind Style and the search are reached
+/// A page a shared builder's drill-in names, as this panel's. The pages behind Style are reached
 /// only by rows [`pick_row`] has no row for, so no page of this panel declares a drill-in to them.
 fn pick_page(page: TrackPage) -> PickPage {
     match page {
         TrackPage::OtherLanguages => PickPage::OtherLanguages,
         TrackPage::Language(stream) => PickPage::Language(stream),
-        TrackPage::Style | TrackPage::Picker(_) | TrackPage::Search | TrackPage::SearchLanguage => {
+        TrackPage::Search => PickPage::Search,
+        TrackPage::SearchLanguage => PickPage::SearchLanguage,
+        TrackPage::Style | TrackPage::Picker(_) => {
             unreachable!("a row that opens {page:?} has no row in this panel, so it is demoted before its kind is read")
         }
     }
@@ -245,6 +254,8 @@ pub enum Pick {
     Audio(usize),
     /// A subtitle track, or `None` for Off.
     Subtitle(Option<usize>),
+    /// PlxTizen fork: something for the search ([`PickerState::search_press`]), not a track.
+    Search,
 }
 
 /// A row's meaning, by identity.
@@ -257,6 +268,7 @@ pub fn pick_of(row: PickRow) -> Pick {
         PickRow::Audio(i) => Pick::Audio(i),
         PickRow::SubOff => Pick::Subtitle(None),
         PickRow::Sub(i) => Pick::Subtitle(Some(i)),
+        PickRow::Search(_) => Pick::Search,
     }
 }
 
@@ -287,7 +299,7 @@ pub fn select(set: TrackSet<'_>, standing: Option<&PreplayPick>, pick: Pick) -> 
     let mut sub = standing.filter(|p| p.is_for(set.part_id)).map_or(SubPick::Server, |p| p.sub);
     let (mut audio_memo, mut subtitle_memo) = (None, None);
     match pick {
-        Pick::Open(_) => return None,
+        Pick::Open(_) | Pick::Search => return None,
         Pick::Audio(i) => {
             set.audio.get(i)?;
             next.audio = i;
@@ -336,11 +348,13 @@ pub struct PickerCore {
     /// [`Selection::pick`]. `None` until there is one: the rows then read the server's selection.
     /// What the panel shows ([`Self::now`]) is [`chosen`] of it, never a second field.
     pick: Option<PreplayPick>,
+    /// PlxTizen fork: the subtitle search, where it is offered.
+    search: Option<SubSearchSnapshot>,
 }
 
 impl PickerCore {
     pub fn new(tracks: plx_data::metadata::PreplayTracks) -> Self {
-        Self { pick: tracks.pick, tracks }
+        Self { pick: tracks.pick, tracks, search: None }
     }
 
     fn set(&self) -> TrackSet<'_> {
@@ -390,13 +404,25 @@ impl PickerCore {
         Some(match page {
             PickPage::Root => Page::root(root_form(self.set(), now)),
             PickPage::Audio => adapt(track_rows::audio_page(&cx, &self.tracks.audio, &TrackNames::new(), None)),
-            PickPage::Subtitles => adapt(track_rows::subtitles_page(&cx, &self.model(now), None)),
+            PickPage::Subtitles => {
+                let mut page = track_rows::subtitles_page(&cx, &self.model(now), None);
+                if self.search.is_some() { page.form = page.form.section(track_menu::search_section()) }
+                adapt(page)
+            }
+            PickPage::Search => adapt(Page::new(track_menu::search_form_of(self.search.as_ref()?, &|h| self.lists(h)), plx_os::i18n::msg::widgets_tracks_search_open()).initial(Some(TrackRow::SearchLang))),
+            PickPage::SearchLanguage => adapt(Page::new(track_menu::search_language_form_of(&self.search.as_ref()?.lang), plx_os::i18n::msg::widgets_tracks_search_language())
+                .initial(track_menu::search_languages().iter().position(|l| Some(l.code) == self.search.as_ref().map(|s| s.lang.as_str())).map(TrackRow::LangChoice))),
             PickPage::OtherLanguages => adapt(track_rows::other_languages_page(&cx, &self.model(now).other)),
             PickPage::Language(stream) => {
                 let model = self.model(now);
                 model.other.iter().any(|o| o.id.stream == stream).then(|| adapt(track_rows::language_page(&cx, &model.other, stream)))?
             }
         })
+    }
+
+    /// Whether the item has this subtitle already, from an earlier search.
+    fn lists(&self, hit: &SubHit) -> bool {
+        self.tracks.subs.iter().any(|s| s.external && s.is_sidecar_release(&hit.title, &hit.language_code))
     }
 
     /// A pick (not a drill-in): carry the choice forward as the standing pick and answer what it
@@ -484,6 +510,58 @@ impl PickerState {
         Some(sel)
     }
 
+    /// PlxTizen fork: this panel offers the subtitle search. Asked once, before its list is first shown.
+    pub fn offer_search(&mut self) { self.core.search = Some(SubSearchSnapshot::idle(0)); }
+
+    /// Whether the viewer is on the search's pages: only then is the server asked.
+    pub fn wants_search(&self) -> bool {
+        self.core.search.is_some() && self.menu.pages().any(|saved| matches!(saved.page, PickPage::Search | PickPage::SearchLanguage))
+    }
+
+    /// The language a search opens in: the first of the viewer's own that can be searched.
+    pub fn search_language(&self) -> String { plx_data::subsearch::default_language(None, self.core.yours()) }
+
+    /// What the search has come to. `Some`: a subtitle it was seen fetching is on the item now, picked, with what that writes.
+    pub fn set_search(&mut self, next: SubSearchSnapshot) -> Option<(Stream, Selection)> {
+        let before = self.core.search.as_ref().filter(|now| **now != next)?;
+        let landed = before.download.busy().then(|| track_menu::installed_sub(&next)).flatten();
+        self.core.search = Some(next);
+        let picked = landed.and_then(|sub| {
+            let subs = &mut self.core.tracks.subs;
+            let at = subs.iter().position(|s| s.same_subtitle(&sub)).unwrap_or(subs.len());
+            if at < subs.len() { subs[at] = sub.clone() } else { subs.push(sub.clone()) }
+            Some((sub, self.core.select(Pick::Subtitle(Some(at)))?))
+        });
+        if matches!(self.page(), PickPage::Search | PickPage::SearchLanguage) { self.step(Event::Refresh { keep: None }); }
+        picked
+    }
+
+    /// OK on a row of the search: what the store is asked. A language goes back to the results.
+    pub fn search_press(&mut self, key: u32) -> Option<SubSearchCmd> {
+        let PickRow::Search(row) = *self.menu.id_of(key)? else { return None };
+        let search = self.core.search.as_mut()?;
+        match row {
+            TrackRow::SearchRetry => Some(SubSearchCmd::Retry),
+            TrackRow::LangChoice(i) => {
+                let code = track_menu::search_languages().get(i)?.code;
+                let depth = self.menu.depth();
+                let other = search.lang != code;
+                if other { (search.lang, search.status, search.failure) = (code.to_owned(), plx_data::subsearch::SearchStatus::Searching, None); search.hits.clear() }
+                self.step(Event::PopTo(depth - 1));
+                other.then(|| SubSearchCmd::SetLanguage(code.to_owned()))
+            }
+            TrackRow::SearchHit(i) => {
+                let (gen, done) = (search.gen, match &search.download {
+                    DownloadPhase::Installed { hit, .. } | DownloadPhase::Unconfirmed { hit } => *hit == i,
+                    other => other.busy(),
+                });
+                let hit = search.hits.get(i)?.clone();
+                (!done && !self.core.lists(&hit)).then_some(SubSearchCmd::Download { gen, hit: i })
+            }
+            _ => None,
+        }
+    }
+
     /// The panel's natural rect: the menu's one placement rule for its host.
     pub fn panel_rect(&self, measure: &dyn Measure) -> Rect {
         self.menu.panel_rect(measure)
@@ -519,6 +597,32 @@ mod tests {
         let mut a2 = stream(102, "French", "fra");
         a2.selected = true;
         (vec![stream(101, "English", "eng"), a2], vec![stream(201, "English", "eng"), stream(202, "French", "fra")])
+    }
+
+    #[test]
+    fn a_subtitle_found_before_a_start_is_added_and_picked() {
+        use plx_data::subsearch::{InstalledStream, SearchStatus};
+        let (audio, subs) = item();
+        let mut panel = PickerState::new(core_of(&audio, &subs).tracks, Host::Sheet { anchor: [0; 4] });
+        panel.step(Event::Enter(PickRow::OpenSubtitles));
+        assert!(!panel.menu().form().index_of_key(PickRow::Search(TrackRow::OpenSearch).key()).is_some(), "only where it is offered");
+        panel.offer_search();
+        panel.step(Event::Refresh { keep: None });
+        assert!(!panel.wants_search(), "the server is asked once its page is open");
+        panel.step(Event::Enter(PickRow::Search(TrackRow::OpenSearch)));
+        assert!(panel.wants_search());
+        let hit = SubHit { title: "Film.2013.srt".into(), language: "Spanish".into(), language_code: "spa".into(), key: "k".into(), provider: "OpenSubtitles".into(), codec: "srt".into(), score: 1, hearing_impaired: false, forced: false };
+        let mut found = SubSearchSnapshot { status: SearchStatus::Ready, hits: vec![hit], lang: "es".into(), gen: 4, ..SubSearchSnapshot::idle(4) };
+        assert!(panel.set_search(found.clone()).is_none());
+        let key = PickRow::Search(TrackRow::SearchHit(0)).key().0;
+        assert_eq!(panel.search_press(key), Some(SubSearchCmd::Download { gen: 4, hit: 0 }));
+        found.download = DownloadPhase::Sending { hit: 0 };
+        assert!(panel.set_search(found.clone()).is_none());
+        assert_eq!(panel.search_press(key), None, "once");
+        found.download = DownloadPhase::Installed { hit: 0, stream: InstalledStream { id: 900, key: "/library/streams/900".into(), codec: "srt".into(), language_code: "spa".into() } };
+        let (added, sel) = panel.set_search(found.clone()).expect("it is on the item");
+        assert_eq!((added.id, sel.subtitle_sid, sel.pick.sub, panel.tracks().subs.len()), (900, 900, SubPick::Track(900), 3));
+        assert!(panel.set_search(found).is_none(), "picked once");
     }
 
     /// How many selectable rows a page declares.

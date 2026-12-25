@@ -590,6 +590,20 @@ pub fn webos_release_line(info: &crate::tv::device::Info) -> String {
     }
 }
 static CURRENT: OnceLock<LocaleContext> = OnceLock::new();
+/// PlxTizen fork: the language chosen since launch, in place of [`CURRENT`].
+static CHANGED: std::sync::atomic::AtomicPtr<LocaleContext> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+/// What the TV answered at launch: its interface language, its formats, its clock, the environment. None: a controlled run, or a forced language.
+static ANSWERS: OnceLock<[Option<String>; 4]> = OnceLock::new();
+
+/// PlxTizen fork: the app speaks the saved language from here on, without a new launch. True: it changed. Whoever kept a text has to make it again.
+pub fn apply_saved() -> bool {
+    let (wanted, Some([ui, fmt, clock, env])) = (saved_preference(), ANSWERS.get()) else { return false };
+    if current().preference() == wanted { return false }
+    let next = LocaleContext::resolve(wanted, ui.as_deref(), fmt.as_deref(), clock.as_deref(), env.as_deref());
+    // ponytail: a few KB kept per change of language; texts already handed out are borrowed from it
+    CHANGED.store(Box::into_raw(Box::new(next)), std::sync::atomic::Ordering::Release);
+    true
+}
 static SAVED_PREFERENCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// The confirmed next-launch setting. Reading it never touches credential storage.
@@ -674,6 +688,10 @@ pub fn current() -> &'static LocaleContext {
     if let Some(cx) = THREAD_LOCALE.with(std::cell::Cell::get) {
         return cx;
     }
+    // SAFETY: null, or a context `apply_saved` leaked, which lives as long as the process
+    if let Some(cx) = unsafe { CHANGED.load(std::sync::atomic::Ordering::Acquire).as_ref() } {
+        return cx;
+    }
     #[cfg(any(test, feature = "test-support"))]
     {
         CURRENT.get_or_init(|| LocaleContext::resolve(Preference::En, None, None, None, None))
@@ -720,6 +738,9 @@ pub fn initialize(preference: Preference, controlled: bool) {
     let clock = simulated_clock.as_deref().filter(|v| matches!(*v, "12" | "24" | "locale")).or(clock);
     #[allow(unused_mut)]
     let mut cx = LocaleContext::resolve(preference, ui, fmt, clock, env.as_deref());
+    if std::env::var_os("PLXNATIVE_LOCALE").is_none() {
+        let _ = ANSWERS.set([ui.map(str::to_owned), fmt.map(str::to_owned), clock.map(str::to_owned), env.clone()]);
+    }
     #[cfg(feature = "sim")]
     if let Ok(forced) = std::env::var("PLXNATIVE_LOCALE") {
         cx = LocaleContext::resolve(

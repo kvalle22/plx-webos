@@ -142,6 +142,7 @@ impl PreplayPanelScreen {
             Some(crate::registry::HeroCtl::Subtitles) => Some(PickRow::OpenSubtitles),
             _ => None,
         });
+        if list == Some(PickRow::OpenSubtitles) { picker.offer_search() }
         if let Some(row) = list { picker.step(plx_ui::menu::Event::Enter(row)); }
         Self { entry, arg, picker, one_list: list.is_some() }
     }
@@ -161,20 +162,43 @@ impl PreplayPanelScreen {
             Out::Stay | Out::Moved | Out::Edge | Out::Stepped(..) => {}
             Out::Dismiss => self.dismiss(fx),
             Out::Picked(()) => {
-                if let Some(sel) = elem.and_then(|key| self.picker.pick(key)) {
-                    commit_pick(fx, self.picker.tracks().clone(), sel, self.arg.source);
-                    if self.one_list {
-                        // picked: OK on Play goes with it (detail.ts `focusPlay`)
-                        self.dismiss(fx);
-                        fx.push(Fx::Deliver(
-                            plx_machine::machine::MachineId::Instance(self.arg.host),
-                            plx_machine::machine::Delivery::Screen(ScreenEvent::App(crate::registry::AppMsg::DetailRestore {
-                                spot: Default::default(), episode: None,
-                            })),
-                        ));
-                    }
+                if let Some(cmd) = elem.and_then(|key| self.picker.search_press(key)) {
+                    fx.push(Fx::App(AppFx::Store(StoreId::SubtitleSearch, StoreCmd::SubtitleSearch(cmd))));
+                } else if let Some(sel) = elem.and_then(|key| self.picker.pick(key)) {
+                    self.picked(sel, fx);
                 }
             }
+        }
+    }
+
+    fn picked<H: AppLike<Memory = PageMemory>>(&mut self, sel: plx_appkit::preplay_tracks::Selection, fx: &mut Effects<'_, H>) {
+        commit_pick(fx, self.picker.tracks().clone(), sel, self.arg.source);
+        if self.one_list {
+            // picked: OK on Play goes with it (detail.ts `focusPlay`)
+            self.dismiss(fx);
+            fx.push(Fx::Deliver(
+                plx_machine::machine::MachineId::Instance(self.arg.host),
+                plx_machine::machine::Delivery::Screen(ScreenEvent::App(crate::registry::AppMsg::DetailRestore {
+                    spot: Default::default(), episode: None,
+                })),
+            ));
+        }
+    }
+
+    /// PlxTizen fork: the subtitle search of the player (`player/overlay.rs`), here before a start: asked for once its page is open, and
+    /// what it adds is picked.
+    fn search<H: AppLike<Memory = PageMemory> + MetadataLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        let Some(view) = H::subtitle_search(cx).filter(|_| self.picker.wants_search()) else { return };
+        let (sid, rk) = (self.picker.tracks().sid, self.picker.tracks().rk.clone());
+        if !view.item().is_some_and(|item| plx_plex::plex::same_item(item, (sid, &rk))) {
+            let open = plx_data::subsearch::SubSearchCmd::Open { sid, rk: rk.clone(), lang: self.picker.search_language() };
+            fx.push(Fx::App(AppFx::Store(StoreId::SubtitleSearch, StoreCmd::SubtitleSearch(open))));
+        }
+        fx.push(Fx::App(AppFx::StoreWork(plx_data::stores::StoreWork::SubtitleSearch)));
+        if let Some((stream, sel)) = self.picker.set_search(view.snapshot_for(sid, &rk)) {
+            let add = plx_data::stores::metadata::MetadataCmd::AppendPlayingSub { sid, rk, stream };
+            fx.push(Fx::App(AppFx::Store(StoreId::Metadata, StoreCmd::Metadata(add))));
+            self.picked(sel, fx);
         }
     }
 }
@@ -203,7 +227,7 @@ pub(crate) fn commit_pick<H: AppLike>(
     fx.push(Fx::App(AppFx::Content(ContentReq::CommitPreplayPick { tracks, sel, source })));
 }
 
-impl<H: AppLike<Memory = PageMemory>> Machine<H> for PreplayPanelScreen {
+impl<H: AppLike<Memory = PageMemory> + MetadataLike> Machine<H> for PreplayPanelScreen {
     type Ev = ScreenEvent<H>;
     fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
         // all of it the menu's (`Menu::on_screen`): BACK and LEFT pop a page, RIGHT enters a drill-in row; at the
@@ -214,6 +238,7 @@ impl<H: AppLike<Memory = PageMemory>> Machine<H> for PreplayPanelScreen {
                 return Handled::Yes;
             }
         }
+        if matches!(ev, ScreenEvent::Tick(_)) { self.search(cx, fx) }
         match self.picker.on_screen(ev, cx, self.entry, fx) {
             Some(glued) => {
                 self.run(glued.out, glued.elem, fx);
@@ -237,6 +262,19 @@ impl plx_ui::menu::HasMenu for PreplayPanelScreen {
 }
 
 const GROUP: GroupId = GroupId(0);
+
+/// A row of the subtitle search, by name.
+pub(crate) fn search_path(row: plx_appkit::track_menu::TrackRow) -> A11yPath {
+    use plx_appkit::track_menu::TrackRow;
+    let path = A11yPath::new().name("search");
+    match row {
+        TrackRow::SearchLang => path.name("language"),
+        TrackRow::SearchRetry => path.name("retry"),
+        TrackRow::SearchHit(i) => path.name("result").index(i),
+        TrackRow::LangChoice(i) => path.name("language").index(i),
+        _ => path,
+    }
+}
 
 impl<H: AppLike<Memory = PageMemory> + MetadataLike> Focusable<H> for PreplayPanelScreen {
     fn groups(&self, cx: &Cx<'_, H>, out: &mut Vec<GroupSpec>) {
@@ -268,6 +306,7 @@ impl<H: AppLike<Memory = PageMemory> + MetadataLike> Focusable<H> for PreplayPan
             PickRow::OpenLang(lang) => A11yPath::new().name("subtitle").name("lang").index(lang.slot),
             PickRow::Audio(i) => A11yPath::new().name("audio").index(i),
             PickRow::Sub(i) => A11yPath::new().name("subtitle").index(i),
+            PickRow::Search(row) => search_path(row),
         })
     }
     fn a11y_elems(&self, g: GroupId, _cx: &Cx<'_, H>, out: &mut Vec<u32>) {

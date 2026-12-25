@@ -129,6 +129,7 @@ pub(super) fn text_of(f: &Frame<'_>, bind: &str) -> Option<String> {
         "info.summary" => info_content(f.meta).map(|c| c.summary),
         "label.info" => tab_labels(false)[0].map(str::to_owned),
         "label.chapters" if f.model.episodes_row => Some(plx_ui::plx_look::player::episodes().to_owned()),
+        "label.chapters" if f.meta.playing_chapters().first().is_some_and(|c| c.is_scene()) => Some(plx_ui::plx_look::player::scenes().to_owned()),
         "label.chapters" => tab_labels(true)[1].map(str::to_owned),
         _ => None,
     }

@@ -1333,6 +1333,7 @@ impl<H: AppLike> Focusable<H> for ItemMenuScreen {
                 PickRow::OpenLang(lang) => A11yPath::new().name("tracks").name("subtitle").name("lang").index(lang.slot),
                 PickRow::Audio(i) => A11yPath::new().name("tracks").name("audio").index(i),
                 PickRow::Sub(i) => A11yPath::new().name("tracks").name("subtitle").index(i),
+                PickRow::Search(row) => crate::preplay_panel::search_path(row),
             },
             row => A11yPath::new().name(row.a11y_name()),
         };

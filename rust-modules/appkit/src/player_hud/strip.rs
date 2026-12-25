@@ -326,6 +326,7 @@ impl<'a, E> Cards<'a, E> {
     fn name(&self, i: usize) -> String {
         let ch = &self.list()[i];
         if ch.title.trim().is_empty() {
+            if ch.is_scene() { return plx_ui::plx_look::player::scene(ch.index) }
             plx_os::i18n::msg::widgets_chapters_number(ch.index)
         } else {
             ch.title.clone()

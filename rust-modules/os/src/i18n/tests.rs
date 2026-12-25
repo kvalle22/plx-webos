@@ -711,6 +711,30 @@ fn english_only_ignores_pseudo() {
 }
 
 #[test]
+fn a_saved_language_is_spoken_without_a_new_launch() {
+    // the language is the process's: in a process of its own, away from the other tests
+    const CHILD: &str = "PLX_APPLY_LANGUAGE";
+    if std::env::var_os(CHILD).is_none() {
+        let name = format!("{}::a_saved_language_is_spoken_without_a_new_launch", module_path!().split_once("::").unwrap().1);
+        let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", &name, "--test-threads=1"]).env(CHILD, "1").output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && stdout.contains("1 passed"), "{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+        return;
+    }
+    set_saved_preference(Preference::Es);
+    assert!(!apply_saved(), "before the launch has asked the TV");
+    set_saved_preference(Preference::En);
+    let _ = ANSWERS.set([Some("es-MX".to_owned()), None, Some("24".to_owned()), None]);
+    assert!(!apply_saved(), "already spoken");
+    set_saved_preference(Preference::Es);
+    assert!(apply_saved() && current().language() == Language::Es && !apply_saved());
+    set_saved_preference(Preference::En);
+    assert!(apply_saved() && current().language() == Language::En);
+    set_saved_preference(Preference::System);
+    assert!(apply_saved() && current().language() == Language::Es && current().clock() == Clock::H24, "the TV's own");
+}
+
+#[test]
 fn render_in_english_is_scoped_and_nests() {
     let _be = language_on_this_thread_for_test(Preference::Be);
     assert_eq!(current().language(), Language::Be);

@@ -75,12 +75,12 @@ impl Page {
     }
     pub fn body(self) -> &'static str {
         match self {
-            Self::Privacy => &PRIVACY,
-            Self::OpenSource => &OPEN_SOURCE,
-            Self::Ffmpeg => &FFMPEG,
-            Self::Source => &SOURCE,
-            Self::Trademarks => &TRADEMARKS,
-            Self::Contact => &CONTACT,
+            Self::Privacy => privacy(),
+            Self::OpenSource => open_source(),
+            Self::Ffmpeg => plx_os::i18n::msg::settings_legal_ffmpeg_body(),
+            Self::Source => source(),
+            Self::Trademarks => plx_os::i18n::msg::settings_legal_trademarks_body(),
+            Self::Contact => plx_os::i18n::msg::settings_legal_contact_body(),
         }
     }
 }
@@ -88,7 +88,7 @@ impl Page {
 /// The full privacy policy — the one narrative the consent screen's Privacy policy row also
 /// opens, so the two doors cannot disagree.
 pub fn privacy_policy() -> &'static str {
-    &PRIVACY
+    privacy()
 }
 
 type StorePrivacyProvider = fn(&str) -> Option<(&'static str, &'static str)>;
@@ -144,18 +144,24 @@ fn build_privacy_policy(provider: Option<StorePrivacyProvider>) -> String {
     sections.join("\n\n")
 }
 
-static PRIVACY: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| build_privacy_policy(STORE_PRIVACY.get().copied()));
-static OPEN_SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| format!("{}{}\n\n{}",
-    if look::ROOT_ROWS { format!("{}\n\n", words::licence_note()) } else { String::new() }, plx_os::i18n::msg::settings_legal_opensource_body(), include_str!("../../../LICENSE")));
-static FFMPEG: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(plx_os::i18n::msg::settings_legal_ffmpeg_body);
-static SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
-    if look::ROOT_ROWS { words::source_body(build_sha()) } else { plx_os::i18n::msg::settings_legal_source_body(build_sha()).into() });
-static TRADEMARKS: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(plx_os::i18n::msg::settings_legal_trademarks_body);
-static CONTACT: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(plx_os::i18n::msg::settings_legal_contact_body);
-static ABOUT: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
+/// PlxTizen fork: a page's text, made once per language: the language can change while the app runs.
+fn kept(page: &'static str, build: impl FnOnce() -> String) -> &'static str {
+    static KEPT: std::sync::Mutex<Vec<(&str, &str, &str)>> = std::sync::Mutex::new(Vec::new());
+    let language = plx_os::i18n::current().language().tag();
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(found) = kept.iter().find(|k| (k.0, k.1) == (page, language)) { return found.2 }
+    let text: &'static str = Box::leak(build().into_boxed_str());
+    kept.push((page, language, text));
+    text
+}
+fn privacy() -> &'static str { kept("privacy", || build_privacy_policy(STORE_PRIVACY.get().copied())) }
+fn open_source() -> &'static str { kept("open_source", || format!("{}{}\n\n{}",
+    if look::ROOT_ROWS { format!("{}\n\n", words::licence_note()) } else { String::new() }, plx_os::i18n::msg::settings_legal_opensource_body(), include_str!("../../../LICENSE"))) }
+fn source() -> &'static str { kept("source", ||
+    if look::ROOT_ROWS { words::source_body(build_sha()) } else { plx_os::i18n::msg::settings_legal_source_body(build_sha()).into() }) }
+fn about() -> &'static str { kept("about", ||
     if look::ROOT_ROWS { words::about_body(&plx_plex::plex::identity::version(), build_sha()) }
-    else { plx_os::i18n::msg::settings_about_body(build_sha(), plx_plex::plex::identity::version()).into() });
+    else { plx_os::i18n::msg::settings_about_body(build_sha(), plx_plex::plex::identity::version()).into() }) }
 
 /// The short commit this binary was built from, handed in by the application: `PLX_BUILD_SHA` is a
 /// `cargo:rustc-env` of the application crate's build script and reaches that one crate only, and
@@ -460,7 +466,7 @@ impl DocumentPage {
             crumb: plx_os::i18n::msg::settings_title(),
             title: plx_os::i18n::msg::settings_about_title(),
             subtitle: if look::ROOT_ROWS { words::about_copy() } else { plx_os::i18n::msg::settings_about_subtitle() },
-            body: Cow::Borrowed(&ABOUT),
+            body: Cow::Borrowed(about()),
             qr: None,
             guide_caption: None,
             layout: RouteLayout::screen(),
@@ -828,8 +834,8 @@ mod tests {
     fn about_names_the_running_version() {
         let v = plx_plex::plex::identity::version();
         assert!(
-            ABOUT.contains(&format!("Version {v}")),
-            "About should name {v}, says: {ABOUT:?}"
+            about().contains(&format!("Version {v}")),
+            "About should name {v}, says: {:?}", about()
         );
     }
 
@@ -838,8 +844,8 @@ mod tests {
     #[test]
     fn about_names_a_build_sha() {
         assert!(
-            ABOUT.contains("\nBuild "),
-            "About should carry a Build line, says: {ABOUT:?}"
+            about().contains("\nBuild "),
+            "About should carry a Build line, says: {:?}", about()
         );
         assert!(
             !build_sha().is_empty(),
@@ -849,11 +855,11 @@ mod tests {
 
     #[test]
     fn plex_boundary_is_explicit() {
-        assert!(PRIVACY.contains(
+        assert!(privacy().contains(
             "Plex processes information received by those services under Plex’s own Privacy Policy"
         ));
-        assert!(PRIVACY.contains("https://www.plex.tv/about/privacy-legal/"));
-        assert!(!TRADEMARKS.contains("used under licence"));
+        assert!(privacy().contains("https://www.plex.tv/about/privacy-legal/"));
+        assert!(!plx_os::i18n::msg::settings_legal_trademarks_body().contains("used under licence"));
     }
 
     /// **New for phase 5b.** Ported from `ui::legal`'s `legal_has_six_current_documents`,

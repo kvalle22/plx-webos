@@ -258,6 +258,8 @@ impl Together {
         match event {
             NetEvent::Opened => {}
             NetEvent::Text(text) => {
+                use plx_shell_sdl::ui_sounds::{play, Sound};
+                if text.contains(r#""type":"join""#) { play(Sound::Join) } else if text.contains(r#""type":"leave""#) { play(Sound::Leave) }
                 self.room.receive(&text, seen, now, &mut self.todo);
                 if self.link == Link::Connecting && text.contains("\"welcome\"") {
                     log(&format!("{} as {}, {} others", if self.retries > 0 { "back in the room" } else { "in the room" },

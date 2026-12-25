@@ -843,6 +843,9 @@ pub struct MediaPart {
     /// The container this part is muxed in — see [`Media::container`], which is the fallback.
     #[serde(default)]
     pub container: String,
+    /// PlxTizen fork: `sd` when the server keeps preview frames of this part (`/library/parts/{id}/indexes/sd/{ms}`).
+    #[serde(default)]
+    pub indexes: String,
     #[serde(rename = "Stream", default)]
     pub stream: Vec<Stream>,
 }
