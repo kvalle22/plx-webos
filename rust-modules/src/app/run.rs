@@ -631,6 +631,7 @@ fn publish_resources(app: &mut App, fr: &mut Frame) {
     // `publish_player_model`; this refresh includes the changes that turn made. The scrub's clock
     // prewarm takes its target from the screen's own scrub, which may have moved during that Tick.
     if !fr.player { follow_language(app) }
+    plx_shell_sdl::ui_sounds::awake(!fr.player && app.window_activity.allow_present(true));
     if fr.player {
         publish_player_model(app);
         refresh_hud(app);
@@ -1440,6 +1441,7 @@ unsafe fn ingest_host_event(app: &mut App, fr: &mut Frame, event: HostEvent,
 
 /// WILL or DID enter background (`edge` says which): the OS took the screen.
 unsafe fn host_background(app: &mut App, fr: &mut Frame, edge: Lifecycle, playing: bool) {
+    plx_shell_sdl::ui_sounds::awake(false);
     // The visit ends here: nothing is measured in the background, and the app may never come
     // back (the system kills it). The event is only QUEUED to the spool on disk (see
     // `diag::event_for_impl`), so it is sent by the next flush, this process's or the next

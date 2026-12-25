@@ -35,8 +35,8 @@ pub const HOLD_HINT: bool = false;
 pub const HERO_WATCHLIST_DISC: bool = false;
 /// The Live TV tab in the strip. Hidden like the Samsung app's (LG-PLAN §2).
 pub const LIVE_TV_TAB: bool = false;
-/// The Watchlist tab as a word ("Watchlist"), not Płyń's bookmark icon (LG-PLAN §3.2).
-pub const WATCHLIST_TAB_WORD: bool = true;
+/// The Watchlist tab as a word ("Watchlist"). Off: Płyń's bookmark icon, as the user prefers (2026-12-25; the Samsung app is to follow).
+pub const WATCHLIST_TAB_WORD: bool = false;
 /// The hero's details line in our form (`Movie · 2009 · PG-13`, `S2 · E5 · Episode title · TV-14`) with
 /// the summary under it, up to three lines (LG-PLAN §3.3), instead of Płyń's facts band.
 pub const HERO_LINE: bool = true;

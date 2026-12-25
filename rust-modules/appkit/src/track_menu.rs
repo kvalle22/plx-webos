@@ -2513,6 +2513,7 @@ pub(crate) fn installed_sub(s: &plx_data::subsearch::SubSearchSnapshot) -> Optio
         sdh: picked.is_some_and(|h| h.hearing_impaired),
         forced: picked.is_some_and(|h| h.forced),
         external: true,
+        fetched: true,
         ..Default::default()
     })
 }
@@ -7589,6 +7590,20 @@ mod motion_tests {
         assert_eq!(ids(&store), [1, 9], "one entry for the subtitle, under the new id, in place");
         assert!(!store.run(append(sidecar(9, "rel", "nld"))), "the same id again is a no-op");
         assert_eq!(ids(&store), [1, 9]);
+    }
+
+    /// PlxTizen fork: the server drops what it fetched before, so the list does too; the title's own stay.
+    #[test]
+    fn a_fetched_subtitle_takes_the_place_of_the_ones_fetched_before() {
+        let _g = plx_base::testlock::serial();
+        let fetched = |id, title| metadata::Stream { fetched: true, ..sidecar(id, title, "eng") };
+        let mut store = store_with(vec![metadata::Stream { id: 1, ..Default::default() }, sidecar(2, "own", "eng"), fetched(5, "a")]);
+        let (sid, rk) = { let p = store.view().playing().expect("playing"); (p.sid, p.rk.clone()) };
+        for (id, title) in [(6, "b"), (7, "c")] {
+            store.run(plx_data::stores::metadata::MetadataCmd::AppendPlayingSub { sid, rk: rk.clone(), stream: fetched(id, title) });
+        }
+        let ids: Vec<i64> = store.view().playing().unwrap().subs.iter().map(|s| s.id).collect();
+        assert_eq!(ids, [1, 2, 7]);
     }
 
     /// A different release, a different language, or a nameless stream is a different subtitle:

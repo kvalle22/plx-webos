@@ -1,6 +1,7 @@
 //! PlxTizen fork: the app's own sounds (plx-tizen `src/ui/sound.ts`): a tick on every press, a chime when someone joins or leaves a Watch
-//! together room. Made here, not read from files. The device opens with the first sound and closes after a quiet while, so that nothing of
-//! ours holds the television's sound output while a film plays.
+//! together room. Made here, not read from files. While the menus are up ([`awake`]) the
+//! device stays open, silent: the television swallows the start of the first sound after it opens. In the player it opens for a chime only and
+//! closes after a quiet while, so that nothing of ours holds the sound output while a film plays.
 
 use std::os::raw::{c_int, c_void};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -16,6 +17,8 @@ pub enum Sound { Click, Join, Leave }
 /// About 11 ms: a tick has to follow the key at once.
 const CALLBACK_SAMPLES: u16 = 512;
 const QUIET: Duration = Duration::from_secs(5);
+/// Silence before a chime on a device that has just opened (a click cannot wait).
+const LEAD: isize = SAMPLE_RATE as isize / 5;
 
 /// (pitch, start, length, loudness) of each note, in seconds: struck, then fading.
 fn notes(sound: Sound) -> &'static [(f32, f32, f32, f32)] {
@@ -42,17 +45,17 @@ fn made(sound: Sound) -> Vec<i16> {
     }).collect()
 }
 
-type Voices = Mutex<Vec<(Arc<[i16]>, usize)>>;
+type Voices = Mutex<Vec<(Arc<[i16]>, isize)>>;
 
 /// What is sounding, mixed into `dst` (stereo S16LE); what has ended is dropped.
-fn mix(voices: &mut Vec<(Arc<[i16]>, usize)>, dst: &mut [u8]) {
+fn mix(voices: &mut Vec<(Arc<[i16]>, isize)>, dst: &mut [u8]) {
     for frame in dst.chunks_exact_mut(BYTES_PER_FRAME) {
-        let sum: i32 = voices.iter_mut().filter_map(|(pcm, at)| { *at += 1; pcm.get(*at - 1).map(|s| i32::from(*s)) }).sum();
+        let sum: i32 = voices.iter_mut().filter_map(|(pcm, at)| { *at += 1; usize::try_from(*at - 1).ok().and_then(|i| pcm.get(i)).map(|s| i32::from(*s)) }).sum();
         let sample = (sum.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16).to_le_bytes();
         frame[..2].copy_from_slice(&sample);
         frame[2..].copy_from_slice(&sample);
     }
-    voices.retain(|(pcm, at)| *at < pcm.len());
+    voices.retain(|(pcm, at)| *at < pcm.len() as isize);
 }
 
 unsafe extern "C" fn callback(voices: *mut c_void, stream: *mut u8, len: c_int) {
@@ -85,41 +88,48 @@ fn why() -> String {
     unsafe { std::ffi::CStr::from_ptr(sys::SDL_GetError()) }.to_string_lossy().into_owned()
 }
 
-fn run(line: Receiver<Sound>) {
+enum Ask { Play(Sound), Awake(bool) }
+
+fn run(line: Receiver<Ask>) {
     // It comes up once, here, and stays: the theme music then finds it up and leaves it up (`audio::SubsystemTeardown::Preexisting`).
     let up = bring_up();
     plx_base::eventlog::log(&format!("ui-sounds: driver {}", if up { "up".to_owned() } else { why() }));
     if !up { return }
     let made = [Sound::Click, Sound::Join, Sound::Leave].map(|s| Arc::<[i16]>::from(made(s)));
     let voices: &'static Voices = Box::leak(Box::default());
-    let (mut dev, mut retried, mut told) = (0, false, false);
+    let (mut dev, mut held, mut retried, mut told) = (0, false, false, false);
     loop {
-        let sound = if dev == 0 { line.recv().map_err(|_| RecvTimeoutError::Disconnected) } else { line.recv_timeout(QUIET) };
-        match sound {
-            Ok(sound) => {
-                voices.lock().unwrap_or_else(|e| e.into_inner()).push((Arc::clone(&made[sound as usize]), 0));
-                if dev != 0 { continue }
-                dev = open(voices);
-                if dev == 0 && !std::mem::replace(&mut retried, true) {
-                    // someone else brought the driver up in a way that opens nothing: once more from the start
-                    plx_base::eventlog::log(&format!("ui-sounds: no device ({}), the driver again", why()));
-                    unsafe { sys::SDL_AudioQuit() };
-                    if bring_up() { dev = open(voices) }
-                }
-                if !std::mem::replace(&mut told, true) {
-                    plx_base::eventlog::log(&if dev == 0 { format!("ui-sounds: no device: {}", why()) } else { "ui-sounds: open".to_owned() });
-                }
-                if dev == 0 { voices.lock().unwrap_or_else(|e| e.into_inner()).clear() }
-            }
+        let ask = if dev == 0 || held { line.recv().map_err(|_| RecvTimeoutError::Disconnected) } else { line.recv_timeout(QUIET) };
+        let sound = match ask {
+            Ok(Ask::Play(sound)) => Some(sound),
+            Ok(Ask::Awake(on)) => { held = on; if !on { continue } None }
             Err(ended) => {
                 if dev != 0 { unsafe { sys::SDL_CloseAudioDevice(std::mem::take(&mut dev)) } }
                 if ended == RecvTimeoutError::Disconnected { return }
+                continue
             }
+        };
+        let fresh = dev == 0;
+        if fresh {
+            dev = open(voices);
+            if dev == 0 && !std::mem::replace(&mut retried, true) {
+                // someone else brought the driver up in a way that opens nothing: once more from the start
+                plx_base::eventlog::log(&format!("ui-sounds: no device ({}), the driver again", why()));
+                unsafe { sys::SDL_AudioQuit() };
+                if bring_up() { dev = open(voices) }
+            }
+            if !std::mem::replace(&mut told, true) {
+                plx_base::eventlog::log(&if dev == 0 { format!("ui-sounds: no device: {}", why()) } else { "ui-sounds: open".to_owned() });
+            }
+        }
+        if let (Some(sound), true) = (sound, dev != 0) {
+            let at = if fresh && sound != Sound::Click { -LEAD } else { 0 };
+            voices.lock().unwrap_or_else(|e| e.into_inner()).push((Arc::clone(&made[sound as usize]), at));
         }
     }
 }
 
-static LINE: OnceLock<Sender<Sound>> = OnceLock::new();
+static LINE: OnceLock<Sender<Ask>> = OnceLock::new();
 
 /// Once, at launch, where SDL plays sound. Before it, and where it is never called, [`play`] does nothing.
 pub fn start() {
@@ -128,7 +138,14 @@ pub fn start() {
 }
 
 pub fn play(sound: Sound) {
-    if let Some(line) = LINE.get() { let _ = line.send(sound); }
+    if let Some(line) = LINE.get() { let _ = line.send(Ask::Play(sound)); }
+}
+
+/// Said every frame, passed on when it changes: the menus are up, so the next click must be heard whole.
+pub fn awake(on: bool) {
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let Some(line) = LINE.get() else { return };
+    if SAID.swap(on, std::sync::atomic::Ordering::Relaxed) != on { let _ = line.send(Ask::Awake(on)); }
 }
 
 #[cfg(test)]
@@ -148,12 +165,15 @@ mod tests {
 
     #[test]
     fn two_at_once_are_added_and_dropped_when_done() {
-        let mut voices: Vec<(Arc<[i16]>, usize)> = vec![(Arc::from([100, 200, 300]), 0), (Arc::from([i16::MAX]), 0)];
+        let mut voices: Vec<(Arc<[i16]>, isize)> = vec![(Arc::from([100, 200, 300]), 0), (Arc::from([i16::MAX]), 0)];
         let mut out = [0u8; 2 * BYTES_PER_FRAME];
         mix(&mut voices, &mut out);
         let samples: Vec<i16> = out.chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
         assert_eq!((samples.as_slice(), voices.len()), ([i16::MAX, i16::MAX, 200, 200].as_slice(), 1));
         mix(&mut voices, &mut out);
         assert!(voices.is_empty());
+        voices.push((Arc::from([500]), -1));
+        mix(&mut voices, &mut out);
+        assert_eq!((i16::from_le_bytes([out[0], out[1]]), i16::from_le_bytes([out[4], out[5]])), (0, 500), "a lead of silence");
     }
 }

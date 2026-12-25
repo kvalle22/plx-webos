@@ -973,6 +973,10 @@ pub struct Stream {
     /// cannot reach it; on direct play a TEXT sidecar is fetched and drawn by `player::sidecar`
     /// instead ([`Stream::sidecar_renderable`]), and a transcode burns it.
     pub external: bool,
+    /// PlxTizen fork: a subtitle the server fetched on demand (it names its provider). The server keeps one only while it is the chosen one
+    /// (docs/pms-api.md §8). Written to a recording only when set, so that older ones read back as they were.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fetched: bool,
     /// PMS `Stream.key` — the sidecar's delivery path (`/library/streams/{id}`). Empty for every
     /// embedded stream, which is exactly how `external` is derived.
     pub key: String,
@@ -2789,6 +2793,7 @@ fn convert_streams(streams: &[plx_plex::plex::Stream]) -> Streams {
             title: s.title.clone(),
             // embedded container streams carry no delivery key; sidecars do
             external: s.stream_type == 3 && !s.key.is_empty(),
+            fetched: s.stream_type == 3 && !s.provider_title.is_empty(),
             key: s.key.clone(),
             // the server's current pick for this part (a track chosen on another client)
             selected: s.selected != 0,
@@ -3540,6 +3545,7 @@ fn append_playing_sub(state: &mut MetadataState, sid: plx_plex::plex::ServerId, 
     if !plx_plex::plex::same_item((pt.sid, &pt.rk), (sid, rk)) || pt.subs.iter().any(|s| s.id == stream.id) {
         return false;
     }
+    drop_fetched(&mut pt.subs, &stream);
     if let Some(stale) = pt.subs.iter_mut().find(|s| s.same_subtitle(&stream)) {
         plx_base::eventlog::log(&format!(
             "playing item: rk={rk} subtitle stream {} replaced by {}",
@@ -3553,12 +3559,18 @@ fn append_playing_sub(state: &mut MetadataState, sid: plx_plex::plex::ServerId, 
     true
 }
 
+/// PlxTizen fork: `new` is chosen now, so the server has dropped the ones it fetched before: a row of theirs would play nothing.
+fn drop_fetched(subs: &mut Vec<Stream>, new: &Stream) {
+    if new.fetched { subs.retain(|s| !s.fetched || s.id == new.id || s.same_subtitle(new)) }
+}
+
 /// PlxTizen fork: the same for the title page that holds the item: its Subtitles button names the new one, and a start finds it.
 fn append_page_sub(state: &mut MetadataState, sid: plx_plex::plex::ServerId, rk: &str, stream: &Stream) -> bool {
     let Some(page) = state.current.as_mut().filter(|d| d.sid == sid && d.held_item(sid, rk).is_some()) else { return false };
     let part = page.streams_part().to_owned();
     let versions = page.version_parts.iter_mut().filter(|v| v.part == part).map(|v| &mut v.subs);
     for subs in std::iter::once(&mut page.subs).chain(versions) {
+        drop_fetched(subs, stream);
         match subs.iter_mut().find(|s| s.id == stream.id || s.same_subtitle(stream)) { Some(old) => *old = stream.clone(), None => subs.push(stream.clone()) }
     }
     true
