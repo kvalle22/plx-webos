@@ -134,7 +134,7 @@ fn our_form(view: &PartyView) -> RoomForm {
         Some([]) => friends = friends.note(words::no_friends()),
         Some(all) => for (index, f) in all.iter().take(250).enumerate() {
             let row = Row::new(f.name.clone()).face(sid, &f.thumb).detail(if f.home { words::home_profile() } else { words::friend() })
-                .value(if f.invited { words::invited() } else { words::invite() });
+                .value(if view.is_here(f) { words::in_the_room() } else if f.invited { words::invited() } else { words::invite() });
             friends = friends.item(RoomRow::Friend(index as u8), RowKind::Button, RoomAct::Invite(index as u8), row);
         }
     }
@@ -143,7 +143,7 @@ fn our_form(view: &PartyView) -> RoomForm {
 
 pub fn press_of(act: RoomAct, view: &PartyView) -> Option<Press> {
     Some(match act {
-        RoomAct::Invite(index) => Press::Room(WatchPartyReq::Invite { uid: view.friends.as_ref()?.get(usize::from(index))?.uid.clone() }),
+        RoomAct::Invite(index) => Press::Room(WatchPartyReq::Invite { uid: view.to_invite(index)?.uid.clone() }),
         RoomAct::Create if view.notice_due => Press::Ask(RoomAsk::Notice),
         RoomAct::Create => Press::Room(WatchPartyReq::Create),
         RoomAct::Person(index) => {

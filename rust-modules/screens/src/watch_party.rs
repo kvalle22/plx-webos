@@ -236,7 +236,7 @@ pub(crate) fn request_of(act: Act, view: &PartyView) -> Option<WatchPartyReq> {
         Act::Lock => WatchPartyReq::Lock(!view.locked),
         Act::Start => WatchPartyReq::Start,
         Act::Session(index) => WatchPartyReq::Rejoin { code: view.sessions.get(usize::from(index))?.code.clone() },
-        Act::Invite(index) => WatchPartyReq::Invite { uid: view.friends.as_ref()?.get(usize::from(index))?.uid.clone() },
+        Act::Invite(index) => WatchPartyReq::Invite { uid: view.to_invite(index)?.uid.clone() },
         Act::Join | Act::Watch | Act::Mismatch | Act::MakeHost(_) | Act::InviteFriends => return None,
     })
 }

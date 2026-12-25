@@ -30,7 +30,7 @@ fn invite_form(view: &PartyView) -> Form<RowId, Act, SettingsPage> {
         Some([]) => friends = friends.note(ours::no_friends()),
         Some(all) => for (index, f) in all.iter().take(super::MOST).enumerate() {
             let row = Row::new(f.name.clone()).face(view.look.sid, &f.thumb).detail(if f.home { ours::home_profile() } else { ours::friend() })
-                .value(if f.invited { ours::invited() } else { ours::invite() });
+                .value(if view.is_here(f) { ours::in_the_room() } else if f.invited { ours::invited() } else { ours::invite() });
             friends = friends.item(RowId::Friend(index as u8), RowKind::Button, Act::Invite(index as u8), row);
         }
     }

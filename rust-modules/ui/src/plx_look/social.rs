@@ -49,6 +49,7 @@ pub mod words {
     }
     pub fn invite_section() -> &'static str { pick("Invite friends", "Invitar amigos") }
     pub fn invite() -> &'static str { pick("Invite", "Invitar") }
+    pub fn in_the_room() -> &'static str { pick("In the room", "En la sala") }
     pub fn invited() -> &'static str { pick("Invited \u{2713}", "Invitado \u{2713}") }
     pub fn home_profile() -> &'static str { pick("Plex Home", "Plex Home") }
     pub fn friend() -> &'static str { pick("Plex friend", "Amigo de Plex") }

@@ -270,6 +270,22 @@ pub struct Friend {
     pub invited: bool,
 }
 
+impl PartyView {
+    /// PlxTizen fork: whether a friend is in the room already. It tells nobody's Plex id: they are known by their picture, or by their name.
+    pub fn is_here(&self, friend: &Friend) -> bool {
+        let account = |picture: &str| Some(picture.split('?').next().unwrap_or("").to_owned()).filter(|p| p.contains("/users/"));
+        let theirs = account(&friend.thumb);
+        self.people.iter().enumerate().filter(|(_, p)| !p.you).any(|(i, p)| {
+            p.name == friend.name || (theirs.is_some() && theirs == self.look.people.get(i).and_then(|(picture, _)| account(picture)))
+        })
+    }
+
+    /// PlxTizen fork: the friend of a row, unless there is nothing to invite them to.
+    pub fn to_invite(&self, index: u8) -> Option<&Friend> {
+        self.friends.as_ref()?.get(usize::from(index)).filter(|f| !self.is_here(f))
+    }
+}
+
 /// PlxTizen fork: what a room's card on Home has for a key, before its code.
 pub const ROOM_KEY: &str = "together:";
 

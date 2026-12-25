@@ -115,3 +115,16 @@ fn our_panel_lists_who_is_here_the_way_out_and_who_to_invite() {
     assert_eq!(press_of(RoomAct::Invite(1), &view), Some(Press::Room(WatchPartyReq::Invite { uid: "b".to_owned() })));
     assert_eq!(press_of(RoomAct::Invite(2), &view), None);
 }
+
+#[test]
+fn who_is_in_the_room_is_not_invited_to_it() {
+    use plx_appkit::watch_party::{Friend, RoomLook};
+    let friend = |name: &str, thumb: &str| Friend { uid: "u".to_owned(), name: name.to_owned(), thumb: thumb.to_owned(), home: false, invited: false };
+    let pictures = ["https://p/users/me/avatar?c=1", "https://p/users/a1/avatar?c=1", ""];
+    let look = RoomLook { people: pictures.map(|p| (p.to_owned(), None)).to_vec(), ..RoomLook::default() };
+    let friends = vec![friend("Anna", ""), friend("Annie", "https://p/users/a1/avatar?c=2"), friend("Leo", "https://p/users/l1/avatar?c=1"), friend("Zoe", "")];
+    let view = PartyView { look, friends: Some(friends), ..in_room(false) };
+    let asks = |view: &PartyView| [0, 1, 2, 3].map(|i| press_of(RoomAct::Invite(i), view).is_some());
+    assert_eq!(asks(&view), [false, false, true, true], "by name, by picture, a stranger, no picture either side");
+    assert_eq!(asks(&PartyView { people: Vec::new(), ..view }), [true; 4], "they left");
+}
