@@ -125,12 +125,16 @@ pub enum WatchPartyReq {
     SearchAgain,
     AcceptNotice,
     Rejoin { code: String },
+    /// PlxTizen fork: a room of our own for this title.
+    Host { sid: plx_plex::plex::ServerId, rk: String, resume_ms: i64 },
+    Start,
+    Invite { uid: String },
 }
 
 impl WatchPartyReq {
     pub fn asked(&self) -> Asked {
         match self {
-            WatchPartyReq::Create => Asked::Create,
+            WatchPartyReq::Create | WatchPartyReq::Host { .. } | WatchPartyReq::Start | WatchPartyReq::Invite { .. } => Asked::Create,
             WatchPartyReq::Join { .. } | WatchPartyReq::Rejoin { .. } => Asked::Join,
             WatchPartyReq::Leave => Asked::Leave,
             WatchPartyReq::End => Asked::End,
@@ -206,6 +210,57 @@ pub struct PartyView {
     pub line: Option<RoomLine>,
     pub attached: bool,
     pub gone: bool,
+    // PlxTizen fork, our rooms (`src/app/plx_together.rs`, `plx_inbox.rs`)
+    /// Our own room, waiting for our Start.
+    pub lobby: bool,
+    /// Rooms this profile was invited to or has been in.
+    pub sessions: Vec<Session>,
+    /// Who can be invited; `None` until they have been read.
+    pub friends: Option<Vec<Friend>>,
+    /// `sessions` as Home's first row, and how many times it changed.
+    pub tiles: Tiles,
+    pub tiles_revision: u32,
+}
+
+/// PlxTizen fork: Home's cards of those rooms.
+#[derive(Clone, PartialEq, Default)]
+pub struct Tiles(pub std::sync::Arc<Vec<std::sync::Arc<plx_data::pms::PmsMovie>>>);
+
+impl std::fmt::Debug for Tiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Tiles({})", self.0.len()) }
+}
+
+/// PlxTizen fork: a live room in this profile's inbox.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub code: String,
+    pub title: String,
+    pub thumb: String,
+    pub viewers: usize,
+    /// Name and picture.
+    pub invited_by: Option<(String, String)>,
+}
+
+/// PlxTizen fork: a Plex friend, or another profile of the Plex Home.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Friend {
+    pub uid: String,
+    pub name: String,
+    pub home: bool,
+    pub invited: bool,
+}
+
+/// PlxTizen fork: what a room's card on Home has for a key, before its code.
+pub const ROOM_KEY: &str = "together:";
+
+/// "Ana invited you", "2 watching", "Rejoin".
+pub fn why_listed(s: &Session) -> String {
+    use plx_ui::plx_look::social::words;
+    match (&s.invited_by, s.viewers) {
+        (Some((name, _)), _) => words::invited_you(name),
+        (None, 0) => words::rejoin().to_owned(),
+        (None, n) => words::watching(n),
+    }
 }
 
 pub fn speed_text(permille: i64) -> String {
@@ -275,6 +330,7 @@ pub fn notice_paragraphs(name: &str) -> Vec<std::borrow::Cow<'static, str>> {
 }
 
 pub fn party_row(view: &PartyView) -> Option<Option<usize>> {
+    if plx_ui::plx_look::social::TOGETHER && !view.in_room() { return None }
     (view.offered || view.in_room()).then(|| view.people_in_room())
 }
 

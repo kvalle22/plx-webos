@@ -64,6 +64,7 @@ pub(super) fn step(set: HeroSet, at: HeroCtl, dir: Dir, stops: Stops, button: He
 pub(super) fn more(set: HeroSet, on_list: bool) -> Vec<HeroCtl> {
     [
         (HeroCtl::Restart, set.restart),
+        (HeroCtl::Together, set.together),
         (HeroCtl::Version, set.version),
         (HeroCtl::Alt, set.alt),
         (if on_list { HeroCtl::Unlist } else { HeroCtl::Watchlist }, set.watchlist),
@@ -161,6 +162,7 @@ impl DetailScreen {
         set.summary = !d.summary.is_empty();
         set.go_season = set.go_show && d.season > 0;
         set.restart &= !d.is_show;
+        set.together = !d.is_show && !d.part.is_empty() && plx_ui::plx_look::social::TOGETHER;
         set.watchlist &= plx_ui::plx_look::watchlist();
         // our button marks the whole show, not the episode it goes on with
         if d.is_show { set.mark = if d.watched { PosterMark::Watched } else { PosterMark::None } }

@@ -1000,6 +1000,24 @@ fn livetv_borrowed_shelf_composes_at_bottom_by_default_and_does_not_change_heroe
     assert_ne!(empty.view().with_shelf("extra", "Independent", &[], 4).view_key(), empty.view().view_key());
 }
 
+/// PlxTizen fork: the rooms' row stands above every other, beside the extra one, and the catalog's own rows keep their numbers.
+#[test]
+fn a_first_shelf_shifts_the_rows_and_not_the_catalog() {
+    let owned = built(0, &[(10, "cw1")], vec![shelf(0, "Recent", "home.movies.recent", &["r1"])]);
+    let (items, hubs, heroes) = merge(&[src(0, "", HubState::Ready, Some(owned))]);
+    let snapshot = HubsSnapshot { data: Arc::new(HomeCatalog { items, hubs, heroes, live_tv_at: None }), generation: 7, state: HubState::Ready };
+    let base = snapshot.view();
+    let tiles = vec![row(0, "together:123456")];
+    let count = base.hub_count();
+    let view = base.with_last_shelf("last", "Last", &tiles, 1).with_first_shelf("first", "First", &tiles, 1);
+    assert_eq!(view.hub_count(), count + 2);
+    assert_eq!((view.hub(0).unwrap().title, view.hub(count + 1).unwrap().title), ("First", "Last"));
+    assert_eq!((view.catalog_hub_index(0), view.catalog_hub_index(1).map(|r| r.index()), view.catalog_hub_index(count + 1)), (None, Some(0), None));
+    assert_eq!(view.hub(1).unwrap().title, base.hub(0).unwrap().title);
+    assert_ne!(view.view_key(), base.with_last_shelf("last", "Last", &tiles, 1).with_first_shelf("first", "First", &tiles, 2).view_key());
+    assert_eq!(base.with_first_shelf("first", "First", &[], 5).view_key(), base.view_key(), "no rooms, no row");
+}
+
 #[test]
 fn with_shelf_preserves_catalog_generation_and_maps_catalog_indices() {
     let owned = built(0, &[(10, "cw1")], vec![shelf(0, "Recent", "home.movies.recent", &["r1"])]);

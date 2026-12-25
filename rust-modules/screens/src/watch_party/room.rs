@@ -25,6 +25,8 @@ pub(crate) fn delta_text(delta_ms: i64) -> String {
 /// PlxTizen fork: where our room stands, in a line.
 pub(crate) fn ours_status(view: &PartyView) -> String {
     match view.here {
+        Here::Away if view.lobby => ours::starting().to_owned(),
+        _ if view.lobby => ours::lobby().to_owned(),
         Here::NoMedia => ours::waiting(view.host_name().unwrap_or(ours::the_host())),
         Here::Looking => ours::looking().to_owned(),
         Here::NoCopy => ours::not_here().to_owned(),
@@ -53,7 +55,21 @@ fn ours_form(view: &PartyView) -> Form<RowId, Act, SettingsPage> {
         let row = if word.is_empty() { row } else { row.value(word) };
         people = people.item(RowId::Person(index.min(u8::MAX as usize) as u8), RowKind::Button, Act::MakeHost(0), row).inert(true);
     }
-    Form::new().section(title).section(people).section(FormSection::new("").item(RowId::Leave, RowKind::Button, Act::Leave, Row::new(ours::leave())))
+    let mut ways = FormSection::new("");
+    if view.lobby && view.here != Here::Away { ways = ways.item(RowId::Start, RowKind::Button, Act::Start, Row::new(ours::start()).licon(Icon::Play)) }
+    let form = Form::new().section(title).section(people).section(ways.item(RowId::Leave, RowKind::Button, Act::Leave, Row::new(ours::leave())));
+    if !view.lobby { return form }
+    let mut friends = FormSection::new(ours::invite_section());
+    match view.friends.as_deref() {
+        None => friends = friends.note(ours::loading()),
+        Some([]) => friends = friends.note(ours::no_friends()),
+        Some(all) => for (index, f) in all.iter().take(super::MOST).enumerate() {
+            let row = Row::new(f.name.clone()).detail(if f.home { ours::home_profile() } else { ours::friend() })
+                .value(if f.invited { ours::invited() } else { ours::invite() });
+            friends = friends.item(RowId::Friend(index as u8), RowKind::Button, Act::Invite(index as u8), row);
+        }
+    }
+    form.section(friends)
 }
 
 pub(crate) fn here_text(view: &PartyView) -> String {
@@ -98,6 +114,7 @@ fn card(view: &PartyView) -> Option<(RowId, Act, Icon)> {
 pub(crate) fn opening_row(view: &PartyView) -> RowId {
     match view.here {
         Here::Away => RowId::Watch,
+        _ if view.lobby => RowId::Start,
         Here::Mismatch { .. } => RowId::Mismatch,
         Here::NoCopy => RowId::SearchAgain,
         Here::NoMedia | Here::Looking | Here::Watching if view.host => RowId::Control,

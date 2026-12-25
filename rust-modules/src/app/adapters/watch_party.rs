@@ -22,6 +22,8 @@ pub(crate) enum Arrival {
     Resolved { key: Key, resolution: Resolution },
     Probed { key: Key, duration_ms: Option<i64> },
     Described { key: Key, described: Option<(Json, String)> },
+    /// PlxTizen fork: a title of ours as our rooms name it, and the version to play ([`copies::state_of`]).
+    Named { key: Key, named: Option<(serde_json::Value, i64)> },
 }
 
 pub(crate) fn ending(end: &End, opened: bool) -> Option<NetEvent> {
@@ -180,6 +182,20 @@ impl Live {
         }
     }
 
+    fn name(&mut self, key: Key, machine: String, rating_key: String) {
+        let servers = self.library();
+        let sender = self.sender.clone();
+        let started = plx_base::task::spawn_off_frame("watch-party-name", move |_off| {
+            let named = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| servers.item(&machine, &rating_key).map(|item| copies::state_of(&item))))
+                .unwrap_or(None);
+            let _ = sender.send(Arrival::Named { key, named });
+            plx_machine::present::wake_from_worker();
+        });
+        if !started {
+            let _ = self.sender.send(Arrival::Named { key, named: None });
+        }
+    }
+
     fn poll(&mut self) -> Option<Arrival> {
         let arrival = match self.receiver.try_recv() {
             Ok(arrival) => arrival,
@@ -208,6 +224,7 @@ pub(crate) struct Fixture {
     pub resolves: Vec<(Key, Json)>,
     pub probes: Vec<(Key, String)>,
     pub describes: Vec<(Key, PlayingFile)>,
+    pub names: Vec<(Key, String)>,
     pub draws: std::collections::VecDeque<f64>,
     pub drawn: usize,
     pub arrivals: std::collections::VecDeque<Arrival>,
@@ -318,6 +335,14 @@ impl WatchPartyAdapter {
             Resources::Live(live) => live.describe(key, file, duration_ms),
             #[cfg(test)]
             Resources::Fixture(fixture) => fixture.describes.push((key, file)),
+        }
+    }
+
+    pub(crate) fn name(&mut self, key: Key, machine: &str, rating_key: &str) {
+        match &mut self.resources {
+            Resources::Live(live) => live.name(key, machine.to_owned(), rating_key.to_owned()),
+            #[cfg(test)]
+            Resources::Fixture(fixture) => fixture.names.push((key, format!("{machine}:{rating_key}"))),
         }
     }
 

@@ -10,8 +10,12 @@ type Line = (&'static str, &'static str);
 /// Newest first.
 const EDITIONS: &[(u8, &[Line])] = &[
     (2, &[
-        ("Join watch together, in the menu of your picture: type the code from another TV or computer and watch the same title in step.",
-         "Unirse a Ver juntos, en el menú de tu foto: escribe el código de otro televisor o computadora y vean lo mismo a la vez."),
+        ("Watch together: on a title's page, under More. Friends join with the code, or you invite them there.",
+         "Ver juntos: en la página de un título, en Más. Tus amigos se unen con el código, o los invitas ahí mismo."),
+        ("Join watch together, in the menu of your picture: type the code from another TV or computer.",
+         "Unirse a Ver juntos, en el menú de tu foto: escribe el código de otra TV o computadora."),
+        ("Invites and the sessions you were in are the first row on Home.",
+         "Las invitaciones y las sesiones en las que estuviste son la primera fila de Inicio."),
     ]),
     (1, &[
         ("Cancel on the Up Next card closes it, and the next episode still plays when this one ends.",

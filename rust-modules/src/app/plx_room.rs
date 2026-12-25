@@ -49,7 +49,7 @@ pub(crate) struct State {
 }
 
 impl State {
-    fn read(v: &Value, now: i64) -> Option<State> {
+    pub(crate) fn read(v: &Value, now: i64) -> Option<State> {
         let text = |key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let state = State {
             rating_key: text("ratingKey"),
@@ -66,6 +66,9 @@ impl State {
         };
         (!state.rating_key.is_empty() || !state.guid.is_empty()).then_some(state)
     }
+
+    /// What the relay is told of it.
+    pub(crate) fn word(&self) -> Value { self.raw.clone() }
 
     /// The same title: the same key (one library), or the same catalogue id (two).
     pub(crate) fn same_title(&self, other: &State) -> bool {
@@ -101,6 +104,8 @@ pub(crate) enum Out {
     Rate(f64),
     /// A note in the corner, and who it is about.
     Note(Option<String>, String),
+    /// A guest asks for the episode before, or that one of the ones after (0: the next).
+    Go { prev: bool, pick: usize },
     /// The room is on another title, or its lobby opened or closed: look again at what to play.
     Title,
 }
@@ -115,6 +120,8 @@ pub(crate) struct Room {
     pub rate: f64,
     /// How far each has loaded the title while the host is in its lobby: status, percent.
     pub loading: BTreeMap<String, (String, i64)>,
+    /// We keep the time and went on to a title whose name isn't known yet: nothing is said of where it is until it is.
+    pub unnamed: bool,
     caps: BTreeMap<String, bool>,
     /// Newcomers whose word on speed is awaited, until when.
     caps_due: Vec<(String, i64)>,
@@ -282,7 +289,14 @@ impl Room {
                 }
             }
             "wait" => self.wait_for(&from, v.get("on").and_then(Value::as_bool).unwrap_or(false), seen, now, out),
-            _ => {} // `ask` is for a clock that hosts; anything newer than us is not ours to guess at
+            // a late ask about an earlier title is dropped
+            "ask" if self.host && self.last.as_ref().is_some_and(|last| last.rating_key == word("on")) => {
+                let prev = v.get("prev").and_then(Value::as_bool).unwrap_or(false);
+                if let Some(pick) = number(&v, "pick").map(|n| n as i64).filter(|n| prev || *n >= 0) {
+                    out.push(Out::Go { prev, pick: pick.max(0) as usize });
+                }
+            }
+            _ => {} // anything newer than us is not ours to guess at
         }
     }
 
@@ -291,6 +305,7 @@ impl Room {
         let acted = self.last_local.is_some_and(|at| now - at <= LOCAL_GRACE_MS);
         if acted || !self.waiting_for.is_empty() || self.wait_sent { return }
         let drift = state.pos - seen.pos;
+        plx_base::eventlog::log(&format!("together: {drift} ms behind the clock"));
         match (state.playing, seen.paused) {
             (false, false) => {
                 out.push(Out::Pause);
@@ -361,7 +376,7 @@ impl Room {
             self.buffering_since = None;
             if self.wait_sent { self.say_wait(false, seen.pos, now, out) }
         }
-        if self.host && now >= self.next_tick {
+        if self.host && !self.unnamed && now >= self.next_tick {
             self.next_tick = now + TICK_MS;
             if let Some(last) = &mut self.last {
                 (last.pos, last.playing, last.at) = (seen.pos, !seen.paused, now);
@@ -380,8 +395,29 @@ impl Room {
         out.push(Out::Send(json!({ "type": "wait", "on": on, "pos": pos })));
     }
 
-    /// Our player opened the room's title: drift is judged once it has settled.
+    /// The title we play for the room, as [`State`] reads it: said at once while it waits in the lobby, else with the next tick.
+    pub(crate) fn name(&mut self, title: Value, now: i64, out: &mut Vec<Out>) {
+        self.unnamed = false;
+        self.next_tick = now;
+        self.last = State::read(&title, now);
+        if let Some(last) = self.last.as_ref().filter(|last| last.lobby) { out.push(Out::Send(last.word())) }
+    }
+
+    /// A guest's previous, next or episode: asked of the clock, which plays it for everyone.
+    pub(crate) fn ask(&self, prev: bool, pick: usize, out: &mut Vec<Out>) {
+        let Some(last) = &self.last else { return };
+        let pick = if prev { -1 } else { pick as i64 };
+        out.push(Out::Send(json!({ "type": "ask", "on": last.rating_key, "pick": pick, "prev": prev })));
+        if let Some(host) = self.peers.iter().find(|p| p.host) { out.push(Out::Note(Some(host.name.clone()), words::waiting_for(&host.name))) }
+    }
+
+    /// Our player opened the room's title: drift is judged once it has settled. The clock's lobby is over: the others start with our
+    /// picture, not with the press, which our player takes a few seconds to answer.
     pub(crate) fn opened(&mut self, now: i64) {
+        if let Some(last) = self.last.as_mut().filter(|last| self.host && last.lobby) {
+            last.lobby = false;
+            last.raw["lobby"] = json!(false);
+        }
         self.settle_until = now + SETTLE_MS;
         (self.strikes, self.wait_sent, self.wait_paused, self.buffering_since, self.last_local) = (0, false, false, None, None);
         self.next_tick = now;

@@ -301,6 +301,14 @@ impl Host for AppHost {
     }
 }
 
+/// PlxTizen fork: the Plex id our rooms know this profile by. A developer build can be given a made-up one
+/// (`plxnative-roomuid`), so that a test's rooms and invites stay out of a real inbox.
+fn room_uid(uid: &str) -> String {
+    #[cfg(feature = "devtriggers")]
+    if let Some(made_up) = plx_base::devtrig::read("roomuid").filter(|u| !u.is_empty()) { return made_up }
+    uid.to_owned()
+}
+
 impl plx_screens::registry::ScreenInputsLike for AppHost {
     fn screen_inputs<'a>(cx: &Cx<'a, Self>) -> &'a plx_screens::inputs::ScreenInputs { cx.views.inputs }
     fn native_preview_available(cx: &Cx<'_, Self>) -> bool { cx.views.native_preview_available }
@@ -314,9 +322,11 @@ impl HomeLike for AppHost {
     fn home_wall(cx: &Cx<'_, Self>) -> Option<plx_ui::fmt::Wall> { cx.views.wall }
     fn hubs<'a>(cx: &Cx<'a, Self>) -> plx_data::pms::HubsView<'a> {
         if plx_ui::plx_look::HOME_WATCHLIST_ROW {
-            if !cx.views.inputs.backends.feed || !cx.views.inputs.session.plx().watchlist { return cx.views.hubs; }
+            let room = &cx.views.inputs.watch_party;
+            let rooms = |view: plx_data::pms::HubsView<'a>| view.with_first_shelf("home.together", plx_ui::plx_look::social::words::title(), &room.tiles.0, room.tiles_revision);
+            if !cx.views.inputs.backends.feed || !cx.views.inputs.session.plx().watchlist { return rooms(cx.views.hubs); }
             let (tiles, revision) = cx.views.home_watchlist;
-            return cx.views.hubs.with_last_shelf("home.watchlist", plx_os::i18n::msg::watchlist_page_title(), tiles, revision);
+            return rooms(cx.views.hubs.with_last_shelf("home.watchlist", plx_os::i18n::msg::watchlist_page_title(), tiles, revision));
         }
         if !cx.views.inputs.backends.feed || !cx.views.directory.live_tv_pinned() { return cx.views.hubs; }
         let live = cx.views.livetv;
@@ -4418,6 +4428,10 @@ impl Bridge<'_> {
         crate::dev::watch_party_trigger(self.watch_party, now);
         self.watch_party.pump_with(now, &mut super::watch_party_player::LivePlayer { session, adapter, in_player });
         self.watch_party.drain_feed();
+        if plx_ui::plx_look::social::TOGETHER && self.retained.screen_inputs.settled {
+            let who = self.watch_party.inbox.due(now).then(|| self.inbox_of());
+            self.watch_party.pump_inbox(now, who);
+        }
         self.publish_watch_party(now);
         self.watch_party.take_following()
     }
@@ -4439,8 +4453,11 @@ impl Bridge<'_> {
     }
 
     pub(crate) fn room_allows(&self) -> plx_appkit::player_hud::RoomAllows {
-        super::playback::room_allows(self.watch_party.seat())
+        plx_appkit::player_hud::RoomAllows { asks: self.watch_party.asks_ours(), ..super::playback::room_allows(self.watch_party.seat()) }
     }
+
+    /// PlxTizen fork: a guest's previous, next or episode, asked of the one who keeps the time.
+    pub(crate) fn watch_party_ask(&mut self, prev: bool, pick: usize) { self.watch_party.ask_ours(prev, pick) }
 
     pub(crate) fn seated_profile_title(&self) -> Option<&str> {
         let inputs = &self.retained.screen_inputs;
@@ -4456,8 +4473,16 @@ impl Bridge<'_> {
         let user = inputs.profile.user.as_ref().unwrap_or(&inputs.session.user);
         super::plx_together::Me {
             name: self.seated_profile_title().filter(|name| !name.is_empty()).unwrap_or("?").to_owned(),
-            thumb: user.thumb.clone(), uid: user.uuid.clone(), sid: plx_plex::plex::current_server().raw(),
+            thumb: user.thumb.clone(), uid: room_uid(&user.uuid), sid: plx_plex::plex::current_server().raw(),
         }
+    }
+
+    /// PlxTizen fork: whose invites to read, and who they can invite.
+    fn inbox_of(&self) -> super::plx_inbox::Who {
+        let account = Self::seated_profile().user.as_ref().and_then(plx_plex::plex::session::plex_tv_credential);
+        let home = self.retained.screen_inputs.session.home_users.iter()
+            .map(|u| plx_appkit::watch_party::Friend { uid: u.uuid.clone(), name: u.title.clone(), home: true, invited: false }).collect();
+        super::plx_inbox::Who { me: self.seated_in_room(), home, account: account.map(|token| (plx_plex::plex::session::peek().client_id.clone(), token)) }
     }
 
     pub(crate) fn watch_party_notice_accepted(&self) -> bool {

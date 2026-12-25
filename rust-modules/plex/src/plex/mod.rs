@@ -105,6 +105,7 @@ pub mod discover;
 
 // The plex.tv Watchlist (discover provider): `impl AccountClient`, contract frozen in watchlist.rs.
 pub mod watchlist;
+pub mod friends; // PlxTizen fork: who can be invited to watch together
 
 // The store keys of the two app-baked deck-card images (Plex's cover, our composite): pure
 // builders and parsers, so the screen that names a key and the worker that bakes it share one shape.

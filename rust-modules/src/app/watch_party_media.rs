@@ -237,6 +237,18 @@ pub(crate) fn plex_title(rating_key: &str, guid: &str, title: &str, season: Opti
     Json::Object(members)
 }
 
+/// PlxTizen fork: what the clock says of the title it plays (`main.ts`, its lobby's `state`), and the version to play unasked.
+pub(crate) fn state_of(item: &Metadata) -> (serde_json::Value, i64) {
+    let or = |first: &str, then: &str| if first.is_empty() { then.to_owned() } else { first.to_owned() };
+    let title = if item.grandparent_title.is_empty() { item.title.clone() } else { format!("{} \u{b7} {}", item.grandparent_title, item.title) };
+    let mut said = serde_json::json!({
+        "type": "state", "ratingKey": item.rating_key, "guid": item.guid, "title": title, "thumb": or(&item.grandparent_thumb, &item.thumb), "art": item.art,
+        "duration": item.duration, "pos": 0, "playing": false,
+    });
+    if item.kind == "episode" { (said["season"], said["episode"]) = (item.parent_index.into(), item.index.into()) }
+    (said, item.media.first().map_or(0, |version| version.id.0))
+}
+
 /// The title under the host's own key, when one of our servers has it there: the key alone could be anything on another server.
 fn same_library(media: &Json, library: &(impl Library + ?Sized), servers: &[String]) -> Option<Resolution> {
     let (key, guid) = (text_of(media.get("plxKey")), text_of(media.get("plxGuid")));

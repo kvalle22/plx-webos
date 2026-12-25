@@ -12,6 +12,9 @@ pub const RELAY: &str = match option_env!("PLX_TOGETHER_RELAY") { Some(url) => u
 pub mod words {
     use crate::plx_look::library::words::pick;
     pub fn title() -> &'static str { pick("Watch together", "Ver juntos") }
+    pub fn title_c() -> &'static std::ffi::CStr {
+        if plx_os::i18n::current().language() == plx_os::i18n::Language::Es { c"Ver juntos" } else { c"Watch together" }
+    }
     pub fn join() -> &'static str { pick("Join watch together", "Unirse a Ver juntos") }
     pub fn copy() -> &'static str { pick("Enter the code from the other TV or computer.", "Escribe el código de la otra TV o computadora.") }
     pub fn room_copy() -> &'static str {
@@ -31,4 +34,26 @@ pub mod words {
     pub fn not_here() -> &'static str { pick("This title isn't on your servers", "Este título no está en tus servidores") }
     pub fn looking() -> &'static str { pick("Looking for it on your servers…", "Buscándolo en tus servidores…") }
     pub fn watch() -> &'static str { pick("Watch", "Ver") }
+    pub fn start() -> &'static str { pick("Start", "Empezar") }
+    pub fn lobby_copy() -> &'static str {
+        pick("On the other TV or computer: profile menu \u{2192} Join watch together, then enter this code.",
+            "En la otra TV o computadora: menú del perfil \u{2192} Unirse a Ver juntos, y escribe este código.")
+    }
+    pub fn lobby() -> &'static str { pick("Press Start when everyone is here", "Pulsa Empezar cuando estén todos") }
+    pub fn starting() -> &'static str { pick("Starting…", "Empezando…") }
+    pub fn list_copy() -> &'static str {
+        pick("Sessions you were invited to or have been in. Pick one to join, or enter a code.", "Sesiones a las que te invitaron o en las que estuviste. Elige una o escribe un código.")
+    }
+    pub fn invite_section() -> &'static str { pick("Invite friends", "Invitar amigos") }
+    pub fn invite() -> &'static str { pick("Invite", "Invitar") }
+    pub fn invited() -> &'static str { pick("Invited \u{2713}", "Invitado \u{2713}") }
+    pub fn home_profile() -> &'static str { pick("Plex Home", "Plex Home") }
+    pub fn friend() -> &'static str { pick("Plex friend", "Amigo de Plex") }
+    pub fn no_friends() -> &'static str { pick("No Plex friends to invite yet.", "Aún no tienes amigos de Plex para invitar.") }
+    pub fn invited_to(name: &str, title: &str) -> String {
+        pick("{name} invited you to watch {title}", "{name} te invitó a ver {title}").replace("{name}", name).replace("{title}", title)
+    }
+    pub fn invited_you(name: &str) -> String { pick("{name} invited you", "{name} te invitó").replace("{name}", name) }
+    pub fn watching(n: usize) -> String { pick("{n} watching", "{n} viendo").replace("{n}", &n.to_string()) }
+    pub fn rejoin() -> &'static str { pick("Rejoin", "Volver a unirse") }
 }

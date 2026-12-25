@@ -2359,7 +2359,7 @@ impl HomeScreen {
             return Handled::No;
         };
         // A channel has no item menu: it is no library item (`KIND_LIVE_CHANNEL`).
-        if item.rk.is_empty() || plx_data::livetv::live_channel_of(item).is_some() {
+        if item.rk.is_empty() || item.rk.starts_with(plx_appkit::watch_party::ROOM_KEY) || plx_data::livetv::live_channel_of(item).is_some() {
             return Handled::No;
         }
         fx.push(Fx::App(AppFx::Home(HomeReq::ItemMenu {
@@ -2528,6 +2528,12 @@ impl HomeScreen {
                 let Some(item) = self.item_at(view, row, col) else {
                     return;
                 };
+                // PlxTizen: a room this profile was invited to, or was in: into it, on its page.
+                if let Some(code) = item.rk.strip_prefix(plx_appkit::watch_party::ROOM_KEY) {
+                    fx.push(Fx::App(AppFx::WatchParty(plx_appkit::watch_party::WatchPartyReq::Rejoin { code: code.to_owned() })));
+                    fx.push(Fx::App(AppFx::Loop(LoopReq::OpenSettings(crate::registry::SettingsPage::WatchParty))));
+                    return;
+                }
                 // PlxTizen: a Watchlist title on no server opens its catalog page.
                 if let Some(hex) = item.guid.filter(|_| item.rk.starts_with("plex://")) {
                     fx.push(Fx::App(AppFx::Content(ContentReq::Push(ContentArg::Catalog { hex }))));

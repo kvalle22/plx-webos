@@ -848,6 +848,7 @@ fn label(a: Action) -> std::borrow::Cow<'static, str> {
         Action::None => "".into(),
         // a folded row is labelled by its `FoldedRow`, which knows the content
         Action::Hud(_) => "".into(),
+        Action::OpenWatchParty if plx_ui::plx_look::social::TOGETHER => plx_ui::plx_look::social::words::title().into(),
         Action::OpenWatchParty => plx_os::i18n::msg::watch_party_title().into(),
     }
 }

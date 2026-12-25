@@ -38,7 +38,7 @@ pub struct Controls {
 impl Controls {
     pub const NONE: Self = Self { previous: false, next: false };
     pub fn now(ps: &plx_media::route::PlaybackSession, room: RoomAllows) -> Self {
-        if !room.queue || plx_media::route::cur_kind(ps) != "episode" { return Self::NONE; }
+        if !(room.queue || room.asks) || plx_media::route::cur_kind(ps) != "episode" { return Self::NONE; }
         let (previous, next) = plx_media::route::queue_neighbors(ps);
         Self::for_item(true, previous, next)
     }
@@ -82,10 +82,12 @@ impl Controls {
 pub struct RoomAllows {
     pub queue: bool,
     pub skip: bool,
+    /// PlxTizen fork: a guest of our room, whose previous and next are asked of the one who keeps the time.
+    pub asks: bool,
 }
 
 impl RoomAllows {
-    pub const ALL: Self = Self { queue: true, skip: true };
+    pub const ALL: Self = Self { queue: true, skip: true, asks: false };
 
     pub fn slot(self, slot: ControlSlot) -> ControlSlot {
         match slot {

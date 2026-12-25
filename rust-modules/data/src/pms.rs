@@ -914,6 +914,7 @@ impl HubsSnapshot {
             extra_revision: None,
             state: self.state,
             extra: None,
+            first: None,
         }
     }
 }
@@ -963,6 +964,8 @@ pub struct HubsView<'a> {
     extra_revision: Option<u32>,
     pub state: HubState,
     extra: Option<ExtraShelf<'a>>,
+    /// PlxTizen fork: a shelf above every other ([`Self::with_first_shelf`]).
+    first: Option<ExtraShelf<'a>>,
 }
 
 #[derive(Clone, Copy)]
@@ -1036,6 +1039,15 @@ impl<'a> HubsView<'a> {
         view
     }
 
+    /// PlxTizen fork: a borrowed shelf above every other, besides the one of [`Self::with_shelf`]. Nothing to show leaves no row.
+    pub fn with_first_shelf(mut self, id: &'a str, title: &'a str, items: &'a [Arc<PmsMovie>], revision: u32) -> Self {
+        if !items.is_empty() {
+            self.first = Some(ExtraShelf { at: 0, id, title, items, revision });
+            self.extra_revision = Some(self.extra_revision.unwrap_or(0).wrapping_mul(0x9E37_79B1) ^ revision.wrapping_add(1).wrapping_mul(0x85EB_CA6B));
+        }
+        self
+    }
+
     /// Generation of the underlying `HubsStore` catalog (`state.catalog_gen`), excluding any
     /// borrowed `with_shelf` revision. Use this for store-addressed commands (`HubsCmd::Page::seen`).
     pub fn catalog_generation(self) -> CatalogGen { self.catalog_gen }
@@ -1051,6 +1063,7 @@ impl<'a> HubsView<'a> {
     /// Maps a view row index (`0..hub_count()`) to its [`CatalogRow`] in `HubsStore`'s published
     /// catalog (`0..catalog_hub_count()`), or `None` for a borrowed `with_shelf` row or out of bounds.
     pub fn catalog_hub_index(self, index: usize) -> Option<CatalogRow> {
+        let index = index.checked_sub(usize::from(self.first.is_some()))?;
         let index = if let Some(extra) = self.extra {
             if index == extra.at { return None; }
             if index > extra.at { index - 1 } else { index }
@@ -1074,10 +1087,14 @@ impl<'a> HubsView<'a> {
         Some((CatalogRow::new(lo), CatalogRow::new(hi.clamp(lo, last))))
     }
 
-    pub fn hub_count(self) -> usize { self.data.hubs.len() + usize::from(self.extra.is_some()) }
+    pub fn hub_count(self) -> usize { self.data.hubs.len() + usize::from(self.extra.is_some()) + usize::from(self.first.is_some()) }
     pub fn hero_count(self) -> usize { self.data.heroes.len() }
     pub fn hub(self, index: usize) -> Option<HubRef<'a>> {
-        if let Some(extra) = self.extra.filter(|extra| index == extra.at) {
+        let borrowed = match self.first {
+            Some(first) if index == 0 => Some(first),
+            first => self.extra.filter(|extra| index == extra.at + usize::from(first.is_some())),
+        };
+        if let Some(extra) = borrowed {
             return Some(HubRef {
                 identity: Some(HubIdentity::Identifier { sid: ServerId::UNSET, id: extra.id, key: "" }),
                 title: extra.title, source: "", total: extra.items.len(), items: extra.items,
@@ -1101,7 +1118,7 @@ impl<'a> HubsView<'a> {
     /// Server-scoped catalog lookup by `(sid, rk)`, over the retained publication rather than a
     /// global — see [`index_of_rk`]'s doc for why the scan must not compare `rk` alone.
     pub fn find(self, sid: ServerId, rk: &str) -> Option<&'a PmsMovie> {
-        self.data.items.iter().chain(self.extra.into_iter().flat_map(|s| s.items)).find(|m| plx_plex::plex::same_item((m.sid, &m.rk), (sid, rk))).map(|m| &**m)
+        self.data.items.iter().chain(self.first.into_iter().chain(self.extra).flat_map(|s| s.items)).find(|m| plx_plex::plex::same_item((m.sid, &m.rk), (sid, rk))).map(|m| &**m)
     }
 }
 

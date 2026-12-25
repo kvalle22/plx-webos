@@ -5011,7 +5011,7 @@ impl DetailScreen {
         // `!hero_set().trailer` and then drive `ELEM_TRAILER` directly to prove `activate_hero`'s
         // handling stays correct even though the disc itself is never shown.)
         let set = hero::HeroSet {
-            audio: false, subtitles: false, summary: false, go_season: false, more: false,
+            audio: false, subtitles: false, summary: false, go_season: false, more: false, together: false,
             delete: self.delete_allowed && self.detail(meta).and_then(hero_delete_subject).is_some(),
             play_trailer: self.detail(meta).and_then(hero::trailer_play).is_some(),
             version: self.detail(meta).is_some_and(|d| hero_versions(d).len() >= 2),
@@ -5250,6 +5250,12 @@ impl DetailScreen {
                 })));
             }
             hero::HeroCtl::Shuffle => {}
+            hero::HeroCtl::Together => {
+                let Some(d) = self.detail(meta) else { return };
+                let resume_ms = plx_data::metadata::resume_ns(d.resume_ms, d.dur_ms) / 1_000_000;
+                fx.push(Fx::App(AppFx::WatchParty(plx_appkit::watch_party::WatchPartyReq::Host { sid: d.sid, rk: d.rk.clone(), resume_ms })));
+                fx.push(Fx::App(AppFx::Loop(crate::registry::LoopReq::OpenSettings(crate::registry::SettingsPage::WatchParty))));
+            }
             hero::HeroCtl::Summary => self.content(fx, ContentReq::Panel(ContentPanel::About)),
             hero::HeroCtl::GoToSeason => {
                 let Some(d) = self.detail(meta) else { return };
@@ -5529,7 +5535,7 @@ pub(crate) fn hero_control_subject<'a>(
         HeroCtl::MarkWatched | HeroCtl::MarkUnwatched => Some(d.resume_episode().map_or(d.rk.as_str(), |ep| ep.rk.as_str())),
         HeroCtl::Watchlist | HeroCtl::Unlist | HeroCtl::Trailer => Some(d.rk.as_str()),
         HeroCtl::GoToShow | HeroCtl::Alt | HeroCtl::Version | HeroCtl::AudioSubtitles | HeroCtl::More
-        | HeroCtl::Summary | HeroCtl::GoToSeason | HeroCtl::Audio | HeroCtl::Subtitles | HeroCtl::Shuffle => None,
+        | HeroCtl::Summary | HeroCtl::GoToSeason | HeroCtl::Audio | HeroCtl::Subtitles | HeroCtl::Shuffle | HeroCtl::Together => None,
     }
 }
 

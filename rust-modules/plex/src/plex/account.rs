@@ -71,6 +71,8 @@ fn loopback_http(v: &str) -> bool {
 /// private on purpose: a request built on it would skip the stand-in, and `make check`
 /// (`ci/check-plex-requests.py`) fails on the host spelled anywhere else in request code.
 const DISCOVER: &str = "https://discover.provider.plex.tv";
+/// PlxTizen fork: Plex's community API, friends and activity.
+pub(super) const COMMUNITY: &str = "https://community.plex.tv";
 
 const PUBSUB: &str = "wss://pubsub.plex.tv";
 
@@ -548,7 +550,7 @@ impl AccountClient {
             return false;
         };
         match base {
-            PLEX_TV | DISCOVER | preferences::CLIENTS_PLEX_TV => true,
+            PLEX_TV | DISCOVER | COMMUNITY | preferences::CLIENTS_PLEX_TV => true,
             #[cfg(feature = "devtriggers")]
             _ if loopback_http(base) => true,
             _ => false,
@@ -561,7 +563,7 @@ impl AccountClient {
         let token = self.token.as_deref()?;
         let base = Self::url_origin(url)?;
         match base {
-            PLEX_TV | DISCOVER | preferences::CLIENTS_PLEX_TV => Some(token),
+            PLEX_TV | DISCOVER | COMMUNITY | preferences::CLIENTS_PLEX_TV => Some(token),
             #[cfg(feature = "devtriggers")]
             _ if loopback_http(base) => Some("mock-account-token"),
             _ => None,

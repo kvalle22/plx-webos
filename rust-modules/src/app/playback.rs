@@ -1359,7 +1359,12 @@ pub(crate) fn player_requests(
                 }
             }
             PlayerReq::PlayQueued { item_id, rk } => {
-                let row = plx_media::route::queue_row_by_id_or_rk(&player.session, item_id, &rk).filter(|_| bridge.room_allows().queue);
+                let row = plx_media::route::queue_row_by_id_or_rk(&player.session, item_id, &rk);
+                if let Some(row) = row.as_ref().filter(|_| !bridge.room_allows().queue) {
+                    let after = plx_media::route::queue_after(&player.session, plx_ui::plx_look::player::EPISODES);
+                    if let Some(pick) = after.iter().position(|r| r.item_id == row.item_id && r.rk == row.rk) { bridge.watch_party_ask(false, pick) }
+                }
+                let row = row.filter(|_| bridge.room_allows().queue);
                 if let Some(row) = row {
                     play_queue_row(&mut player.session, pa, row, plx_appkit::player_hud::LINGER_MS, pages, bridge);
                 }
@@ -2055,7 +2060,10 @@ pub(crate) fn perform_hud_command(
             super::bridge::send_player_message(pages,
                 plx_screens::registry::AppMsg::PlayerHudCommand { command, now });
         }
-        HudCommand::Previous | HudCommand::Next if !bridge.room_allows().queue => return,
+        HudCommand::Previous | HudCommand::Next if !bridge.room_allows().queue => {
+            bridge.watch_party_ask(command == HudCommand::Previous, 0);
+            return;
+        }
         HudCommand::Previous => {
             queue_transport::step(&mut player.session, pa, QueueStep::Previous, pages, bridge);
             return;
@@ -2097,6 +2105,23 @@ pub(crate) fn room_allows(seat: super::watch_party::Seat) -> plx_appkit::player_
     plx_appkit::player_hud::RoomAllows {
         queue: !matches!(seat, super::watch_party::Seat::Guest { .. }),
         skip: !matches!(seat, super::watch_party::Seat::Guest { can_control: false }),
+        asks: false,
+    }
+}
+
+/// PlxTizen fork: a guest of our room asked for the episode before, or that one of the ones after: ours to play, as if we had picked it.
+pub(crate) fn go_for_the_room(
+    ps: &mut plx_media::route::PlaybackSession,
+    pa: &mut plx_media::player::adapter::PlayerAdapter,
+    prev: bool,
+    pick: usize,
+    pages: &mut plx_ui::dispatch::Dispatcher<super::bridge::AppHost>,
+    bridge: &mut super::bridge::Bridge,
+) {
+    log(&format!("together: a guest asked for {}", if prev { "the episode before".to_owned() } else { format!("episode +{}", pick + 1) }));
+    if prev { return queue_transport::step(ps, pa, plx_media::route::QueueStep::Previous, pages, bridge) }
+    if let Some(row) = plx_media::route::queue_after(ps, pick + 1).into_iter().nth(pick) {
+        queue_transport::play(ps, pa, row, HUD_LINGER_MS, pages, bridge);
     }
 }
 

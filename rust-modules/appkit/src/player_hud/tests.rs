@@ -497,8 +497,8 @@ fn a_room_that_withholds_the_skip_offers_the_discs_in_its_place() {
     let credits = slot_for(Some(marker(MarkerKind::Credits, true)), false, NextEpisodeMode::Countdown);
     let up = slot_for(Some(marker(MarkerKind::Credits, true)), true, NextEpisodeMode::Countdown);
     for slot in [intro, credits] {
-        assert!(RoomAllows { queue: false, skip: false }.slot(slot) == ControlSlot::Discs(Controls::NONE));
-        assert!(RoomAllows { queue: false, skip: true }.slot(slot) == slot);
+        assert!(RoomAllows { queue: false, skip: false, asks: false }.slot(slot) == ControlSlot::Discs(Controls::NONE));
+        assert!(RoomAllows { queue: false, skip: true, asks: false }.slot(slot) == slot);
         assert!(RoomAllows::ALL.slot(slot) == slot);
     }
     assert!(RoomAllows::ALL.slot(up) == up);

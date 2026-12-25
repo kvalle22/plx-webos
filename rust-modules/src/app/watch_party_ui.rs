@@ -52,7 +52,7 @@ pub(crate) fn step_of(request: WatchPartyReq) -> Step {
         WatchPartyReq::AcceptMismatch => Step::Room(Request::AcceptMismatch),
         WatchPartyReq::DeclineMismatch => Step::Room(Request::DeclineMismatch),
         WatchPartyReq::SearchAgain => Step::Room(Request::ResolveAgain),
-        WatchPartyReq::AcceptNotice => Step::Notice,
+        WatchPartyReq::AcceptNotice | WatchPartyReq::Host { .. } | WatchPartyReq::Start | WatchPartyReq::Invite { .. } => Step::Notice,
         WatchPartyReq::Rejoin { code } => {
             Step::Open(Request::Join { code: plx_owp::code::normalize(&code).unwrap_or(code), create: true })
         }
@@ -92,9 +92,23 @@ impl Bridge<'_> {
     /// PlxTizen fork: what our pages ask of the room ([`super::plx_together`]).
     fn execute_ours(&mut self, request: WatchPartyReq, now: u32) {
         match request {
-            WatchPartyReq::Join { code } | WatchPartyReq::Rejoin { code } => {
+            WatchPartyReq::Join { code } => {
                 let me = self.seated_in_room();
-                self.watch_party.join_ours(now, &code, me);
+                self.watch_party.join_ours(now, &code, me, false);
+            }
+            WatchPartyReq::Rejoin { code } => {
+                let me = self.seated_in_room();
+                self.watch_party.join_ours(now, &code, me, true);
+            }
+            WatchPartyReq::Host { sid, rk, resume_ms } => {
+                let me = self.seated_in_room();
+                let Some(machine) = plx_plex::plex::client_for(sid).map(|c| c.machine_id().to_owned()) else { return };
+                self.watch_party.host_ours(now, &machine, &rk, resume_ms, me);
+            }
+            WatchPartyReq::Start => self.watch_party.start_ours(),
+            WatchPartyReq::Invite { uid } => {
+                let me = self.seated_in_room();
+                self.watch_party.invite_ours(&uid, &me);
             }
             WatchPartyReq::Leave | WatchPartyReq::End => self.watch_party.leave_ours(),
             WatchPartyReq::SearchAgain => self.watch_party.search_ours(),
@@ -124,7 +138,9 @@ pub(crate) fn watch_with_room(
         super::playback::exit_player(resources.player, &mut resources.adapters.player, resources.repause_at, resources.refresh_hubs, pages);
     }
     bridge.metadata_run(plx_data::stores::metadata::MetadataCmd::RequestDetail { sid, rk: launch.rating_key.clone() });
-    let version = Some(plx_plex::plex::MediaId(launch.version));
+    // PlxTizen fork: in our rooms the version this profile chose for the title, if it did
+    let chosen = plx_media::route::chosen_version(plx_media::route::item_sid(sid), &launch.rating_key).filter(|_| plx_ui::plx_look::social::TOGETHER);
+    let version = Some(chosen.unwrap_or(plx_plex::plex::MediaId(launch.version)));
     let wait = super::input::MenuPlayAwait::for_external_launch(sid, launch.rating_key, false, launch.resume_ns, None, true, now)
         .with_version(version);
     *resources.menu_play_await = Some(if replacing { wait.outlasting_player() } else { wait });
@@ -166,6 +182,9 @@ fn follow_room(app: &mut super::App, following: Vec<super::watch_party_follow::F
                     theme_music,
                 };
                 watch_with_room(pages, &mut runtime.bridge(bridge), &mut resources, now);
+            }
+            super::watch_party_follow::FollowEffect::Go { prev, pick } => {
+                super::playback::go_for_the_room(&mut player.session, &mut adapters.player, prev, pick, pages, &mut runtime.bridge(bridge));
             }
             super::watch_party_follow::FollowEffect::Exit => {
                 plx_base::eventlog::log("watchparty: the room cleared its media; the player on its copy closes");

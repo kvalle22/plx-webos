@@ -69,7 +69,8 @@ pub enum Press {
 type RoomForm = Form<RoomRow, RoomAct, ()>;
 
 pub fn panel_form(view: &PartyView) -> RoomForm {
-    let title = msg::watch_party_title();
+    use plx_ui::plx_look::social::{words as ours, TOGETHER};
+    let title = if TOGETHER { ours::title() } else { msg::watch_party_title() };
     if !view.in_room() {
         let connecting = view.phase == Phase::Connecting;
         let mut section = FormSection::new(title)
@@ -97,7 +98,7 @@ pub fn panel_form(view: &PartyView) -> RoomForm {
         people = people.item(RoomRow::Person(index), RowKind::Button, RoomAct::Person(index), row).inert(!plx_appkit::watch_party::makes_host(view, person));
     }
     if !view.host {
-        people = people.separator().item(RoomRow::Leave, RowKind::Button, RoomAct::Leave, Row::new(msg::watch_party_leave()));
+        people = people.separator().item(RoomRow::Leave, RowKind::Button, RoomAct::Leave, Row::new(if TOGETHER { ours::leave() } else { msg::watch_party_leave() }));
         return Form::new().section(head).section(people);
     }
     let controls = FormSection::new(msg::watch_party_room_section())

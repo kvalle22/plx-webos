@@ -62,6 +62,10 @@ pub(crate) struct Together {
     /// Played to its end: the next title is waited for.
     finished: Option<State>,
     ready_at: i64,
+    /// We made this room, for a title that starts here (ms).
+    hosting: Option<i64>,
+    /// Joined from a list or Home, not from the page that asks for a code: a room that is gone is said in a note.
+    pub(crate) listed: bool,
     todo: Vec<Out>,
     following: Vec<FollowEffect>,
 }
@@ -79,15 +83,63 @@ impl Together {
         let ours = Together {
             room: Room::new(&me.name), me, code: code.to_owned(), generation, conn: 1, link: Link::Connecting, retries: 0, due: now + CONNECT_MS,
             title: None, copy: Copy::None, search: 0, opened: false, attached: false, started: false, at: (0, 0), finished: None, ready_at: 0,
-            todo: Vec::new(), following: Vec::new(),
+            hosting: None, listed: false, todo: Vec::new(), following: Vec::new(),
         };
         adapter.open_kept((generation, 1), url_of(code, &ours.me));
         ours
     }
 
+    /// A room of our own for `rating_key` on the server `machine`, from `resume_ms`: it waits in its lobby until [`Self::start`].
+    pub(crate) fn host_of(machine: &str, rating_key: &str, resume_ms: i64, me: Me, generation: u64, now: i64, adapter: &mut WatchPartyAdapter) -> Together {
+        let code = (100_000 + (adapter.draw() * 900_000.0) as u32).min(999_999).to_string();
+        let mut ours = Self::join(&code, me, generation, now, adapter);
+        ours.hosting = Some(resume_ms);
+        ours.go_on(machine, rating_key, adapter);
+        ours
+    }
+
+    /// The title we keep the time of: ours to play as it is, and its name to be looked up for the others.
+    fn go_on(&mut self, machine: &str, rating_key: &str, adapter: &mut WatchPartyAdapter) {
+        self.copy = Copy::Found { machine: machine.to_owned(), rating_key: rating_key.to_owned(), version: 0 };
+        (self.started, self.at, self.room.unnamed) = (false, (0, 0), true);
+        self.search += 1;
+        adapter.name((self.generation, self.search), machine, rating_key);
+    }
+
+    fn named(&mut self, named: Option<(serde_json::Value, i64)>, now: i64) -> Option<End> {
+        let Some((mut title, first)) = named else {
+            log("the title we play has no name: nobody could follow it");
+            plx_ui::plx_notes::show(plx_ui::plx_look::social::words::failed(), None, None);
+            return Some(End::Failed(Refusal::Other));
+        };
+        if let Copy::Found { version, .. } = &mut self.copy { *version = first }
+        let lobby = !self.opened && self.hosting.is_some();
+        title["pos"] = json!(if lobby { self.hosting.unwrap_or(0) } else { self.at.0 });
+        title["lobby"] = json!(lobby);
+        self.room.name(title, now, &mut self.todo);
+        self.title = self.room.last.clone();
+        None
+    }
+
+    /// The host's Start: our player opens the title, and the others start with its first picture.
+    pub(crate) fn start(&mut self) {
+        if self.lobby() && !self.opened && matches!(self.copy, Copy::Found { .. }) {
+            self.opened = true;
+            self.following.push(FollowEffect::Open);
+        }
+    }
+
+    /// Our own lobby: the title waits for our Start.
+    fn lobby(&self) -> bool { self.room.host && self.in_room() && self.room.last.as_ref().is_some_and(|s| s.lobby) }
+
+    /// A guest in the player: their previous and next are asked of the clock.
+    pub(crate) fn asks(&self) -> bool { self.attached() && !self.room.host }
+    pub(crate) fn ask(&mut self, prev: bool, pick: usize) { if self.asks() { self.room.ask(prev, pick, &mut self.todo) } }
+    pub(crate) fn code(&self) -> &str { &self.code }
+
     pub(crate) fn close(&mut self, adapter: &mut WatchPartyAdapter) { adapter.close((self.generation, self.conn), 1000); }
 
-    pub(crate) fn in_room(&self) -> bool { self.link != Link::Connecting && self.room.last.is_some() }
+    pub(crate) fn in_room(&self) -> bool { (self.link != Link::Connecting || self.conn > 1) && self.room.last.is_some() }
     pub(crate) fn host(&self) -> bool { self.room.host }
     pub(crate) fn attached(&self) -> bool { self.attached && self.in_room() }
     pub(crate) fn take_following(&mut self) -> Vec<FollowEffect> { std::mem::take(&mut self.following) }
@@ -137,9 +189,17 @@ impl Together {
             // the player closed, or went on to a title that isn't the room's
             self.attached = false;
             let ended = self.at.1 > 0 && self.at.0 >= self.at.1 - END_MS;
-            if !ended || self.room.host || file.is_some() { return Some(End::Left) }
-            self.finished = self.title.take();
-            self.copy = Copy::None;
+            match &file {
+                Some(next) if self.room.host => {
+                    log("we went on to another title: the room comes along");
+                    self.go_on(&next.machine, &next.rating_key, adapter);
+                }
+                None if ended && !self.room.host => {
+                    self.finished = self.title.take();
+                    self.copy = Copy::None;
+                }
+                _ => return Some(End::Left),
+            }
         }
         let seen = seen.map(|r| Seen { pos: r.position_ms, paused: r.paused, buffering: r.buffering, started: self.started });
 
@@ -149,7 +209,10 @@ impl Together {
                     if let Some(end) = self.heard(event, seen, now) { return Some(end) }
                 }
                 Arrival::Resolved { key, resolution } if key == (self.generation, self.search) => self.found(resolution),
-                Arrival::Net { .. } | Arrival::Resolved { .. } | Arrival::Got { .. } | Arrival::Probed { .. } | Arrival::Described { .. } => {}
+                Arrival::Named { key, named } if key == (self.generation, self.search) => {
+                    if let Some(end) = self.named(named, now) { return Some(end) }
+                }
+                Arrival::Named { .. } | Arrival::Net { .. } | Arrival::Resolved { .. } | Arrival::Got { .. } | Arrival::Probed { .. } | Arrival::Described { .. } => {}
             }
         }
         match self.link {
@@ -190,7 +253,17 @@ impl Together {
                     log(&format!("{} as {}, {} others", if self.retries > 0 { "back in the room" } else { "in the room" },
                         if self.room.host { "the clock" } else { "a guest" }, self.room.peers.len()));
                     (self.link, self.retries) = (Link::In, 0);
-                    if self.room.last.is_none() { return Some(End::Failed(Refusal::NotFound)) }
+                    // someone else's room under the code we drew: not ours to take over
+                    if self.hosting.is_some() && !self.room.host && self.conn == 1 { return Some(self.unreachable()) }
+                    match &self.room.last {
+                        // the relay kept nothing of what we said while it was away
+                        Some(last) if self.lobby() => self.todo.push(Out::Send(last.word())),
+                        None if self.hosting.is_none() => {
+                            if self.listed { plx_ui::plx_notes::show(plx_ui::plx_look::social::words::no_session(), None, None) }
+                            return Some(End::Failed(Refusal::NotFound));
+                        }
+                        _ => {}
+                    }
                 }
             }
             NetEvent::OpenFailed | NetEvent::Closed(_) => {
@@ -203,10 +276,11 @@ impl Together {
         None
     }
 
-    fn in_room_before(&self) -> bool { self.room.last.is_some() }
+    fn in_room_before(&self) -> bool { (self.link != Link::Connecting && self.room.last.is_some()) || self.conn > 1 }
 
     /// The room's title, against the one we have: find our copy of a new one, open it once the host has started.
     fn look(&mut self, adapter: &mut WatchPartyAdapter) {
+        if self.hosting.is_some() && self.room.host { return } // it plays what we play
         let Some(last) = self.room.last.clone() else { return };
         if self.finished.as_ref().is_some_and(|done| done.same_title(&last)) { return }
         self.finished = None;
@@ -266,6 +340,7 @@ impl Together {
                         continue
                     }
                     Out::Title => { self.look(adapter); continue }
+                    Out::Go { prev, pick } => { if self.attached { self.following.push(FollowEffect::Go { prev, pick }) } continue }
                     Out::Play => PlayerAction::Play,
                     Out::Pause => PlayerAction::Pause,
                     Out::Seek(position_ms) => PlayerAction::Seek { position_ms },
@@ -303,6 +378,7 @@ impl Together {
                 Copy::Looking => Here::Looking,
             },
             attached: self.attached,
+            lobby: self.lobby() && !self.attached,
             ..PartyView::default()
         }
     }

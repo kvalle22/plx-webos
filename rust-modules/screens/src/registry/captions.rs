@@ -242,6 +242,8 @@ pub fn plx_poster_label(item: &plx_data::pms::PmsMovie) -> TileLabel {
     let started = !left.is_empty();
     let sub = [address, left].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
     let sub = if sub.is_empty() && item.year > 0 { item.year.to_string() } else { sub };
+    // a Watch together room says why it is there
+    let sub = if item.rk.starts_with(plx_appkit::watch_party::ROOM_KEY) { item.summary.clone() } else { sub };
     let face = plx_ui::cards::LabelFace { size: plx_ui::plx_look::HOME_TITLE_SIZE, bold: false,
         ink: plx_ui::theme::TEXT_PRIMARY, width: 0.0, offset_x: 0.0, offset_y: 0.0 };
     TileLabel { started, title_face: Some(face), ..TileLabel::from_lines([Some(title.clone()), Some(sub).filter(|s| !s.is_empty())]) }

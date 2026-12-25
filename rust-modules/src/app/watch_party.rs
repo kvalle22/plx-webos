@@ -128,6 +128,8 @@ pub(crate) struct WatchParty {
     /// PlxTizen fork: our room, on our relay ([`super::plx_together`]). While there is one, every door below is its.
     ours: Option<super::plx_together::Together>,
     ours_failure: Option<plx_appkit::watch_party::Failure>,
+    /// The invites and rooms that wait for this profile, and who can be invited ([`super::plx_inbox`]).
+    pub(crate) inbox: super::plx_inbox::Inbox,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,16 +184,42 @@ impl WatchParty {
             following: Vec::new(),
             ours: None,
             ours_failure: None,
+            inbox: Default::default(),
         }
     }
 
     /// PlxTizen fork: into the room `code` on our relay, out of the one we are in.
-    pub(crate) fn join_ours(&mut self, tick: u32, code: &str, me: super::plx_together::Me) {
+    pub(crate) fn join_ours(&mut self, tick: u32, code: &str, me: super::plx_together::Me, listed: bool) {
+        let now = self.new_ours(tick);
+        let mut ours = super::plx_together::Together::join(code, me, self.generation, now, &mut self.adapter);
+        ours.listed = listed;
+        self.ours = Some(ours);
+    }
+
+    /// A room of our own, for a title of one of our servers.
+    pub(crate) fn host_ours(&mut self, tick: u32, machine: &str, rating_key: &str, resume_ms: i64, me: super::plx_together::Me) {
+        let now = self.new_ours(tick);
+        self.ours = Some(super::plx_together::Together::host_of(machine, rating_key, resume_ms, me, self.generation, now, &mut self.adapter));
+    }
+
+    fn new_ours(&mut self, tick: u32) -> i64 {
         self.leave_ours();
         self.ours_failure = None;
+        self.inbox.new_room();
         self.generation += 1;
-        let now = self.clock.at(tick);
-        self.ours = Some(super::plx_together::Together::join(code, me, self.generation, now, &mut self.adapter));
+        self.clock.at(tick)
+    }
+
+    pub(crate) fn start_ours(&mut self) { if let Some(ours) = &mut self.ours { ours.start() } }
+    pub(crate) fn asks_ours(&self) -> bool { self.ours.as_ref().is_some_and(super::plx_together::Together::asks) }
+    pub(crate) fn ask_ours(&mut self, prev: bool, pick: usize) { if let Some(ours) = &mut self.ours { ours.ask(prev, pick) } }
+    pub(crate) fn invite_ours(&mut self, uid: &str, me: &super::plx_together::Me) {
+        if let Some(ours) = &self.ours { self.inbox.invite(uid, ours.code(), me) }
+    }
+
+    /// The inbox, read again when it is time: not while the app is in the background.
+    pub(crate) fn pump_inbox(&mut self, tick: u32, who: Option<super::plx_inbox::Who>) {
+        if !self.suspended { self.inbox.pump(tick, who) }
     }
 
     pub(crate) fn leave_ours(&mut self) {
@@ -283,8 +311,10 @@ impl WatchParty {
 
     pub(crate) fn view(&mut self, tick: u32) -> plx_appkit::watch_party::PartyView {
         if plx_ui::plx_look::social::TOGETHER {
-            let view = self.ours.as_ref().map(super::plx_together::Together::view).unwrap_or_default();
-            return plx_appkit::watch_party::PartyView { offered: true, failure: self.ours_failure, ..view };
+            let mut view = self.ours.as_ref().map(super::plx_together::Together::view).unwrap_or_default();
+            (view.offered, view.failure) = (true, self.ours_failure);
+            self.inbox.show(&mut view);
+            return view;
         }
         let now_ms = self.clock.at(tick);
         let playing = self.attached.as_ref().map(|attached| attached.reference.clone());
@@ -566,6 +596,7 @@ impl WatchParty {
                         self.run_all(inputs);
                     }
                 }
+                Arrival::Named { .. } => {} // a room of ours that is over
                 arrival @ (Arrival::Resolved { .. } | Arrival::Probed { .. } | Arrival::Described { .. }) => {
                     if let Some(input) = self.answered(arrival) {
                         self.run(input);
@@ -870,7 +901,7 @@ impl WatchParty {
                 let request = Request::SetMedia { media, reference, position_ms: self.position_ms.unwrap_or(0).max(0) };
                 Some(PartyInput::Call { at, call: self.calls, request })
             }
-            Arrival::Net { .. } | Arrival::Got { .. } => None,
+            Arrival::Net { .. } | Arrival::Got { .. } | Arrival::Named { .. } => None,
         }
     }
 

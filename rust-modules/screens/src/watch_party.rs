@@ -36,6 +36,10 @@ const MISMATCH_ANSWERS: AlertAnswers = AlertAnswers::new(ALERT_GROUP, ALERT, ALE
 const CODE_FIELD: u32 = 0;
 const CODE_GROUP: GroupId = GroupId(0);
 const PERSON_KEYS: u32 = 100;
+const SESSION_KEYS: u32 = 400;
+const FRIEND_KEYS: u32 = 700;
+/// The rows of a list of rooms or friends: their keys are a byte.
+const MOST: usize = 250;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum RowId {
@@ -50,6 +54,10 @@ pub(crate) enum RowId {
     Control,
     Lock,
     End,
+    // PlxTizen fork: our lobby's Start, a room of the list, someone to invite
+    Start,
+    Session(u8),
+    Friend(u8),
 }
 
 impl FormId for RowId {
@@ -66,6 +74,9 @@ impl FormId for RowId {
             RowId::Lock => 9,
             RowId::End => 10,
             RowId::Person(index) => PERSON_KEYS + u32::from(*index),
+            RowId::Start => 11,
+            RowId::Session(index) => SESSION_KEYS + u32::from(*index),
+            RowId::Friend(index) => FRIEND_KEYS + u32::from(*index),
         })
     }
     fn a11y(&self) -> Option<&'static str> {
@@ -80,7 +91,8 @@ impl FormId for RowId {
             RowId::Control => Some("everyone_controls"),
             RowId::Lock => Some("lock"),
             RowId::End => Some("end"),
-            RowId::Person(_) => None,
+            RowId::Start => Some("start"),
+            RowId::Person(_) | RowId::Session(_) | RowId::Friend(_) => None,
         }
     }
 }
@@ -97,6 +109,9 @@ pub(crate) enum Act {
     Control,
     Lock,
     End,
+    Start,
+    Session(u8),
+    Invite(u8),
 }
 
 pub(crate) fn party_form(view: &PartyView, room_time: &str) -> Form<RowId, Act, SettingsPage> {
@@ -105,7 +120,15 @@ pub(crate) fn party_form(view: &PartyView, room_time: &str) -> Form<RowId, Act, 
     }
     let connecting = view.phase == Phase::Connecting;
     if TOGETHER {
-        return Form::new().section(FormSection::new("").item(RowId::Join, RowKind::Button, Act::Join, Row::new(ours::enter_code()).chevron(true)).inert(connecting));
+        if connecting {
+            return Form::new().section(FormSection::new("").item(RowId::Leave, RowKind::Button, Act::Leave, Row::new(ours::leave()).value(msg::watch_party_connecting())));
+        }
+        let mut rooms = FormSection::new("");
+        for (index, s) in view.sessions.iter().take(MOST).enumerate() {
+            let title = if s.title.is_empty() { s.code.clone() } else { s.title.clone() };
+            rooms = rooms.item(RowId::Session(index as u8), RowKind::Button, Act::Session(index as u8), Row::new(title).detail(plx_appkit::watch_party::why_listed(s)));
+        }
+        return Form::new().section(rooms.item(RowId::Join, RowKind::Button, Act::Join, Row::new(ours::enter_code()).chevron(true)));
     }
     Form::new().section(
         FormSection::new(msg::watch_party_room_section())
@@ -143,7 +166,14 @@ pub(crate) fn join_refusal(refusal: Refusal) -> &'static str {
 }
 
 pub(crate) fn sentence(view: &PartyView) -> &'static str {
-    if TOGETHER { return if view.in_room() { ours::room_copy() } else { ours::copy() } }
+    if TOGETHER {
+        return match (view.in_room(), view.lobby, view.sessions.is_empty()) {
+            (true, true, _) => ours::lobby_copy(),
+            (true, false, _) => ours::room_copy(),
+            (false, _, false) => ours::list_copy(),
+            (false, _, true) => ours::copy(),
+        };
+    }
     match view.failure {
         Some(Failure { asked: Asked::Create, refusal }) if !view.in_room() => create_refusal(refusal),
         Some(_) | None if view.phase == Phase::Connecting => msg::watch_party_connecting(),
@@ -167,12 +197,12 @@ pub(crate) fn row_sentence(view: &PartyView, id: Option<RowId>) -> Option<String
         RowId::Lock => Some(msg::watch_party_lock_sentence().to_owned()),
         RowId::Leave if view.in_room() => Some(msg::watch_party_leave_sentence().to_owned()),
         RowId::End => Some(msg::watch_party_end_sentence().to_owned()),
-        RowId::Create | RowId::Join | RowId::Leave | RowId::Media | RowId::Mismatch | RowId::SearchAgain => None,
+        RowId::Create | RowId::Join | RowId::Leave | RowId::Media | RowId::Mismatch | RowId::SearchAgain | RowId::Start | RowId::Session(_) | RowId::Friend(_) => None,
     }
 }
 
 pub(crate) fn sentences(view: &PartyView) -> Vec<String> {
-    if TOGETHER { return vec![ours::copy().to_owned(), ours::room_copy().to_owned()] }
+    if TOGETHER { return [ours::copy(), ours::room_copy(), ours::lobby_copy(), ours::list_copy()].map(str::to_owned).into() }
     if !view.in_room() {
         return [
             msg::watch_party_copy(),
@@ -207,6 +237,9 @@ pub(crate) fn request_of(act: Act, view: &PartyView) -> Option<WatchPartyReq> {
         Act::SearchAgain => WatchPartyReq::SearchAgain,
         Act::Control => WatchPartyReq::EveryoneControls(!view.everyone_controls),
         Act::Lock => WatchPartyReq::Lock(!view.locked),
+        Act::Start => WatchPartyReq::Start,
+        Act::Session(index) => WatchPartyReq::Rejoin { code: view.sessions.get(usize::from(index))?.code.clone() },
+        Act::Invite(index) => WatchPartyReq::Invite { uid: view.friends.as_ref()?.get(usize::from(index))?.uid.clone() },
         Act::Join | Act::Watch | Act::Mismatch | Act::MakeHost(_) => return None,
     })
 }
@@ -400,7 +433,7 @@ impl PartyPage {
                 let peer = person.peer.clone();
                 self.ask(Ask::MakeHost(peer), fx);
             }
-            Act::Create | Act::Leave | Act::End | Act::SearchAgain | Act::Control | Act::Lock => {
+            Act::Create | Act::Leave | Act::End | Act::SearchAgain | Act::Control | Act::Lock | Act::Start | Act::Session(_) | Act::Invite(_) => {
                 if let Some(request) = request_of(act, &self.view) {
                     fx.push(Fx::App(AppFx::WatchParty(request)));
                 }
