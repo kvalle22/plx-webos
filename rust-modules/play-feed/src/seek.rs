@@ -53,6 +53,29 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 /// pump names it without naming this crate; the static below stores it as a byte.
 pub use plx_playback_contract::feed::SeekMode;
 
+/// PlxTizen fork: the furthest a keyframe may stand before the target for [`EXACT_SEEK`](plx_playback_contract::feed::EXACT_SEEK):
+/// everything between is decoded before the first picture.
+const EXACT_MAX_NS: i64 = 12_000_000_000;
+/// An exact landing whose lanes haven't filled past the target by then starts as an ordinary one does.
+const EXACT_WAIT_MS: i64 = 3_000;
+/// The landing keyframe (ns, -1 for none) of an exact landing that hasn't started, and since when it waits.
+static EXACT_KEYFRAME: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+static EXACT_SINCE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Where the segment of a landing on `keyframe` starts, for a seek to `target`.
+pub fn exact_start(keyframe: i64, target: i64, now_ms: i64) -> i64 {
+    let exact = plx_playback_contract::feed::EXACT_SEEK.load(Relaxed) && target > keyframe && target - keyframe <= EXACT_MAX_NS;
+    EXACT_KEYFRAME.store(if exact { keyframe } else { -1 }, Relaxed);
+    EXACT_SINCE.store(now_ms, Relaxed);
+    if exact { target } else { keyframe }
+}
+
+/// The base an exact landing primes from, once it has waited too long: its keyframe, and only once.
+pub fn exact_gave_up(now_ms: i64) -> Option<i64> {
+    let keyframe = EXACT_KEYFRAME.load(Relaxed);
+    (keyframe >= 0 && now_ms - EXACT_SINCE.load(Relaxed) > EXACT_WAIT_MS).then(|| { EXACT_KEYFRAME.store(-1, Relaxed); keyframe })
+}
+
 const fn seek_mode_to_u8(mode: SeekMode) -> u8 {
     match mode {
         SeekMode::Segment => 0,
@@ -219,6 +242,21 @@ fn dev_seek_mode() -> Option<SeekMode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exact_seek_starts_on_its_target_and_gives_up_once() {
+        let _serial = plx_base::testlock::serial();
+        let on = &plx_playback_contract::feed::EXACT_SEEK;
+        const S: i64 = 1_000_000_000;
+        assert_eq!(exact_start(94 * S, 100 * S, 0), 94 * S, "off: the keyframe, as ever");
+        assert_eq!(exact_gave_up(60_000), None);
+        on.store(true, Relaxed);
+        assert_eq!(exact_start(94 * S, 100 * S, 1_000), 100 * S);
+        assert_eq!((exact_gave_up(4_000), exact_gave_up(4_001), exact_gave_up(9_000)), (None, Some(94 * S), None));
+        assert_eq!(exact_start(80 * S, 100 * S, 0), 80 * S, "too much to decode unseen");
+        assert_eq!(exact_start(101 * S, 100 * S, 0), 101 * S, "a keyframe past the target");
+        on.store(false, Relaxed);
+    }
     use plx_os::tv::sink::VP_NONE;
 
     /// The mode a set on release `major` (old-ABI Feed when `cow`) gets from a window of kind

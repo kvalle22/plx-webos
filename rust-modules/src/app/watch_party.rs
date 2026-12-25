@@ -223,6 +223,7 @@ impl WatchParty {
     }
 
     pub(crate) fn leave_ours(&mut self) {
+        plx_playback_contract::feed::EXACT_SEEK.store(false, std::sync::atomic::Ordering::Relaxed);
         if let Some(mut ours) = self.ours.take() { ours.close(&mut self.adapter) }
     }
 
@@ -235,6 +236,7 @@ impl WatchParty {
         let Some(ours) = self.ours.as_mut().filter(|_| !self.suspended) else { return };
         let end = ours.pump(now, &mut self.adapter, player);
         self.following.extend(ours.take_following());
+        plx_playback_contract::feed::EXACT_SEEK.store(ours.attached(), std::sync::atomic::Ordering::Relaxed);
         if let Some(end) = end {
             plx_base::eventlog::log(&format!("together: out of the room ({end:?})"));
             if let super::plx_together::End::Failed(refusal) = end { self.ours_failure = Some(super::plx_together::failure(refusal)) }

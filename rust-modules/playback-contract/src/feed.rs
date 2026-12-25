@@ -195,6 +195,11 @@ pub struct DvWithdrawal {
     pub in_place: bool,
 }
 
+/// PlxTizen fork: an in-place seek lands on the target itself, not on the keyframe before it (LG's public `Seek` starts the segment
+/// at the millis it is given; what is fed before that is decoded and not shown). On while a Watch together room plays, where several
+/// seconds early is several seconds apart.
+pub static EXACT_SEEK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The Dolby Vision a video stream carries in its own bitstream when its container has no
 /// configuration record (a remux that dropped it): the profile the stream's RPUs describe and the
 /// base layer's compatibility id, inferred from the stream's transfer. The demuxer reports it once

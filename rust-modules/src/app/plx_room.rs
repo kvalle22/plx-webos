@@ -9,8 +9,19 @@ const TICK_MS: i64 = 5_000;
 /// After our own press, a tick already on its way mustn't undo it.
 const LOCAL_GRACE_MS: i64 = 4_000;
 /// After a start or a seek the stream settles before drift is judged.
-const SETTLE_MS: i64 = 15_000;
-/// Drift past this on two ticks in a row is a seek. A speed change reloads the stream on LG, so there is no catching up
+const SETTLE_MS: i64 = 6_000;
+/// Drift past this on two ticks in a row is a seek while our seeks land where they are sent ([`Room::exact`]).
+const FINE_DRIFT_MS: i64 = 1_500;
+/// How long our player takes to land, until it has been measured, and at most.
+const LEAD_MS: i64 = 1_200;
+const LEAD_MAX_MS: i64 = 6_000;
+/// So many small corrections in a row that didn't get us there: seeks aren't exact here, and the coarse rule stands.
+const FINE_TRIES: u32 = 2;
+/// The clock landed this far from where the others are: it says where it really is.
+const RESAY_MS: i64 = 2_000;
+/// ... once its player has shown it for so long.
+const LANDED_MS: i64 = 1_000;
+/// Drift past this on two ticks in a row is a seek, whatever our seeks are like. A speed change reloads the stream on LG, so there is no catching up
 /// a little faster as Windows does: like the Samsung TV, it lives with less.
 const SEEK_DRIFT_MS: i64 = 8_000;
 /// Paused is the cheap moment to line up.
@@ -86,6 +97,8 @@ pub(crate) struct Seen {
     pub buffering: bool,
     /// It has shown a picture of this title.
     pub started: bool,
+    /// No seek or reload is on its way: `pos` is what is on the screen.
+    pub landed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -135,10 +148,20 @@ pub(crate) struct Room {
     settle_until: i64,
     strikes: u32,
     next_tick: i64,
+    /// Our seeks don't land where they are sent (learned): only [`SEEK_DRIFT_MS`] is worth one.
+    coarse: bool,
+    fine_tries: u32,
+    /// How far ahead of the clock our last seek was aimed, for the time it takes to land.
+    aimed: Option<i64>,
+    /// We keep the time and seeked or changed the speed: where the others think we are, from when.
+    said: Option<(i64, i64)>,
+    landed_since: Option<i64>,
+    /// The speed at the last [`Self::step`].
+    rate_was: f64,
 }
 
 impl Room {
-    pub(crate) fn new(me: &str) -> Room { Room { me: me.to_owned(), rate: NORMAL, ..Room::default() } }
+    pub(crate) fn new(me: &str) -> Room { Room { me: me.to_owned(), rate: NORMAL, rate_was: NORMAL, ..Room::default() } }
 
     /// Where the room is now: the clock's last word, carried on while it plays.
     pub(crate) fn position(&self, now: i64) -> Option<i64> {
@@ -159,6 +182,7 @@ impl Room {
     fn say_caps(&self, out: &mut Vec<Out>) { out.push(Out::Send(json!({ "type": "caps", "speed": true }))); }
 
     fn set_rate(&mut self, rate: f64, why: Option<&str>, out: &mut Vec<Out>) {
+        self.fine_tries = 0;
         self.rate = rate;
         let mut said = json!({ "type": "speed", "rate": rate });
         if let Some(why) = why { said["why"] = json!(why); }
@@ -191,7 +215,7 @@ impl Room {
         let (kind, pos, note) = match press {
             Press::Play => { self.settle_until = now + SETTLE_MS; self.wait_paused = false; ("play", seen.pos, words::resumed(&me)) }
             Press::Pause => { self.wait_paused = false; ("pause", seen.pos, words::paused(&me)) }
-            Press::Seek(to) => { self.settle_until = now + SETTLE_MS; ("seek", to, words::skipped(&me, to, to > seen.pos)) }
+            Press::Seek(to) => { self.settle_until = now + SETTLE_MS; self.said = self.host.then_some((to, now)); ("seek", to, words::skipped(&me, to, to > seen.pos)) }
         };
         out.push(Out::Send(json!({ "type": kind, "pos": pos })));
         out.push(Out::Note(Some(me), note));
@@ -273,7 +297,7 @@ impl Room {
                     "pause" => if !seen.paused {
                         out.push(Out::Pause);
                         out.push(Out::Note(Some(from.clone()), words::paused(&from)));
-                        if (pos - seen.pos).abs() > LINE_UP_MS { out.push(Out::Seek(pos)) }
+                        self.line_up(pos, seen.pos, out);
                     },
                     "play" => if seen.paused {
                         out.push(Out::Play);
@@ -284,6 +308,7 @@ impl Room {
                     _ => {
                         out.push(Out::Seek(pos));
                         self.settle_until = now + SETTLE_MS;
+                        (self.aimed, self.fine_tries, self.said) = (Some(0), 0, self.host.then_some((pos, now)));
                         out.push(Out::Note(Some(from.clone()), words::skipped(&from, pos, pos > seen.pos)));
                     }
                 }
@@ -309,24 +334,56 @@ impl Room {
         match (state.playing, seen.paused) {
             (false, false) => {
                 out.push(Out::Pause);
-                if drift.abs() > LINE_UP_MS { out.push(Out::Seek(state.pos)) }
+                self.line_up(state.pos, seen.pos, out);
             }
             (true, true) => {
                 out.push(Out::Play);
                 self.settle_until = now + SETTLE_MS;
                 self.strikes = 0;
             }
-            (true, false) if seen.buffering || now < self.settle_until || drift.abs() <= SEEK_DRIFT_MS => self.strikes = 0,
+            (true, false) if seen.buffering || now < self.settle_until => self.strikes = 0,
+            (true, false) if drift.abs() <= FINE_DRIFT_MS => (self.strikes, self.fine_tries) = (0, 0),
             (true, false) => {
                 self.strikes += 1;
                 if self.strikes >= 2 {
                     self.strikes = 0;
+                    if drift.abs() <= SEEK_DRIFT_MS {
+                        // a changed speed reloads the stream, which lands on a keyframe
+                        if self.coarse || self.rate != NORMAL { return }
+                        if self.fine_tries >= FINE_TRIES {
+                            plx_base::eventlog::log("together: small corrections don't land here: leaving it at that");
+                            self.coarse = true;
+                            return;
+                        }
+                        self.fine_tries += 1;
+                    }
+                    // what our last seek missed by is what the landing takes
+                    let lead = self.aimed.map_or(LEAD_MS, |aimed| (aimed + drift).clamp(0, LEAD_MAX_MS));
+                    self.aimed = Some(lead);
                     self.settle_until = now + SETTLE_MS;
-                    out.push(Out::Seek(state.pos));
+                    out.push(Out::Seek(state.pos + (lead as f64 * self.rate) as i64));
                 }
             }
             (false, true) => {}
         }
+    }
+
+    /// Paused is the cheap moment to line up, unless our seeks would land further off.
+    fn line_up(&self, to: i64, from: i64, out: &mut Vec<Out>) {
+        let off = (to - from).abs();
+        if off > SEEK_DRIFT_MS || (off > LINE_UP_MS && !self.coarse && self.rate == NORMAL) { out.push(Out::Seek(to)) }
+    }
+
+    /// We keep the time and our player landed elsewhere than the others were told: they hear where it is.
+    fn resay(&mut self, seen: Seen, now: i64, out: &mut Vec<Out>) {
+        if !seen.landed || seen.buffering { self.landed_since = None; return }
+        let since = *self.landed_since.get_or_insert(now);
+        let Some((pos, at)) = self.said.filter(|(_, at)| now - since.max(*at) >= LANDED_MS) else { return };
+        self.said = None;
+        if !self.host || seen.paused { return }
+        let off = seen.pos - (pos + ((now - at) as f64 * self.rate) as i64);
+        plx_base::eventlog::log(&format!("together: landed {off} ms from where the others are"));
+        if off.abs() > RESAY_MS { out.push(Out::Send(json!({ "type": "seek", "pos": seen.pos }))) }
     }
 
     /// Someone buffers: pause until everyone who did has caught up.
@@ -369,6 +426,11 @@ impl Room {
             self.buffering_since = None;
             return;
         };
+        if std::mem::replace(&mut self.rate_was, self.rate) != self.rate {
+            // the stream reloads for it, and may land elsewhere
+            (self.said, self.aimed, self.settle_until) = (self.host.then_some((seen.pos, now)), None, now + SETTLE_MS);
+        }
+        self.resay(seen, now, out);
         if seen.buffering && (!seen.paused || self.wait_sent) {
             let since = *self.buffering_since.get_or_insert(now);
             if !self.wait_sent && now - since >= WAIT_AFTER_MS { self.say_wait(true, seen.pos, now, out) }
@@ -420,6 +482,7 @@ impl Room {
         }
         self.settle_until = now + SETTLE_MS;
         (self.strikes, self.wait_sent, self.wait_paused, self.buffering_since, self.last_local) = (0, false, false, None, None);
+        (self.coarse, self.fine_tries, self.aimed, self.said, self.landed_since) = (false, 0, None, None, None);
         self.next_tick = now;
     }
 }
@@ -445,7 +508,7 @@ pub(crate) mod words {
     pub fn waiting_for(name: &str) -> String { say(name, "Waiting for {name}…", "Esperando a {name}…") }
     pub fn caught_up(name: &str) -> String { say(name, "{name} caught up", "{name} ya se puso al día") }
     pub fn set_speed(name: &str, rate: f64) -> String {
-        let speed = plx_media::player::rate_name((rate * 1000.0).round() as i32);
+        let speed = if rate == 1.0 { plx_os::i18n::msg::widgets_speed_normal().to_owned() } else { plx_media::player::rate_name((rate * 1000.0).round() as i32) };
         say(name, "{name} set the speed to {speed}", "{name} puso la velocidad en {speed}").replace("{speed}", &speed)
     }
     pub fn back_to_normal(name: &str) -> String {

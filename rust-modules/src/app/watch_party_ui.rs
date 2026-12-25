@@ -165,7 +165,7 @@ fn follow_room(app: &mut super::App, following: Vec<super::watch_party_follow::F
     for effect in following {
         let super::App {
             runtime, bridge, pages, player, adapters, menu_play_await, repause_at, refresh_hubs, ptr, rec, boot_initial,
-            theme_music, ..
+            theme_music, extension, pending_extension_play, ..
         } = &mut *app;
         match effect {
             super::watch_party_follow::FollowEffect::Open => {
@@ -184,6 +184,8 @@ fn follow_room(app: &mut super::App, following: Vec<super::watch_party_follow::F
                 watch_with_room(pages, &mut runtime.bridge(bridge), &mut resources, now);
             }
             super::watch_party_follow::FollowEffect::Go { prev, pick } => {
+                // a play from here is admitted as one from a press is
+                let _gate = super::run::ExtensionGateGuard::enter(&mut **extension, pending_extension_play);
                 super::playback::go_for_the_room(&mut player.session, &mut adapters.player, prev, pick, pages, &mut runtime.bridge(bridge));
             }
             super::watch_party_follow::FollowEffect::Exit => {

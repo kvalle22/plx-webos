@@ -516,13 +516,15 @@ fn ours_alone(page: MorePage) -> bool {
 
 /// **PlxTizen fork: our ⋯ menu** (`src/ui/player.ts`): Stats for nerds, then every quality on the same page, Original saying
 /// how it plays. Speed has a button of its own, the chapters are under Info.
-fn our_root(ps: &plx_media::route::PlaybackSession, rows: &[Action], current: plx_media::route::Quality) -> MoreForm {
+fn our_root(ps: &plx_media::route::PlaybackSession, rows: &[Action], current: plx_media::route::Quality, room: Option<&str>) -> MoreForm {
     use plx_media::route::{PlayingQuality, Quality};
     use plx_ui::plx_look::{player, title};
     let options = rows.iter().copied().filter(|a| !matches!(a, Action::SetQuality(_))).fold(
         FormSection::new(plx_os::i18n::msg::widgets_menu_options()),
         |sec, a| sec.item(MoreRow::Act(a), RowKind::Button, a, row_for(ps, a)),
-    );
+    )
+    .item_if(room.is_some(), MoreRow::Act(Action::OpenWatchParty), RowKind::Button, Action::OpenWatchParty,
+        Row::new(label(Action::OpenWatchParty).into_owned()).value(room.unwrap_or_default().to_owned()).chevron(true));
     let quality = rows.iter().copied().filter(|a| matches!(a, Action::SetQuality(_))).fold(
         FormSection::new(plx_os::i18n::msg::widgets_menu_quality()),
         |sec, a| {
@@ -558,7 +560,7 @@ impl MoreCore {
                 Page::root(speed_form(ps, self.speed, &self.speeds, &MorePage::Speed.title()))
                     .initial(Some(MoreRow::Act(Action::SetSpeed(self.speed)))),
             ),
-            None if self.ours => Some(Page::root(our_root(ps, &self.rows, self.current))),
+            None if self.ours => Some(Page::root(our_root(ps, &self.rows, self.current, self.room.as_deref()))),
             None => Some(Page::root(root_form(ps, &self.rows, self.forced, self.current, self.speed, &self.speeds, &self.folded, self.room.as_deref()))),
             Some(MorePage::Quality) => quality_offered(&self.rows, self.forced).then(|| {
                 Page::new(quality_form(ps, &self.rows, self.current), MorePage::Quality.title())

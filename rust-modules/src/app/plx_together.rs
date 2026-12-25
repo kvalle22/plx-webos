@@ -175,7 +175,9 @@ impl Together {
 
     pub(crate) fn pump(&mut self, now: i64, adapter: &mut WatchPartyAdapter, player: &mut impl PlayerPort) -> Option<End> {
         let file = player.file();
-        let seen = file.as_ref().is_some_and(|f| self.is_ours(f)).then(|| player.observe().reads);
+        let seen = file.as_ref().is_some_and(|f| self.is_ours(f)).then(|| player.observe());
+        let landed = seen.as_ref().is_some_and(|o| o.progress.settled);
+        let seen = seen.map(|o| o.reads);
         if let Some(reads) = &seen {
             self.attached = true;
             self.at = (reads.position_ms, reads.duration_ms.unwrap_or(self.at.1));
@@ -201,7 +203,7 @@ impl Together {
                 _ => return Some(End::Left),
             }
         }
-        let seen = seen.map(|r| Seen { pos: r.position_ms, paused: r.paused, buffering: r.buffering, started: self.started });
+        let seen = seen.map(|r| Seen { pos: r.position_ms, paused: r.paused, buffering: r.buffering, started: self.started, landed });
 
         while let Some(arrival) = adapter.poll() {
             match arrival {

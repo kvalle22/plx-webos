@@ -1,6 +1,6 @@
 use super::*;
 
-const PLAYING: Seen = Seen { pos: 60_000, paused: false, buffering: false, started: true };
+const PLAYING: Seen = Seen { pos: 60_000, paused: false, buffering: false, started: true, landed: true };
 
 /// The messages are as `together.ts` and `worker.js` write them.
 fn state(pos: i64, playing: bool, extra: &str) -> String {
@@ -66,14 +66,54 @@ fn our_presses_are_said_and_a_tick_on_its_way_does_not_undo_them() {
 fn only_a_lasting_gap_is_seeked_away_once_the_stream_has_settled() {
     let mut room = guest();
     let far = |room: &mut Room, now| acts(hear(room, &state(80_000, true, ""), Some(PLAYING), now));
-    assert_eq!(far(&mut room, 10_000), [], "still settling");
-    assert_eq!(far(&mut room, 20_000), [], "once can be a hiccup");
-    assert_eq!(far(&mut room, 25_000), [Out::Seek(80_000)]);
-    assert_eq!(far(&mut room, 30_000), [], "and it settles again");
+    assert_eq!(far(&mut room, 5_000), [], "still settling");
+    assert_eq!(far(&mut room, 10_000), [], "once can be a hiccup");
+    assert_eq!(far(&mut room, 15_000), [Out::Seek(81_200)], "ahead, for the time it takes to land");
+    assert_eq!(far(&mut room, 20_000), [], "and it settles again");
     let mut near = guest();
-    for now in [20_000, 25_000, 30_000] {
-        assert_eq!(acts(hear(&mut near, &state(67_000, true, ""), Some(PLAYING), now)), [], "seven seconds are lived with");
+    for now in [10_000, 15_000, 20_000] {
+        assert_eq!(acts(hear(&mut near, &state(61_400, true, ""), Some(PLAYING), now)), [], "a second is lived with");
     }
+}
+
+#[test]
+fn small_gaps_are_closed_where_seeks_land_and_left_where_they_do_not() {
+    let mut room = guest();
+    let at = |room: &mut Room, clock: i64, now| acts(hear(room, &state(clock, true, ""), Some(PLAYING), now));
+    assert_eq!((at(&mut room, 64_000, 10_000), at(&mut room, 64_000, 15_000)), (vec![], vec![Out::Seek(65_200)]));
+    assert_eq!((at(&mut room, 62_000, 25_000), at(&mut room, 62_000, 30_000)), (vec![], vec![Out::Seek(65_200)]), "two seconds short: aimed that much further");
+    assert_eq!((at(&mut room, 60_300, 40_000), at(&mut room, 60_300, 45_000)), (vec![], vec![]), "there");
+    let mut early = guest(); // every seek lands on the keyframe before
+    let mut seeks = 0;
+    for now in (10_000..200_000).step_by(5_000) { seeks += at(&mut early, 65_000, now).len() }
+    assert_eq!(seeks, 2, "it gives up");
+    assert_eq!(acts(hear(&mut early, r#"{"type":"pause","pos":64000,"from":"Ana"}"#, Some(PLAYING), 210_000)), [Out::Pause], "nor does it line up");
+    assert_eq!((at(&mut early, 80_000, 220_000).len(), at(&mut early, 80_000, 225_000).len()), (0, 1), "a large gap still is one");
+}
+
+#[test]
+fn the_clock_says_where_it_landed_when_it_is_elsewhere() {
+    let mut room = guest();
+    hear(&mut room, r#"{"type":"you-host"}"#, Some(PLAYING), 20_000);
+    let step = |room: &mut Room, seen, now| { let mut out = Vec::new(); room.step(Some(seen), now, &mut out); sent(&out, "seek").map(|v| v["pos"].as_i64().unwrap()) };
+    let mut out = Vec::new();
+    room.press(Press::Seek(100_000), PLAYING, 21_000, &mut out);
+    let away = Seen { pos: 100_000, landed: false, ..PLAYING };
+    assert_eq!(step(&mut room, away, 21_100), None);
+    let early = Seen { pos: 94_000, ..PLAYING };
+    assert_eq!(step(&mut room, early, 22_000), None, "just landed");
+    assert_eq!(step(&mut room, Seen { pos: 95_000, ..PLAYING }, 23_000), Some(95_000));
+    assert_eq!(step(&mut room, early, 25_000), None, "said once");
+    room.press(Press::Seek(200_000), PLAYING, 30_000, &mut out);
+    assert_eq!(step(&mut room, Seen { pos: 200_000, landed: false, ..PLAYING }, 30_100), None);
+    assert_eq!(step(&mut room, Seen { pos: 200_000, ..PLAYING }, 31_000), None);
+    assert_eq!(step(&mut room, Seen { pos: 201_000, ..PLAYING }, 32_000), None, "near enough");
+    // a new speed reloads the stream
+    room.rate = 1.25;
+    assert_eq!(step(&mut room, Seen { pos: 210_000, ..PLAYING }, 40_000), None);
+    assert_eq!(step(&mut room, Seen { pos: 206_000, landed: false, ..PLAYING }, 40_500), None);
+    assert_eq!(step(&mut room, Seen { pos: 206_000, ..PLAYING }, 41_500), None);
+    assert_eq!(step(&mut room, Seen { pos: 207_300, ..PLAYING }, 42_600), Some(207_300));
 }
 
 #[test]

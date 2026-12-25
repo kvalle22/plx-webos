@@ -1327,6 +1327,12 @@ pub fn try_prime(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks
     let Some(prime_kind) = shared.hls_prime_kind() else {
         return;
     };
+    if let Some(keyframe) = crate::seek::exact_gave_up(i64::from(crate::shared::vclock_ms())) {
+        if eng.max_fed_video_pts < eng.seek_base_pts + PRIME_NS {
+            plx_base::eventlog::log("seek: the exact landing waits too long: it starts with what is there");
+            eng.seek_base_pts = keyframe;
+        }
+    }
     // If the clock is already held, do not restart it in the middle of an exploratory transaction.
     // The transaction's own deadline is consuming its discretionary B-max(R,D) budget; starting
     // the playhead too would spend that balance a second time. This marker never pauses a running
@@ -1655,6 +1661,7 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: 
         if eng.rebase_pending {
             if es == 1 && key != 0 {
                 let completing_in_place_seek = eng.flushed;
+                let mut start = pts; // where the timeline starts: this keyframe, or an exact seek's target past it
                 let mut segment_installed = false;
                 // In-place seek: drop a keyframe that landed well AHEAD of the target — it's a stale
                 // frame from the pre-flush read position (the reopen+av_seek hasn't taken effect yet),
@@ -1697,7 +1704,8 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: 
                     // not fed yet, so Seek cannot race a Feed. Never a negative millis: Seek
                     // refuses it, and a negative PTS is unparseable by Feed.
                     shared.pts_shift.store(0, Ordering::Relaxed);
-                    let ms = to_sink_ns(pts.max(0), shared) / 1_000_000;
+                    start = crate::seek::exact_start(pts, shared.seek_target_ns.load(Ordering::Relaxed), i64::from(crate::shared::vclock_ms()));
+                    let ms = to_sink_ns(start.max(0), shared) / 1_000_000;
                     let rv = unsafe { (hooks.sink)().seek(mt, ms) };
                     plx_base::eventlog::log(&format!("in-place seek(native): Seek({ms}) rv={rv}"));
                     if rv == 0 {
@@ -1783,7 +1791,7 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: 
                     shared.pts_shift.store(-pts, Ordering::Relaxed);
                 }
                 eng.rebase_pending = false; // releases the AUDIO lane (which holds until this clears)
-                eng.seek_base_pts = pts + shared.pts_shift.load(Ordering::Relaxed); // fed-pts base
+                eng.seek_base_pts = start + shared.pts_shift.load(Ordering::Relaxed); // fed-pts base
                                                                                     // Installing a SEGMENT is not acceptance of the AU which establishes it. Keep
                                                                                     // callbacks fenced across BufferFull/error and arm only below, after this exact
                                                                                     // retained keyframe has returned `O` from sf_feed.
