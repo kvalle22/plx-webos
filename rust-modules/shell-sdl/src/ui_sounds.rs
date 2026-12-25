@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use crate::audio::{BYTES_PER_FRAME, CHANNELS, SAMPLE_RATE};
 use crate::sys::{self, SDL_AudioSpec, AUDIO_S16LSB, SDL_INIT_AUDIO};
-use crate::SdlFlavor;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sound { Click, Join, Leave }
@@ -76,36 +75,45 @@ fn open(voices: &'static Voices) -> u32 {
     }
 }
 
-fn run(flavor: SdlFlavor, line: Receiver<Sound>) {
-    // The driver comes up once, here, and stays: the theme music then finds it up and leaves it up (`audio::SubsystemTeardown::Preexisting`).
-    let up = unsafe {
-        !sys::SDL_GetCurrentAudioDriver().is_null()
-            || (matches!(flavor, SdlFlavor::Lg) && sys::SDL_AudioInit(c"pulseaudio".as_ptr()) == 0)
-            || sys::SDL_InitSubSystem(SDL_INIT_AUDIO) == 0
-    };
-    plx_base::eventlog::log(&format!("ui-sounds: driver {}", if up { "up" } else { "down" }));
-    if !up { return plx_base::eventlog::log("ui-sounds: no audio driver") }
+/// SDL's audio, up the standard way: on LG's SDL a driver brought up by name (`SDL_AudioInit`) opens no device (55UR7300PSA, 2026-12-25).
+fn bring_up() -> bool {
+    unsafe { !sys::SDL_GetCurrentAudioDriver().is_null() || sys::SDL_InitSubSystem(SDL_INIT_AUDIO) == 0 }
+}
+
+fn why() -> String {
+    // SAFETY: SDL answers a string of this thread, never null
+    unsafe { std::ffi::CStr::from_ptr(sys::SDL_GetError()) }.to_string_lossy().into_owned()
+}
+
+fn run(line: Receiver<Sound>) {
+    // It comes up once, here, and stays: the theme music then finds it up and leaves it up (`audio::SubsystemTeardown::Preexisting`).
+    let up = bring_up();
+    plx_base::eventlog::log(&format!("ui-sounds: driver {}", if up { "up".to_owned() } else { why() }));
+    if !up { return }
     let made = [Sound::Click, Sound::Join, Sound::Leave].map(|s| Arc::<[i16]>::from(made(s)));
     let voices: &'static Voices = Box::leak(Box::default());
-    let mut dev = 0;
+    let (mut dev, mut retried, mut told) = (0, false, false);
     loop {
-        match line.recv_timeout(QUIET) {
+        let sound = if dev == 0 { line.recv().map_err(|_| RecvTimeoutError::Disconnected) } else { line.recv_timeout(QUIET) };
+        match sound {
             Ok(sound) => {
                 voices.lock().unwrap_or_else(|e| e.into_inner()).push((Arc::clone(&made[sound as usize]), 0));
-                if dev == 0 {
-                    dev = open(voices);
-                    plx_base::eventlog::log(if dev == 0 { "ui-sounds: the device did not open" } else { "ui-sounds: open" });
-                    if dev == 0 { voices.lock().unwrap_or_else(|e| e.into_inner()).clear() }
+                if dev != 0 { continue }
+                dev = open(voices);
+                if dev == 0 && !std::mem::replace(&mut retried, true) {
+                    // someone else brought the driver up in a way that opens nothing: once more from the start
+                    plx_base::eventlog::log(&format!("ui-sounds: no device ({}), the driver again", why()));
+                    unsafe { sys::SDL_AudioQuit() };
+                    if bring_up() { dev = open(voices) }
                 }
+                if !std::mem::replace(&mut told, true) {
+                    plx_base::eventlog::log(&if dev == 0 { format!("ui-sounds: no device: {}", why()) } else { "ui-sounds: open".to_owned() });
+                }
+                if dev == 0 { voices.lock().unwrap_or_else(|e| e.into_inner()).clear() }
             }
             Err(ended) => {
                 if dev != 0 { unsafe { sys::SDL_CloseAudioDevice(std::mem::take(&mut dev)) } }
                 if ended == RecvTimeoutError::Disconnected { return }
-                // nothing to do until the next sound
-                let Ok(sound) = line.recv() else { return };
-                voices.lock().unwrap_or_else(|e| e.into_inner()).push((Arc::clone(&made[sound as usize]), 0));
-                dev = open(voices);
-                if dev == 0 { voices.lock().unwrap_or_else(|e| e.into_inner()).clear() }
             }
         }
     }
@@ -114,9 +122,9 @@ fn run(flavor: SdlFlavor, line: Receiver<Sound>) {
 static LINE: OnceLock<Sender<Sound>> = OnceLock::new();
 
 /// Once, at launch, where SDL plays sound. Before it, and where it is never called, [`play`] does nothing.
-pub fn start(flavor: SdlFlavor) {
+pub fn start() {
     let (line, sounds) = std::sync::mpsc::channel();
-    if plx_base::task::spawn("ui-sounds", move || run(flavor, sounds)).is_some() { let _ = LINE.set(line); }
+    if plx_base::task::spawn("ui-sounds", move || run(sounds)).is_some() { let _ = LINE.set(line); }
 }
 
 pub fn play(sound: Sound) {

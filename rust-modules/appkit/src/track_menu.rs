@@ -2563,6 +2563,8 @@ pub(crate) fn search_form_of(s: &plx_data::subsearch::SubSearchSnapshot, listed:
         }
         if let Some(state) = state {
             row = row.value(state);
+        } else if plx_ui::plx_look::player::HUD && h.score > 0 {
+            row = row.value(plx_os::i18n::current().number(h.score)); // what the list is sorted by, highest first
         }
         results = results.item(TrackRow::SearchHit(i), RowKind::Button, (), row).disabled(busy);
     }
@@ -7530,7 +7532,7 @@ mod motion_tests {
             row.value.clone().unwrap_or_default()
         };
         assert_eq!(value_of(&menu, row_a), plx_os::i18n::msg::widgets_tracks_search_added());
-        assert_eq!(value_of(&menu, row_b), "", "a hit the item lacks is not marked");
+        assert_eq!(value_of(&menu, row_b), "1", "a hit the item lacks shows its score, not a mark");
         menu.focus_key(row_a.key().0);
         assert_eq!(menu.on_ok(store.view()), TrackOk::Inert);
         menu.focus_key(row_b.key().0);

@@ -83,6 +83,7 @@ extern "C" {
     pub(crate) fn SDL_QuitSubSystem(flags: u32);
     pub(crate) fn SDL_AudioInit(driver_name: *const std::os::raw::c_char) -> c_int;
     pub(crate) fn SDL_AudioQuit();
+    pub(crate) fn SDL_GetError() -> *const std::os::raw::c_char;
     pub(crate) fn SDL_GetCurrentAudioDriver() -> *const std::os::raw::c_char;
     pub(crate) fn SDL_OpenAudioDevice(
         device: *const std::os::raw::c_char,
