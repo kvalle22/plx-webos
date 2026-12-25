@@ -152,10 +152,10 @@ const PAD_KEY: f32 = 108.0;
 const PAD_KGAP: f32 = if SIGN_IN { 15.2 } else { 20.0 };
 const PAD_ROWS: usize = 4;
 const PAD_COLS: usize = 3;
-const PAD_GRID_H: f32 = PAD_ROWS as f32 * PAD_KEY + (PAD_ROWS - 1) as f32 * PAD_KGAP;
+pub(crate) const PAD_GRID_H: f32 = PAD_ROWS as f32 * PAD_KEY + (PAD_ROWS - 1) as f32 * PAD_KGAP;
 const PAD_GRID_W: f32 = PAD_COLS as f32 * PAD_KEY + (PAD_COLS - 1) as f32 * PAD_KGAP;
 const PAD_TITLE_GRID: f32 = if SIGN_IN { 107.0 } else { 152.0 }; // title draw-y → keypad top (the unit's overall pacing)
-const PAD_DOT: f32 = 18.0; // entry-dot diameter
+pub(crate) const PAD_DOT: f32 = 18.0; // entry-dot diameter
 /// The gap above and below the entry-dot row: the air between the title and the keypad less the
 /// dots' own diameter, split evenly, so the dots stand centred in it (67: an off-ladder value, kept).
 const PAD_DOT_GAP: f32 = (PAD_TITLE_GRID - PAD_DOT) * 0.5;
@@ -165,7 +165,7 @@ use plx_ui::error_flash::{lit as pin_flash, FLASH_S as PIN_ERR_S};
 
 /// Keypad layout: 4 rows × 3 cols. `b'D'` = delete (bottom-right, where every phone dial pad puts
 /// it); `None` = the one empty, unfocusable cell. Ported verbatim from `ui/profiles.rs::KEYS`.
-const KEYS: [[Option<u8>; PAD_COLS]; PAD_ROWS] = [
+pub(crate) const KEYS: [[Option<u8>; PAD_COLS]; PAD_ROWS] = [
     [Some(b'1'), Some(b'2'), Some(b'3')],
     [Some(b'4'), Some(b'5'), Some(b'6')],
     [Some(b'7'), Some(b'8'), Some(b'9')],
@@ -281,7 +281,7 @@ fn readout_rects(measure: &dyn Measure, back: bool, retry: bool) -> [Option<Rect
     readout_overlay(c"", back, retry).row_frames_measured(measure)
 }
 
-fn pad_rc(elem: u32) -> Option<(usize, usize)> {
+pub(crate) fn pad_rc(elem: u32) -> Option<(usize, usize)> {
     let i = elem.checked_sub(PAD_BASE)? as usize;
     (i < PAD_ROWS * PAD_COLS).then_some((i / PAD_COLS, i % PAD_COLS))
 }
@@ -291,7 +291,7 @@ fn pad_elem(r: usize, c: usize) -> u32 {
 
 /// **The pad key `(r, c)`'s id**, relative to the screen: `pad.digit.<n>` for a digit key (the
 /// index is the digit it types) and `pad.delete` for the delete key. The hole has none.
-fn pad_a11y_path(r: usize, c: usize) -> Option<A11yPath> {
+pub(crate) fn pad_a11y_path(r: usize, c: usize) -> Option<A11yPath> {
     let pad = A11yPath::new().name("pad");
     match KEYS[r][c]? {
         b'D' => Some(pad.name("delete")),
@@ -301,7 +301,7 @@ fn pad_a11y_path(r: usize, c: usize) -> Option<A11yPath> {
 
 /// The inverse of [`pad_a11y_path`]: the cell's element for a pad key's path, `None` for any
 /// other path (a digit past 9, an extra segment, a name the pad does not have).
-fn pad_a11y_find(path: &A11yPath) -> Option<u32> {
+pub(crate) fn pad_a11y_find(path: &A11yPath) -> Option<u32> {
     let mut segs = path.segs();
     let want = match (segs.next(), segs.next(), segs.next(), segs.next()) {
         (Some(Seg::Name("pad")), Some(Seg::Name("delete")), None, _) => b'D',
@@ -391,7 +391,7 @@ fn footer_rect(measure: &dyn Measure) -> Rect {
 /// cap-band accessor, and the slack this costs is a few px on a purely cosmetic vertical
 /// centring — nothing downstream depends on the pixel being exact, only on `draw` and every
 /// `Focusable` query reading the SAME number, which this function is the one place either computes.
-fn pad_geom(measure: &dyn Measure) -> (f32, f32, f32) {
+pub(crate) fn pad_geom(measure: &dyn Measure) -> (f32, f32, f32) {
     // One run, centred on the screen: the title, the dot row centred in the air above the keypad,
     // and the keypad. The stack's gap is the air's half, so the title-to-keypad pitch stays
     // PAD_TITLE_GRID.
@@ -428,6 +428,47 @@ fn pad_extent(measure: &dyn Measure) -> Rect {
     )
 }
 
+/// One key of the pad: its digit, or the delete mark.
+pub(crate) fn draw_pad_key(p: Painter, rect: Rect, k: u8, foc: bool) {
+    let (fill, ink) = if foc && SIGN_IN {
+        (look::KEY_FILL, look::KEY_INK)
+    } else if foc {
+        (theme::ACCENT, theme::ACCENT_INK)
+    } else if SIGN_IN {
+        (look::KEY_IDLE, theme::TEXT_PRIMARY)
+    } else {
+        (theme::CONTROL_IDLE_FILL, theme::CONTROL_IDLE_INK)
+    };
+    p.rect(rect, if SIGN_IN { look::ROW_RAD } else { 18.0 }, fill, fill, 0.0);
+    if k == b'D' {
+        // a real backspace glyph — the ⌫ codepoint is absent from appfont.ttf
+        let d = (rect.w * 0.42).round();
+        icons::draw(
+            p,
+            icons::Icon::Backspace,
+            Rect::new(
+                rect.x + (rect.w - d) * 0.5,
+                rect.y + (rect.h - d) * 0.5,
+                d,
+                d,
+            ),
+            ink,
+        );
+    } else if let Ok(lc) = CString::new((k as char).to_string()) {
+        let ty =
+            plx_gfx::text::text_vcenter_y(theme::size::TITLE, 1, rect.y + rect.h * 0.5);
+        p.text(
+            lc.as_ptr(),
+            rect.x + rect.w * 0.5,
+            ty,
+            theme::size::TITLE,
+            ink,
+            1,
+            1,
+        );
+    }
+}
+
 /// LEFT/RIGHT skip a hole IN THE SAME ROW (there is only ever one row to search, so "keep
 /// travelling until an occupied cell or the edge" is unambiguous); UP/DOWN move exactly one row
 /// and, landing on the hole, DEFLECT SIDEWAYS to the nearest occupied column in that new row
@@ -437,7 +478,7 @@ fn pad_extent(measure: &dyn Measure) -> Rect {
 /// THIS grid: the hole sits in the grid's own last row, so "skip along the direction of travel"
 /// from directly above it runs off the bottom edge with nothing to land on — DOWN from '7' became
 /// a dead press, exactly the regression this function exists to not have).
-fn pad_neighbour(entry: EntryId, elem: u32, dir: Dir) -> Step<u32> {
+pub(crate) fn pad_neighbour(entry: EntryId, elem: u32, dir: Dir) -> Step<u32> {
     use plx_machine::machine::FocusKey;
     let Some((r, c)) = pad_rc(elem) else {
         return Step::Edge;
@@ -495,12 +536,12 @@ fn pad_nearest_col(r: usize, c: usize) -> usize {
     0
 }
 
-fn pad_group_of(key: u32) -> Option<GroupId> {
+pub(crate) fn pad_group_of(key: u32) -> Option<GroupId> {
     let (r, c) = pad_rc(key)?;
     KEYS[r][c].is_some().then_some(PAD_GROUP)
 }
 
-fn pad_place(measure: &dyn Measure, key: u32) -> Option<Placed> {
+pub(crate) fn pad_place(measure: &dyn Measure, key: u32) -> Option<Placed> {
     let (r, c) = pad_rc(key)?;
     KEYS[r][c]?;
     let rect = pad_key_rect(measure, r, c);
@@ -516,7 +557,7 @@ fn pad_place(measure: &dyn Measure, key: u32) -> Option<Placed> {
 /// style contract, asked once: on the very first `Enter` after the pad opens (`Seat::First` still
 /// routes through here, per `FocusEngine::seat_in`), landing on `(0, 0)` ('1') because that cell is
 /// nearest whatever `head_of` (the group's own top-left corner) hands it.
-fn pad_seat(
+pub(crate) fn pad_seat(
     measure: &dyn Measure,
     entry: EntryId,
     from: Placed,
@@ -543,7 +584,7 @@ fn pad_seat(
     }
 }
 
-fn pad_reconcile(
+pub(crate) fn pad_reconcile(
     entry: EntryId,
     want: plx_machine::machine::FocusKey<u32>,
 ) -> plx_machine::machine::FocusKey<u32> {
@@ -559,7 +600,7 @@ fn pad_reconcile(
     }
 }
 
-fn pad_group_spec(measure: &dyn Measure) -> GroupSpec {
+pub(crate) fn pad_group_spec(measure: &dyn Measure) -> GroupSpec {
     GroupSpec {
         id: PAD_GROUP,
         kind: GroupKind::Grid {
@@ -1387,43 +1428,7 @@ impl ProfilesScreen {
                 let Some(k) = cell else { continue };
                 let rect = pad_key_rect(f.measure, r, c);
                 let foc = cur == Some(pad_elem(r, c));
-                let (fill, ink) = if foc && SIGN_IN {
-                    (look::KEY_FILL, look::KEY_INK)
-                } else if foc {
-                    (theme::ACCENT, theme::ACCENT_INK)
-                } else if SIGN_IN {
-                    (look::KEY_IDLE, theme::TEXT_PRIMARY)
-                } else {
-                    (theme::CONTROL_IDLE_FILL, theme::CONTROL_IDLE_INK)
-                };
-                p.rect(rect, if SIGN_IN { look::ROW_RAD } else { 18.0 }, fill, fill, 0.0);
-                if *k == b'D' {
-                    // a real backspace glyph — the ⌫ codepoint is absent from appfont.ttf
-                    let d = (rect.w * 0.42).round();
-                    icons::draw(
-                        p,
-                        icons::Icon::Backspace,
-                        Rect::new(
-                            rect.x + (rect.w - d) * 0.5,
-                            rect.y + (rect.h - d) * 0.5,
-                            d,
-                            d,
-                        ),
-                        ink,
-                    );
-                } else if let Ok(lc) = CString::new((*k as char).to_string()) {
-                    let ty =
-                        plx_gfx::text::text_vcenter_y(theme::size::TITLE, 1, rect.y + rect.h * 0.5);
-                    p.text(
-                        lc.as_ptr(),
-                        rect.x + rect.w * 0.5,
-                        ty,
-                        theme::size::TITLE,
-                        ink,
-                        1,
-                        1,
-                    );
-                }
+                draw_pad_key(p, rect, *k, foc);
                 f.stop(
                     p,
                     Stop {

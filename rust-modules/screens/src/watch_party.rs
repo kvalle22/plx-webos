@@ -29,6 +29,7 @@ use plx_ui::plx_look::social::{words as ours, TOGETHER};
 
 pub(crate) mod facts;
 pub(crate) mod room;
+mod lobby; // PlxTizen fork
 
 const NOTICE_ANSWERS: AlertAnswers = AlertAnswers::new(ALERT_GROUP, ALERT, ALERT + 1, "not_now", "continue");
 const HOST_ANSWERS: AlertAnswers = AlertAnswers::new(ALERT_GROUP, ALERT, ALERT + 1, "cancel", "make_host");
@@ -56,6 +57,7 @@ pub(crate) enum RowId {
     End,
     // PlxTizen fork: our lobby's Start, a room of the list, someone to invite
     Start,
+    Invite,
     Session(u8),
     Friend(u8),
 }
@@ -75,6 +77,7 @@ impl FormId for RowId {
             RowId::End => 10,
             RowId::Person(index) => PERSON_KEYS + u32::from(*index),
             RowId::Start => 11,
+            RowId::Invite => 12,
             RowId::Session(index) => SESSION_KEYS + u32::from(*index),
             RowId::Friend(index) => FRIEND_KEYS + u32::from(*index),
         })
@@ -92,6 +95,7 @@ impl FormId for RowId {
             RowId::Lock => Some("lock"),
             RowId::End => Some("end"),
             RowId::Start => Some("start"),
+            RowId::Invite => Some("invite"),
             RowId::Person(_) | RowId::Session(_) | RowId::Friend(_) => None,
         }
     }
@@ -110,6 +114,7 @@ pub(crate) enum Act {
     Lock,
     End,
     Start,
+    InviteFriends,
     Session(u8),
     Invite(u8),
 }
@@ -120,13 +125,10 @@ pub(crate) fn party_form(view: &PartyView, room_time: &str) -> Form<RowId, Act, 
     }
     let connecting = view.phase == Phase::Connecting;
     if TOGETHER {
-        if connecting {
-            return Form::new().section(FormSection::new("").item(RowId::Leave, RowKind::Button, Act::Leave, Row::new(ours::leave()).value(msg::watch_party_connecting())));
-        }
         let mut rooms = FormSection::new("");
         for (index, s) in view.sessions.iter().take(MOST).enumerate() {
             let title = if s.title.is_empty() { s.code.clone() } else { s.title.clone() };
-            rooms = rooms.item(RowId::Session(index as u8), RowKind::Button, Act::Session(index as u8), Row::new(title).detail(plx_appkit::watch_party::why_listed(s)));
+            rooms = rooms.item(RowId::Session(index as u8), RowKind::Button, Act::Session(index as u8), Row::new(title).detail(plx_appkit::watch_party::why_listed(s)).value(s.code.clone()));
         }
         return Form::new().section(rooms.item(RowId::Join, RowKind::Button, Act::Join, Row::new(ours::enter_code()).chevron(true)));
     }
@@ -167,12 +169,7 @@ pub(crate) fn join_refusal(refusal: Refusal) -> &'static str {
 
 pub(crate) fn sentence(view: &PartyView) -> &'static str {
     if TOGETHER {
-        return match (view.in_room(), view.lobby, view.sessions.is_empty()) {
-            (true, true, _) => ours::lobby_copy(),
-            (true, false, _) => ours::room_copy(),
-            (false, _, false) => ours::list_copy(),
-            (false, _, true) => ours::copy(),
-        };
+        return if view.sessions.is_empty() { ours::copy() } else { ours::list_copy() };
     }
     match view.failure {
         Some(Failure { asked: Asked::Create, refusal }) if !view.in_room() => create_refusal(refusal),
@@ -197,12 +194,12 @@ pub(crate) fn row_sentence(view: &PartyView, id: Option<RowId>) -> Option<String
         RowId::Lock => Some(msg::watch_party_lock_sentence().to_owned()),
         RowId::Leave if view.in_room() => Some(msg::watch_party_leave_sentence().to_owned()),
         RowId::End => Some(msg::watch_party_end_sentence().to_owned()),
-        RowId::Create | RowId::Join | RowId::Leave | RowId::Media | RowId::Mismatch | RowId::SearchAgain | RowId::Start | RowId::Session(_) | RowId::Friend(_) => None,
+        RowId::Create | RowId::Join | RowId::Leave | RowId::Media | RowId::Mismatch | RowId::SearchAgain | RowId::Start | RowId::Invite | RowId::Session(_) | RowId::Friend(_) => None,
     }
 }
 
 pub(crate) fn sentences(view: &PartyView) -> Vec<String> {
-    if TOGETHER { return [ours::copy(), ours::room_copy(), ours::lobby_copy(), ours::list_copy()].map(str::to_owned).into() }
+    if TOGETHER { return [ours::copy(), ours::list_copy()].map(str::to_owned).into() }
     if !view.in_room() {
         return [
             msg::watch_party_copy(),
@@ -240,7 +237,7 @@ pub(crate) fn request_of(act: Act, view: &PartyView) -> Option<WatchPartyReq> {
         Act::Start => WatchPartyReq::Start,
         Act::Session(index) => WatchPartyReq::Rejoin { code: view.sessions.get(usize::from(index))?.code.clone() },
         Act::Invite(index) => WatchPartyReq::Invite { uid: view.friends.as_ref()?.get(usize::from(index))?.uid.clone() },
-        Act::Join | Act::Watch | Act::Mismatch | Act::MakeHost(_) => return None,
+        Act::Join | Act::Watch | Act::Mismatch | Act::MakeHost(_) | Act::InviteFriends => return None,
     })
 }
 
@@ -286,6 +283,9 @@ pub struct PartyPage {
     mismatch: DecisionPrompt,
     asking: Option<Ask>,
     state: PartyState,
+    /// PlxTizen fork: the list of who to invite is open over the lobby.
+    inviting: bool,
+    invite_copy: String,
 }
 
 impl PartyPage {
@@ -315,6 +315,8 @@ impl PartyPage {
             asking: None,
             room_time: String::new(),
             state: PartyState { sel, asking: false, in_room: view.in_room() },
+            inviting: false,
+            invite_copy: String::new(),
             view,
         }
     }
@@ -344,9 +346,12 @@ impl PartyPage {
     }
 
     fn view(&self) -> TableScreen<'_> {
-        let header = Header::new(RouteLayout::screen(), Some(msg::browse_chrome_home()), if TOGETHER { ours::title() } else { msg::watch_party_title() }, if TOGETHER { sentence(&self.view) } else { msg::watch_party_copy() })
+        let header = Header::new(RouteLayout::screen(), Some(msg::browse_chrome_home()), if TOGETHER { ours::join() } else { msg::watch_party_title() }, if TOGETHER { sentence(&self.view) } else { msg::watch_party_copy() })
             .with_follow(&self.follow);
-        let header = if self.view.in_room() {
+        let header = if self.inviting {
+            let layout = RouteLayout::screen();
+            Header::new(layout, Some(ours::title()), ours::invite_section(), &self.invite_copy)
+        } else if self.view.in_room() {
             header.with_picture_under_copy(&self.code, &self.said)
         } else {
             header.with_picture_under_copy(&self.outside, &self.said)
@@ -423,6 +428,7 @@ impl PartyPage {
             Act::Create | Act::Join if self.view.notice_due => self.ask(Ask::Notice(act), fx),
             Act::Join => fx.push(Fx::Nav(NavOp::Push(SettingsPage::WatchPartyJoin))),
             Act::Watch => fx.push(Fx::App(AppFx::Loop(super::registry::LoopReq::WatchWithRoom))),
+            Act::InviteFriends => self.invite(true, fx),
             Act::Mismatch => {
                 if let plx_appkit::watch_party::Here::Mismatch { delta_ms } = self.view.here {
                     self.ask(Ask::Mismatch(delta_ms), fx);
@@ -460,6 +466,83 @@ impl PartyPage {
         fx.invalidate(plx_machine::present::Provenance::Input);
     }
 
+    /// PlxTizen fork: our lobby is up, in place of the table: there is a room, or one is being joined.
+    fn in_lobby(&self) -> bool { TOGETHER && !self.inviting && (self.view.in_room() || self.view.phase == Phase::Connecting) }
+
+    fn button(&self, key: u32) -> Option<RowId> {
+        lobby::buttons(&self.view).into_iter().map(|b| b.0).find(|id| id.key() == RowKey(key))
+    }
+
+    /// The focus where this page starts now.
+    fn first(&mut self, fx: &mut Effects<'_, InnerHost>) {
+        let lobby = self.in_lobby().then(|| lobby::buttons(&self.view)[0].0.key());
+        self.state.sel = lobby.or(self.form.selected_key()).unwrap_or(RowKey(0));
+        self.focus(fx, GroupId(0));
+        fx.invalidate(plx_machine::present::Provenance::Input);
+    }
+
+    fn invite(&mut self, open: bool, fx: &mut Effects<'_, InnerHost>) {
+        self.inviting = open;
+        self.form.set(party_form(&self.view, ""), None);
+        if open { self.invite_copy = ours::invite_copy(self.view.media.as_ref().map(|m| m.title.as_str()).unwrap_or_default()) }
+        self.first(fx);
+        if !open && self.view.lobby { // back on the button it was opened with
+            self.state.sel = RowId::Invite.key();
+            self.focus(fx, GroupId(0));
+        }
+    }
+
+    /// What our rooms do differently here; `None`: as everywhere.
+    fn step_ours(&mut self, ev: &ScreenEvent<InnerHost>, cx: &Cx<'_, InnerHost>, fx: &mut Effects<'_, InnerHost>) -> Option<Handled> {
+        match ev {
+            ScreenEvent::Tick(_) => {
+                let view = &cx.views.inputs.watch_party;
+                if **view == self.view { return None }
+                let was = self.in_lobby();
+                let held = self.form.selected_id().copied();
+                self.view = (**view).clone();
+                self.inviting &= self.view.lobby;
+                self.state.in_room = self.view.in_room();
+                self.form.set_sliding(party_form(&self.view, ""), held.as_ref());
+                if !self.inviting { self.follow.follow(sentence(&self.view)); }
+                let lobby = self.in_lobby();
+                if was != lobby || (lobby && self.button(self.state.sel.0).is_none()) { self.first(fx) }
+                fx.invalidate(plx_machine::present::Provenance::Input);
+                None
+            }
+            ScreenEvent::Input(InputEvent { kind: InputKind::Key { key: Key::Back, edge: Edge::Down, .. }, .. }) if self.inviting => {
+                self.invite(false, fx);
+                Some(Handled::Yes)
+            }
+            _ if !self.in_lobby() => None,
+            // Back leaves the room, and the page with it
+            ScreenEvent::Input(InputEvent { kind: InputKind::Key { key: Key::Back, edge: Edge::Down, .. }, .. }) => {
+                fx.push(Fx::App(AppFx::WatchParty(WatchPartyReq::Leave)));
+                Some(Handled::No)
+            }
+            ScreenEvent::Input(_) => Some(Handled::No),
+            ScreenEvent::FocusMoved { to, .. } => {
+                self.state.sel = RowKey(to.elem);
+                Some(Handled::Yes)
+            }
+            ScreenEvent::Activate(key) => {
+                match self.button(*key) {
+                    Some(RowId::Start) => self.act(Act::Start, fx),
+                    Some(RowId::Invite) => self.act(Act::InviteFriends, fx),
+                    Some(RowId::Watch) => self.act(Act::Watch, fx),
+                    Some(RowId::SearchAgain) => self.act(Act::SearchAgain, fx),
+                    Some(_) => {
+                        self.act(Act::Leave, fx);
+                        fx.push(Fx::Nav(NavOp::Pop));
+                    }
+                    None => {}
+                }
+                Some(Handled::Yes)
+            }
+            _ => None,
+        }
+    }
+
     fn activate(&mut self, key: u32, fx: &mut Effects<'_, InnerHost>) {
         let Some(index) = self.form.index_of_key(RowKey(key)) else { return };
         if let Some(plx_ui::form::Activation::Action(act)) = self.form.activate(index) {
@@ -471,6 +554,9 @@ impl PartyPage {
 impl Machine<InnerHost> for PartyPage {
     type Ev = ScreenEvent<InnerHost>;
     fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, InnerHost>, fx: &mut Effects<'_, InnerHost>) -> Handled {
+        if TOGETHER {
+            if let Some(handled) = self.step_ours(ev, cx, fx) { return handled }
+        }
         match self.prompt_mut().step(ev, cx) {
             PromptStep::Pass => (),
             PromptStep::Done(handled) => return handled,
@@ -524,29 +610,61 @@ impl Machine<InnerHost> for PartyPage {
 
 impl Focusable<InnerHost> for PartyPage {
     fn groups(&self, cx: &Cx<'_, InnerHost>, out: &mut Vec<GroupSpec>) {
+        if self.in_lobby() {
+            let buttons = lobby::lay(&self.view, cx.measure).buttons;
+            let (first, last) = (buttons[0].2, buttons[buttons.len() - 1].2);
+            out.push(GroupSpec {
+                id: GroupId(0),
+                kind: GroupKind::Row { wrap: false },
+                seat: Seat::Nearest,
+                reachable: AxisMask::BOTH,
+                edge: [EdgeRule::Geometric; 4],
+                extent: Rect::new(first.x, first.y, last.x + last.w - first.x, first.h),
+                len: buttons.len(),
+                elem: ElemKind::Bare, // OK activates, as on a row
+            });
+            return;
+        }
         if !self.prompt().groups(out, cx.measure) {
             Focusable::<InnerHost>::groups(&self.view(), cx, out)
         }
     }
     fn group_of(&self, key: &u32, cx: &Cx<'_, InnerHost>) -> Option<GroupId> {
+        if self.in_lobby() { return self.button(*key).map(|_| GroupId(0)) }
         match self.prompt().group_of(*key) {
             Some(answer) => answer,
             None => Focusable::<InnerHost>::group_of(&self.view(), key, cx),
         }
     }
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, cx: &Cx<'_, InnerHost>) -> Step<u32> {
+        if self.in_lobby() {
+            let keys: Vec<u32> = lobby::buttons(&self.view).into_iter().map(|b| b.0.key().0).collect();
+            let at = keys.iter().position(|k| *k == key.elem);
+            let to = at.and_then(|i| match dir { Dir::Left => i.checked_sub(1), Dir::Right => Some(i + 1), _ => None }).and_then(|i| keys.get(i));
+            return to.map_or(Step::Edge, |elem| Step::Move(FocusKey { entry: self.entry, elem: *elem }));
+        }
         match self.prompt().neighbour(key, dir) {
             Some(step) => step,
             None => Focusable::<InnerHost>::neighbour(&self.view(), key, dir, cx),
         }
     }
     fn place(&self, key: &u32, cx: &Cx<'_, InnerHost>, at: At) -> Option<Placed> {
+        if self.in_lobby() {
+            let buttons = lobby::lay(&self.view, cx.measure).buttons;
+            let index = buttons.iter().position(|b| b.0.key() == RowKey(*key))?;
+            let rect = buttons[index].2;
+            return Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(index as u32) });
+        }
         match self.prompt().place(*key, cx.measure) {
             Some(placed) => placed,
             None => Focusable::<InnerHost>::place(&self.view(), key, cx, at),
         }
     }
     fn reconcile(&self, want: FocusKey<u32>, cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+        if self.in_lobby() {
+            let elem = self.button(want.elem).unwrap_or_else(|| lobby::buttons(&self.view)[0].0).key().0;
+            return FocusKey { entry: self.entry, elem };
+        }
         if let Some(key) = self.prompt().reconcile(want) {
             return key;
         }
@@ -556,12 +674,17 @@ impl Focusable<InnerHost> for PartyPage {
         Focusable::<InnerHost>::reconcile(&self.view(), want, cx)
     }
     fn seat(&self, g: GroupId, from: Placed, cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+        if self.in_lobby() { return self.reconcile(FocusKey { entry: self.entry, elem: self.state.sel.0 }, cx) }
         match self.prompt().seat(g, self.entry) {
             Some(key) => key,
             None => Focusable::<InnerHost>::seat(&self.view(), g, from, cx),
         }
     }
     fn a11y(&self, key: &u32, cx: &Cx<'_, InnerHost>) -> Option<A11y<'_>> {
+        if self.in_lobby() {
+            let (id, text) = lobby::buttons(&self.view).into_iter().find(|b| b.0.key() == RowKey(*key))?;
+            return Some(A11y::new(A11yPath::new().name(id.a11y()?), Role::Button).with_label(text));
+        }
         if self.prompt().is_open() {
             return self.answers().a11y(*key);
         }
@@ -573,6 +696,7 @@ impl Focusable<InnerHost> for PartyPage {
         })
     }
     fn a11y_elems(&self, g: GroupId, cx: &Cx<'_, InnerHost>, out: &mut Vec<u32>) {
+        if self.in_lobby() { return out.extend(lobby::buttons(&self.view).into_iter().map(|b| b.0.key().0)) }
         if self.prompt().is_open() {
             self.answers().elems(g, out);
             return;
@@ -580,6 +704,10 @@ impl Focusable<InnerHost> for PartyPage {
         Focusable::<InnerHost>::a11y_elems(&self.view(), g, cx, out)
     }
     fn a11y_find(&self, path: &A11yPath, cx: &Cx<'_, InnerHost>) -> Option<u32> {
+        if self.in_lobby() {
+            let Some(Seg::Name(name)) = path.segs().next() else { return None };
+            return lobby::buttons(&self.view).into_iter().find(|b| b.0.a11y() == Some(name)).map(|b| b.0.key().0);
+        }
         if self.prompt().is_open() {
             return self.answers().find(path);
         }
@@ -599,6 +727,10 @@ impl Screen<InnerHost> for PartyPage {
     }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
+        if self.in_lobby() {
+            let on = f.focus.current.filter(|k| k.entry == self.entry).and_then(|k| self.button(k.elem));
+            return lobby::draw(f.painter.alpha(f.page_alpha), &self.view, on, f.cx.measure);
+        }
         let mut v = self.view();
         Part::<InnerHost>::draw(&mut v, f, Rect::FULL);
         let entry = self.entry;
@@ -680,6 +812,11 @@ pub struct JoinPage {
     state: JoinState,
 }
 
+/// PlxTizen fork: the code is typed on our own number pad (`profiles.ts` `enterPin`), the profiles' one.
+mod pad {
+    pub(super) use crate::profiles::{draw_pad_key, pad_a11y_find, pad_a11y_path, pad_geom, pad_group_of, pad_group_spec, pad_neighbour, pad_place, pad_rc, pad_reconcile, pad_seat, KEYS, PAD_DOT, PAD_GRID_H};
+}
+
 impl JoinPage {
     pub fn new(entry: EntryId) -> Self {
         let mut form = FormTable::page(BAND);
@@ -723,6 +860,32 @@ impl JoinPage {
         fx.invalidate(plx_machine::present::Provenance::Input);
     }
 
+    /// The title, the six digits as they are typed, the keys, and what came of it under them.
+    fn draw_pad(&self, f: &mut DrawFrame<'_, '_, InnerHost>, p: plx_ui::Painter) {
+        let measure = f.cx.measure;
+        let (title_y, dots_y, grid_y) = pad::pad_geom(measure);
+        let centred = |text: &str, cx: f32, cy: f32, size: i32, bold: bool, ink: [f32; 4]| {
+            let (line, w) = measure.fit_line_measured(text, 1600.0, size, bold);
+            p.text(line.as_ptr(), cx - w * 0.5, plx_gfx::text::text_vcenter_y(size, i32::from(bold), cy), size, ink, 0, i32::from(bold));
+        };
+        centred(ours::code_title(), 960.0, title_y + measure.line_h(theme::size::TITLE) * 0.5, theme::size::TITLE, true, theme::TEXT_PRIMARY);
+        let ink = error_flash::lit(self.flash_s).map_or(theme::TEXT_PRIMARY, error_flash::danger);
+        for i in 0..CODE_LENGTH {
+            let digit = self.state.code.get(i..=i).unwrap_or("\u{b7}");
+            centred(digit, 960.0 + 54.0 * (i as f32 - (CODE_LENGTH - 1) as f32 * 0.5), dots_y + pad::PAD_DOT * 0.5, 65, false, ink);
+        }
+        let on = f.focus.current.filter(|k| k.entry == self.entry).map(|k| k.elem);
+        for (r, row) in pad::KEYS.iter().enumerate() {
+            for (c, key) in row.iter().enumerate() {
+                let Some(key) = key else { continue };
+                let elem = pad::pad_a11y_path(r, c).and_then(|path| pad::pad_a11y_find(&path));
+                if let Some(at) = elem.and_then(|elem| pad::pad_place(measure, elem)) { pad::draw_pad_key(p, at.rect, *key, on == elem) }
+            }
+        }
+        let view = f.cx.views.inputs.watch_party.clone();
+        if let Some(message) = self.message(&view) { centred(message, 960.0, grid_y + pad::PAD_GRID_H + 52.0, 28, false, theme::TEXT_SECONDARY) }
+    }
+
     fn landed(&mut self, view: &PartyView, fx: &mut Effects<'_, InnerHost>) {
         if self.left {
             return;
@@ -758,7 +921,15 @@ impl Machine<InnerHost> for JoinPage {
     type Ev = ScreenEvent<InnerHost>;
     fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, InnerHost>, fx: &mut Effects<'_, InnerHost>) -> Handled {
         match ev {
-            ScreenEvent::Enter(_) if !self.raised => {
+            ScreenEvent::Activate(key) if TOGETHER => {
+                match pad::pad_rc(*key).and_then(|(r, c)| pad::KEYS[r][c]) {
+                    Some(b'D') => self.edit(&TextEdit::Backspace, fx),
+                    Some(digit) => self.edit(&TextEdit::Commit(char::from(digit).to_string().into()), fx),
+                    None => {}
+                }
+                Handled::Yes
+            }
+            ScreenEvent::Enter(_) if !self.raised && !TOGETHER => {
                 self.raised = true;
                 self.keyboard(true, fx);
                 Handled::No
@@ -815,7 +986,8 @@ impl Machine<InnerHost> for JoinPage {
 }
 
 impl Focusable<InnerHost> for JoinPage {
-    fn groups(&self, _cx: &Cx<'_, InnerHost>, out: &mut Vec<GroupSpec>) {
+    fn groups(&self, cx: &Cx<'_, InnerHost>, out: &mut Vec<GroupSpec>) {
+        if TOGETHER { return out.push(pad::pad_group_spec(cx.measure)) }
         let (x, y) = self.boxes_at();
         out.push(GroupSpec {
             id: CODE_GROUP,
@@ -829,31 +1001,48 @@ impl Focusable<InnerHost> for JoinPage {
         });
     }
     fn group_of(&self, key: &u32, _cx: &Cx<'_, InnerHost>) -> Option<GroupId> {
+        if TOGETHER { return pad::pad_group_of(*key) }
         (*key == CODE_FIELD).then_some(CODE_GROUP)
     }
-    fn neighbour(&self, _key: FocusKey<u32>, _dir: Dir, _cx: &Cx<'_, InnerHost>) -> Step<u32> {
+    fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _cx: &Cx<'_, InnerHost>) -> Step<u32> {
+        if TOGETHER { return pad::pad_neighbour(self.entry, key.elem, dir) }
         Step::Edge
     }
-    fn place(&self, key: &u32, _cx: &Cx<'_, InnerHost>, _at: At) -> Option<Placed> {
+    fn place(&self, key: &u32, cx: &Cx<'_, InnerHost>, _at: At) -> Option<Placed> {
+        if TOGETHER { return pad::pad_place(cx.measure, *key) }
         let (x, y) = self.boxes_at();
         let rect = Rect::new(x, y, code_boxes::WIDTH, code_boxes::BOX_H);
         (*key == CODE_FIELD).then_some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) })
     }
-    fn reconcile(&self, _want: FocusKey<u32>, _cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+    fn reconcile(&self, want: FocusKey<u32>, _cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+        if TOGETHER { return pad::pad_reconcile(self.entry, want) }
         FocusKey { entry: self.entry, elem: CODE_FIELD }
     }
-    fn seat(&self, _g: GroupId, _from: Placed, _cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+    fn seat(&self, _g: GroupId, from: Placed, cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+        if TOGETHER { return pad::pad_seat(cx.measure, self.entry, from) }
         FocusKey { entry: self.entry, elem: CODE_FIELD }
     }
     fn a11y(&self, key: &u32, _cx: &Cx<'_, InnerHost>) -> Option<A11y<'_>> {
+        if TOGETHER {
+            let (r, c) = pad::pad_rc(*key)?;
+            return Some(A11y::new(pad::pad_a11y_path(r, c)?, Role::Button));
+        }
         (*key == CODE_FIELD).then(|| A11y::new(A11yPath::new().name("code"), Role::Field).with_label(msg::watch_party_code_section()))
     }
-    fn a11y_elems(&self, g: GroupId, _cx: &Cx<'_, InnerHost>, out: &mut Vec<u32>) {
+    fn a11y_elems(&self, g: GroupId, cx: &Cx<'_, InnerHost>, out: &mut Vec<u32>) {
+        if TOGETHER {
+            if g == pad::pad_group_spec(cx.measure).id {
+                out.extend((0..10).filter_map(|d| pad::pad_a11y_find(&A11yPath::new().name("pad").name("digit").index(d))));
+                out.extend(pad::pad_a11y_find(&A11yPath::new().name("pad").name("delete")));
+            }
+            return;
+        }
         if g == CODE_GROUP {
             out.push(CODE_FIELD);
         }
     }
     fn a11y_find(&self, path: &A11yPath, _cx: &Cx<'_, InnerHost>) -> Option<u32> {
+        if TOGETHER { return pad::pad_a11y_find(path) }
         let mut segs = path.segs();
         match (segs.next(), segs.next()) {
             (Some(Seg::Name("code")), None) => Some(CODE_FIELD),
@@ -875,11 +1064,8 @@ impl Screen<InnerHost> for JoinPage {
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         let p = f.painter.alpha(f.page_alpha);
-        let header = if TOGETHER {
-            Header::new(RouteLayout::screen(), Some(ours::title()), ours::code_title(), ours::copy())
-        } else {
-            Header::new(RouteLayout::screen(), Some(msg::watch_party_title()), msg::watch_party_join_title(), msg::watch_party_join_copy())
-        };
+        if TOGETHER { return self.draw_pad(f, p) }
+        let header = Header::new(RouteLayout::screen(), Some(msg::watch_party_title()), msg::watch_party_join_title(), msg::watch_party_join_copy());
         TableScreen::new(header, &self.form.table, GroupId(0), self.entry).paint(p, f.cx.measure);
         let (x, y) = self.boxes_at();
         let caret = self.state.typing.then_some(self.state.code.len().min(CODE_LENGTH - 1));

@@ -7,7 +7,7 @@ use super::watch_party::Launch;
 use super::watch_party_follow::FollowEffect;
 use super::watch_party_media as copies;
 use super::watch_party_player::{PlayerPort, PlayingFile};
-use plx_appkit::watch_party::{Asked, Failure, Here, PartyView, Person, Phase, Refusal, RoomMedia, Status};
+use plx_appkit::watch_party::{Asked, Failure, Here, Load, PartyView, RoomLook, Person, Phase, Refusal, RoomMedia, Status};
 use plx_owp::party::{NetEvent, PlayerAction};
 use serde_json::json;
 
@@ -362,6 +362,19 @@ impl Together {
         }
     }
 
+    fn look_of(&self, lobby: bool) -> RoomLook {
+        let Some(last) = &self.room.last else { return RoomLook::default() };
+        let load = |(status, pct): (&str, i64)| match status { "ready" => Load::Ready, "failed" => Load::Failed, _ => Load::Buffering(pct) };
+        let ours = match &self.copy { Copy::Found { machine, .. } => plx_plex::plex::id_of_machine(machine), _ => None };
+        RoomLook {
+            sid: ours.map_or(self.me.sid, |sid| sid.raw()),
+            poster: last.picture("thumb"),
+            art: last.picture("art"),
+            people: std::iter::once((self.me.thumb.clone(), lobby.then(|| load(self.readiness()))))
+                .chain(self.room.peers.iter().map(|p| (p.thumb.clone(), self.room.loading.get(&p.name).filter(|_| lobby).map(|(s, pct)| load((s, *pct)))))).collect(),
+        }
+    }
+
     pub(crate) fn view(&self) -> PartyView {
         let in_room = self.in_room();
         let lobby = self.room.last.as_ref().is_some_and(|s| s.lobby);
@@ -389,6 +402,7 @@ impl Together {
             },
             attached: self.attached,
             lobby: self.lobby() && !self.attached,
+            look: self.look_of(lobby),
             ..PartyView::default()
         }
     }

@@ -165,6 +165,8 @@ pub struct Row {
     /// `[icon] [label]` rows). `checked` wins the slot when both are set: a picker's active mark is
     /// state, an action glyph is only decoration.
     pub licon: Option<crate::icons::Icon>,
+    /// See [`Row::face`].
+    pub face: Option<(u16, String)>,
     pub dim: bool, // render dimmer (unavailable / de-emphasised)
     /// The row is **DISABLED**, a control state of its own beside focused, selected and dim: focus
     /// can land on it (the viewer reads why, in its [`Row::value`]) but it does nothing. Unfocused it
@@ -238,6 +240,7 @@ impl Row {
             value_dim: false,
             ticon: None,
             licon: None,
+            face: None,
             dim: false,
             disabled: false,
             sep: false,
@@ -364,6 +367,11 @@ impl Row {
     }
     pub fn ticon(mut self, i: crate::icons::Icon) -> Self {
         self.ticon = Some(i);
+        self
+    }
+    /// PlxTizen fork: a person's row, with their picture (the server that fetches it, its address) ahead of the name.
+    pub fn face(mut self, sid: u16, picture: &str) -> Self {
+        self.face = Some((sid, picture.to_owned()));
         self
     }
     pub fn licon(mut self, i: crate::icons::Icon) -> Self {
@@ -622,6 +630,9 @@ pub const MENU_MIN_W: f32 = 300.0;
 /// translation that needs more room is caught in `cargo test`, not on a customer's TV.
 pub const MENU_MAX_W: f32 = 650.0;
 const CHECK_W: f32 = 32.0; // leading check column
+/// PlxTizen fork: a person's picture on their row, and its gap to the name (`.settings-avatar`).
+const FACE: f32 = 64.8;
+const FACE_GAP: f32 = 21.6;
 const GAP: f32 = 16.0; // check→label gap
 /// The leading column every row's label stands past: the check column and its gap to the label.
 const LABEL_INSET: f32 = CHECK_W + GAP;
@@ -963,7 +974,10 @@ impl TableView {
     }
     /// How far a row's label stands from the content edge: the check column's, or in the lineup face
     /// the number column's plus its gap.
+    /// A person's picture: as on our settings pages, smaller in a menu.
+    fn face_size(&self) -> f32 { if self.plx() { FACE } else { 46.0 } }
     fn label_inset(&self) -> f32 {
+        if self.sections.iter().flat_map(|s| &s.rows).any(|r| r.face.is_some()) { return self.face_size() + FACE_GAP }
         if self.plx() && !self.sections.iter().flat_map(|s| &s.rows).any(|r| r.licon.is_some() || r.moving != RowMove::Off) {
             0.0 // our rows start at the pill's edge: the ✓ of a list is at the right
         } else if self.lineup { LEAD_W + theme::space::XS } else { LABEL_INSET }
@@ -2291,7 +2305,8 @@ impl TableView {
             }
             let p = p.alpha(edge);
             // an inert row is the whole row at one weight; a gliding row is drawn where it still is
-            let p = if row.inert { p.alpha(INERT_A) } else { p };
+            // (a person who is only shown is not switched off: ours keeps its full ink)
+            let p = if row.inert && row.face.is_none() { p.alpha(INERT_A) } else { p };
             let p = p.translate(0.0, self.glide_at(gi));
             // a lifted row grows, rises, casts its shadow and wears its OWN pill (the shared one is
             // not drawn under it, `shared_pill`); everything below draws through this painter
@@ -2376,6 +2391,9 @@ impl TableView {
             }
             // ours: the ✓ stands at the right, where a value does ([`trailing_items`])
             .filter(|_| !(self.plx() && row.checked));
+            if let Some((sid, picture)) = &row.face {
+                crate::plx_widgets::face(p, *sid, &row.label, picture, Rect::new(content_x, cyc - self.face_size() * 0.5, self.face_size(), self.face_size()), 24, measure);
+            }
             // A move mark takes the same column: the up/down pair, one box above the other, centred
             // on the row. It wins the slot (the row is mid-reorder; a tick says where you ARE).
             if let Some((up, down)) = row.moving.chevrons(focused) {

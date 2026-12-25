@@ -86,7 +86,7 @@ impl Inbox {
                 let friends = account.and_then(|(client, token)| plx_plex::plex::account::AccountClient::new(&client, Some(&token)).friends());
                 plx_base::eventlog::log(&format!("together: {} friends, {} home profiles", friends.as_ref().map_or(-1, |f| f.len() as i64), home.len()));
                 let mut all = home;
-                all.extend(friends.unwrap_or_default().into_iter().map(|f| Friend { uid: f.uuid, name: f.name, home: false, invited: false }));
+                all.extend(friends.unwrap_or_default().into_iter().map(|f| Friend { uid: f.uuid, name: f.name, thumb: f.thumb, home: false, invited: false }));
                 let mut seen = BTreeSet::from([me.uid]);
                 all.retain(|f| plain(&f.uid) && seen.insert(f.uid.clone()));
                 Got::Friends(all)
@@ -187,7 +187,7 @@ mod tests {
 
     #[test]
     fn a_friend_is_invited_once_a_room() {
-        let friend = Friend { uid: "f1".into(), name: "Ana".into(), home: false, invited: true };
+        let friend = Friend { uid: "f1".into(), name: "Ana".into(), thumb: String::new(), home: false, invited: true };
         let mut inbox = Inbox { friends: Some(vec![friend]), ..Inbox::default() };
         inbox.take(Got::Invited("f1".into(), true));
         assert!(inbox.friends.as_ref().unwrap()[0].invited);

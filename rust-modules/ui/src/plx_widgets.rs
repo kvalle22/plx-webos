@@ -2,6 +2,17 @@
 use crate::{icons::Svg, theme, Painter, Rect};
 use plx_machine::machine::Measure;
 
+/// A person's picture in a circle, over their initial (`style.css` `.together-face`, `.settings-avatar`). `size`: the initial's.
+pub fn face(p: Painter, sid: u16, name: &str, picture: &str, r: Rect, size: i32, measure: &dyn Measure) {
+    let round = r.w * 0.5;
+    p.rrect(r, round, round, [0.227, 0.208, 0.314, 1.0]);
+    let (tex, w, h) = if picture.is_empty() { (0, 0.0, 0.0) } else { crate::widgets::resolve_tex_wh_on(sid, picture, 256, 256, 0) };
+    if tex != 0 { return p.tex_uv(tex, r.cover_uv(w, h, crate::Crop::Centre), r, round, crate::theme::TINT_WHITE) }
+    let initial: String = name.chars().next().into_iter().flat_map(char::to_uppercase).collect();
+    let (letter, w) = measure.fit_line_measured(&initial, r.w, size, false);
+    p.text(letter.as_ptr(), r.cx() - w * 0.5, plx_gfx::text::text_vcenter_y(size, 0, r.cy()), size, crate::theme::TINT_WHITE, 0, 0);
+}
+
 /// Our glass (`plx_look::GLASS_TOP`) on a round or pill shaped button at rest; `on`: the chosen one of a set.
 pub fn glass(p: Painter, r: Rect, on: bool) {
     use crate::plx_look::{GLASS_FOOT, GLASS_ON_FOOT, GLASS_ON_TOP, GLASS_TOP};

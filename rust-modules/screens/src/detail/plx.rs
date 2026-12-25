@@ -15,7 +15,7 @@ pub(super) fn row(set: HeroSet) -> ([HeroCtl; MAX_CTLS], usize) {
     let mut v = [HeroCtl::Play; MAX_CTLS];
     let mut n = 1;
     let watched = if set.mark == PosterMark::Watched { HeroCtl::MarkUnwatched } else { HeroCtl::MarkWatched };
-    for (ctl, on) in [(HeroCtl::Audio, set.audio), (HeroCtl::Subtitles, set.subtitles), (watched, true), (HeroCtl::More, set.more)] {
+    for (ctl, on) in [(HeroCtl::Audio, set.audio), (HeroCtl::Subtitles, set.subtitles), (HeroCtl::Together, set.together), (watched, true), (HeroCtl::More, set.more)] {
         if on {
             v[n] = ctl;
             n += 1;
@@ -64,7 +64,6 @@ pub(super) fn step(set: HeroSet, at: HeroCtl, dir: Dir, stops: Stops, button: He
 pub(super) fn more(set: HeroSet, on_list: bool) -> Vec<HeroCtl> {
     [
         (HeroCtl::Restart, set.restart),
-        (HeroCtl::Together, set.together),
         (HeroCtl::Version, set.version),
         (HeroCtl::Alt, set.alt),
         (if on_list { HeroCtl::Unlist } else { HeroCtl::Watchlist }, set.watchlist),
@@ -181,6 +180,7 @@ impl DetailScreen {
                 HeroCtl::MarkWatched => (Icon::Check, words::mark_watched().into(), false),
                 HeroCtl::MarkUnwatched => (Icon::Check, words::mark_unwatched().into(), true),
                 HeroCtl::More => (Icon::More, words::more().into(), false),
+                HeroCtl::Together => (Icon::Group, plx_ui::plx_look::social::words::title().into(), false),
                 _ => (Icon::Play, play_label(d), false),
             };
             (ctl, icon, label, on)

@@ -103,3 +103,15 @@ fn the_host_carries_a_star_in_the_icon_column() {
     assert_eq!(icon_of(&msg::watch_party_you("Sam")), Some(None));
     assert!(rows.iter().all(|row| row.badges.is_empty()), "no row carries a badge");
 }
+
+#[test]
+fn our_panel_lists_who_is_here_the_way_out_and_who_to_invite() {
+    use plx_appkit::watch_party::Friend;
+    let friend = |uid: &str| Friend { uid: uid.to_owned(), name: uid.to_owned(), thumb: String::new(), home: false, invited: false };
+    let view = PartyView { friends: Some(vec![friend("a"), friend("b")]), ..in_room(false) };
+    let form = our_form(&view);
+    let rows = [RoomRow::Person(0), RoomRow::Leave, RoomRow::Friend(0), RoomRow::Friend(1)];
+    assert_eq!(rows.map(|row| form.contains(&row)), [false, true, true, true], "people are only shown");
+    assert_eq!(press_of(RoomAct::Invite(1), &view), Some(Press::Room(WatchPartyReq::Invite { uid: "b".to_owned() })));
+    assert_eq!(press_of(RoomAct::Invite(2), &view), None);
+}

@@ -220,6 +220,25 @@ pub struct PartyView {
     /// `sessions` as Home's first row, and how many times it changed.
     pub tiles: Tiles,
     pub tiles_revision: u32,
+    pub look: RoomLook,
+}
+
+/// PlxTizen fork: what the room looks like before it plays.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RoomLook {
+    /// The server the pictures come from.
+    pub sid: u16,
+    pub poster: String,
+    pub art: String,
+    /// Per person of [`PartyView::people`]: their picture, and how far they have loaded the title.
+    pub people: Vec<(String, Option<Load>)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Load {
+    Buffering(i64),
+    Ready,
+    Failed,
 }
 
 /// PlxTizen fork: Home's cards of those rooms.
@@ -246,6 +265,7 @@ pub struct Session {
 pub struct Friend {
     pub uid: String,
     pub name: String,
+    pub thumb: String,
     pub home: bool,
     pub invited: bool,
 }

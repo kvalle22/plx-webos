@@ -78,6 +78,9 @@ impl State {
         (!state.rating_key.is_empty() || !state.guid.is_empty()).then_some(state)
     }
 
+    /// The poster (`thumb`) or the backdrop (`art`): a path on the server of whoever keeps the time.
+    pub(crate) fn picture(&self, key: &str) -> String { self.raw.get(key).and_then(Value::as_str).unwrap_or_default().to_owned() }
+
     /// What the relay is told of it.
     pub(crate) fn word(&self) -> Value { self.raw.clone() }
 

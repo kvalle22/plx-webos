@@ -17,9 +17,6 @@ pub mod words {
     }
     pub fn join() -> &'static str { pick("Join watch together", "Unirse a Ver juntos") }
     pub fn copy() -> &'static str { pick("Enter the code from the other TV or computer.", "Escribe el código de la otra TV o computadora.") }
-    pub fn room_copy() -> &'static str {
-        pick("Everyone plays, pauses and skips together. Others join with the code.", "Todos reproducen, pausan y saltan juntos. Los demás se unen con el código.")
-    }
     pub fn enter_code() -> &'static str { pick("Enter a code", "Escribir un código") }
     pub fn code_title() -> &'static str { pick("Enter the Watch together code", "Escribe el código de Ver juntos") }
     pub fn no_session() -> &'static str { pick("No session with that code.", "No hay ninguna sesión con ese código.") }
@@ -29,17 +26,23 @@ pub mod words {
     pub fn leave() -> &'static str { pick("Leave", "Salir") }
     pub fn ready() -> &'static str { pick("Ready", "Listo") }
     pub fn loading() -> &'static str { pick("Loading…", "Cargando…") }
-    pub fn failed() -> &'static str { pick("Couldn't load", "No se pudo cargar") }
+    pub fn connecting() -> &'static str { pick("Connecting…", "Conectando…") }
+    pub fn buffering(pct: i64) -> String { pick("Buffering… {p}%", "Cargando búfer… {p}%").replace("{p}", &pct.to_string()) }
+    pub fn failed() -> &'static str { pick("Couldn't load", "No cargó") }
+    pub fn back_leaves() -> &'static str { pick("Press Back to leave", "Pulsa Atrás para salir") }
+    pub fn search_again() -> &'static str { pick("Search again", "Buscar de nuevo") }
     pub fn keeps_time() -> &'static str { pick("Keeps the time", "Lleva el tiempo") }
+    pub fn not_on_servers(title: &str) -> String { pick("{title} isn't on your servers.", "{title} no está en tus servidores.").replace("{title}", title) }
+    pub fn invite_copy(title: &str) -> String {
+        pick("Invite someone to watch {title} with you. It shows on their Home screen.", "Invita a alguien a ver {title} contigo. Aparecerá en su pantalla de inicio.").replace("{title}", title)
+    }
     pub fn not_here() -> &'static str { pick("This title isn't on your servers", "Este título no está en tus servidores") }
-    pub fn looking() -> &'static str { pick("Looking for it on your servers…", "Buscándolo en tus servidores…") }
     pub fn watch() -> &'static str { pick("Watch", "Ver") }
     pub fn start() -> &'static str { pick("Start", "Empezar") }
     pub fn lobby_copy() -> &'static str {
         pick("On the other TV or computer: profile menu \u{2192} Join watch together, then enter this code.",
             "En la otra TV o computadora: menú del perfil \u{2192} Unirse a Ver juntos, y escribe este código.")
     }
-    pub fn lobby() -> &'static str { pick("Press Start when everyone is here", "Pulsa Empezar cuando estén todos") }
     pub fn starting() -> &'static str { pick("Starting…", "Empezando…") }
     pub fn list_copy() -> &'static str {
         pick("Sessions you were invited to or have been in. Pick one to join, or enter a code.", "Sesiones a las que te invitaron o en las que estuviste. Elige una o escribe un código.")

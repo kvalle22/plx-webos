@@ -21,6 +21,8 @@ pub enum RoomRow {
     Lock,
     Leave,
     End,
+    /// PlxTizen fork: someone to invite.
+    Friend(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -31,6 +33,7 @@ pub enum RoomAct {
     Lock,
     Leave,
     End,
+    Invite(u8),
 }
 
 impl FormId for RoomRow {
@@ -42,6 +45,7 @@ impl FormId for RoomRow {
             RoomRow::Leave => 4,
             RoomRow::End => 5,
             RoomRow::Person(index) => 100 + u32::from(*index),
+            RoomRow::Friend(index) => 400 + u32::from(*index),
         })
     }
 }
@@ -52,6 +56,7 @@ impl RoomRow {
         match self {
             RoomRow::Create => path.name("create"),
             RoomRow::Person(index) => path.name("person").index(usize::from(*index)),
+            RoomRow::Friend(index) => path.name("friend").index(usize::from(*index)),
             RoomRow::Control => path.name("control"),
             RoomRow::Lock => path.name("lock"),
             RoomRow::Leave => path.name("leave"),
@@ -81,6 +86,7 @@ pub fn panel_form(view: &PartyView) -> RoomForm {
         }
         return Form::new().section(section);
     }
+    if TOGETHER { return our_form(view) }
     let mut head = FormSection::from_head(Section::new(title).accessory(view.code.clone()));
     if view.phase == Phase::Reconnecting {
         head = head.note(msg::watch_party_reconnecting());
@@ -109,8 +115,35 @@ pub fn panel_form(view: &PartyView) -> RoomForm {
     Form::new().section(head).section(people).section(controls)
 }
 
+/// PlxTizen fork: our people menu (`player.ts`): who is here, the way out, and who else could be, without leaving the film.
+fn our_form(view: &PartyView) -> RoomForm {
+    use plx_ui::plx_look::social::words;
+    let sid = view.look.sid;
+    let mut people = FormSection::from_head(Section::new(words::title()).accessory(view.code.clone()));
+    if view.phase == Phase::Reconnecting { people = people.note(msg::watch_party_reconnecting()) }
+    for (index, person) in view.people.iter().take(250).enumerate() {
+        let picture = view.look.people.get(index).map_or("", |p| p.0.as_str());
+        let row = Row::new(plx_appkit::watch_party::person_label(person)).face(sid, picture);
+        let row = if person.host { row.detail(words::keeps_time()) } else { row };
+        people = people.item(RoomRow::Person(index as u8), RowKind::Button, RoomAct::Person(index as u8), row).inert(true);
+    }
+    people = people.item(RoomRow::Leave, RowKind::Button, RoomAct::Leave, Row::new(words::leave()));
+    let mut friends = FormSection::new(words::invite_section());
+    match view.friends.as_deref() {
+        None => friends = friends.note(words::loading()),
+        Some([]) => friends = friends.note(words::no_friends()),
+        Some(all) => for (index, f) in all.iter().take(250).enumerate() {
+            let row = Row::new(f.name.clone()).face(sid, &f.thumb).detail(if f.home { words::home_profile() } else { words::friend() })
+                .value(if f.invited { words::invited() } else { words::invite() });
+            friends = friends.item(RoomRow::Friend(index as u8), RowKind::Button, RoomAct::Invite(index as u8), row);
+        }
+    }
+    Form::new().section(people).section(friends)
+}
+
 pub fn press_of(act: RoomAct, view: &PartyView) -> Option<Press> {
     Some(match act {
+        RoomAct::Invite(index) => Press::Room(WatchPartyReq::Invite { uid: view.friends.as_ref()?.get(usize::from(index))?.uid.clone() }),
         RoomAct::Create if view.notice_due => Press::Ask(RoomAsk::Notice),
         RoomAct::Create => Press::Room(WatchPartyReq::Create),
         RoomAct::Person(index) => {

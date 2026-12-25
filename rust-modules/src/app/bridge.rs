@@ -4481,8 +4481,14 @@ impl Bridge<'_> {
     fn inbox_of(&self) -> super::plx_inbox::Who {
         let account = Self::seated_profile().user.as_ref().and_then(plx_plex::plex::session::plex_tv_credential);
         let home = self.retained.screen_inputs.session.home_users.iter()
-            .map(|u| plx_appkit::watch_party::Friend { uid: u.uuid.clone(), name: u.title.clone(), home: true, invited: false }).collect();
-        super::plx_inbox::Who { me: self.seated_in_room(), home, account: account.map(|token| (plx_plex::plex::session::peek().client_id.clone(), token)) }
+            .map(|u| plx_appkit::watch_party::Friend { uid: u.uuid.clone(), name: u.title.clone(), thumb: u.thumb.clone(), home: true, invited: false }).collect();
+        let me = self.seated_in_room();
+        // a test's rooms can't reach a real person either
+        if self.retained.screen_inputs.profile.user.as_ref().is_some_and(|u| u.uuid != me.uid) {
+            let nobody = plx_appkit::watch_party::Friend { uid: format!("{}-friend", me.uid), name: "Nobody".into(), thumb: me.thumb.clone(), home: false, invited: false };
+            return super::plx_inbox::Who { me, home: vec![nobody], account: None };
+        }
+        super::plx_inbox::Who { me, home, account: account.map(|token| (plx_plex::plex::session::peek().client_id.clone(), token)) }
     }
 
     pub(crate) fn watch_party_notice_accepted(&self) -> bool {

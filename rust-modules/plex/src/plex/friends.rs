@@ -7,6 +7,7 @@ pub struct PlexFriend {
     /// Their Plex user id: the inbox their invites go to.
     pub uuid: String,
     pub name: String,
+    pub thumb: String,
 }
 
 impl AccountClient {
@@ -16,7 +17,7 @@ impl AccountClient {
         if !discover_read_allowed(&url) { return None }
         let mut headers = self.headers_for(&url)?;
         headers.push("Content-Type: application/json".to_owned());
-        let query = br#"{"query":"query GetAllFriends { allFriendsV2 { user { id username displayName } } }"}"#;
+        let query = br#"{"query":"query GetAllFriends { allFriendsV2 { user { id username displayName avatar } } }"}"#;
         let answer = plx_net::net::request_evidence(&url, &headers, "POST", Some(query), plx_net::net::API, false, Some(1 << 20), None).ok()?;
         if answer.status != 200 {
             plx_base::eventlog::log(&format!("friends: HTTP {}", answer.status));
@@ -32,7 +33,7 @@ fn read(body: &[u8]) -> Option<Vec<PlexFriend>> {
     Some(list.iter().filter_map(|friend| {
         let user = friend.get("user")?;
         let text = |key: &str| user.get(key).and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_owned);
-        Some(PlexFriend { uuid: text("id")?, name: text("displayName").or_else(|| text("username"))? })
+        Some(PlexFriend { uuid: text("id")?, name: text("displayName").or_else(|| text("username"))?, thumb: text("avatar").unwrap_or_default() })
     }).collect())
 }
 
