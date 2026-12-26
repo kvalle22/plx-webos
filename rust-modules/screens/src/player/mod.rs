@@ -1746,6 +1746,12 @@ impl PlayerScreen {
             // Swallowed either way: that is what "the read-out owns the frame" means.
             return Handled::Yes;
         }
+        // PlxTizen fork: the lower quality on offer takes OK and Back over the picture and on the timeline
+        if edge == Edge::Down && matches!(key, Key::Ok | Key::Back) && plx_ui::plx_look::player::offer::on() && !self.scrub.is_live()
+            && !self.hud.sections.any() && (!self.hud.visible_at_press || self.hud.nav.focus == GROUP_SCRUB) {
+            Self::ask(fx, PlayerReq::QualityOffer(key == Key::Ok));
+            return Handled::Yes;
+        }
         // FAST-FORWARD and REWIND under a MODAL page drive a bar the page has taken the middle from: they do nothing
         // (the overlay's panel ignored them: they are not D-pad arrows). An inline page leaves the bar live.
         if self.hud.sections.any() && self.modal() && matches!(key, Key::Left { alt: true } | Key::Right { alt: true }) {

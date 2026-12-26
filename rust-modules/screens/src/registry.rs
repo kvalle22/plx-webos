@@ -387,6 +387,8 @@ pub enum PlayerReq {
     /// Resume, and re-pauses on the landing — which is why this is a request rather than something
     /// `PlayerScreen` performs.
     CommitSeek(i64),
+    /// PlxTizen fork: the answer to the lower quality on offer.
+    QualityOffer(bool),
     /// PlxTizen fork: play this row of the queue (the player's Episodes row).
     PlayQueued { item_id: i64, rk: String },
     /// Apply the `…` popover's chosen row.

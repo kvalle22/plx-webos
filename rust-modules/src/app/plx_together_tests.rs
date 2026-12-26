@@ -7,7 +7,7 @@ use plx_owp::party::{HostError, Reads};
 
 /// A player that does what it is told, at once.
 #[derive(Default)]
-struct Player { file: Option<PlayingFile>, open: bool, pos: i64, paused: bool, did: Vec<PlayerAction> }
+struct Player { broken: bool, file: Option<PlayingFile>, open: bool, pos: i64, paused: bool, did: Vec<PlayerAction> }
 impl PlayerPort for Player {
     fn file(&self) -> Option<PlayingFile> { self.file.clone() }
     fn observe(&self) -> Observed {
@@ -23,6 +23,7 @@ impl PlayerPort for Player {
     }
     fn can_set_rate(&self) -> bool { true }
     fn in_player(&self) -> bool { self.open }
+    fn failed(&self) -> bool { self.broken }
 }
 
 struct Rig { ours: Together, adapter: WatchPartyAdapter, player: Player }
@@ -89,14 +90,46 @@ fn a_code_with_nothing_behind_it_and_a_relay_that_is_away_say_so() {
 }
 
 #[test]
-fn in_the_hosts_lobby_we_say_we_are_ready_and_open_when_it_starts() {
+fn in_the_hosts_lobby_the_title_is_loaded_and_held_until_it_starts() {
+    let mut rig = Rig::new();
+    rig.hear(&welcome(&state("42", 90_000, r#","lobby":true"#)), 1_000);
+    rig.copy(Some("m1:42:9"), 2_000);
+    assert_eq!(rig.ours.take_following(), [FollowEffect::Open]);
+    assert_eq!(rig.ours.launch(9_000).unwrap().resume_ns, Some(90_000_000_000), "a lobby stands still");
+    assert!(rig.ours.parked());
+    assert_eq!((rig.ours.view().here, rig.ours.readiness()), (Here::NoMedia, ("buffering", 0)));
+    rig.play("42", 90_000, 3_000);
+    assert_eq!(rig.player.did, [PlayerAction::Pause]);
+    rig.pump(3_100);
+    assert_eq!(rig.ours.readiness(), ("ready", 100));
+    assert_eq!(rig.ours.view().here, Here::NoMedia, "still waiting for the host");
+    rig.pump(9_000);
+    assert!(rig.player.did.len() == 1 && !rig.ours.started);
+    rig.hear(&state("42", 90_000, ""), 10_000);
+    rig.pump(10_016);
+    assert!(!rig.ours.parked());
+    assert_eq!(rig.player.did, [PlayerAction::Pause, PlayerAction::Play]);
+    rig.pump(10_100);
+    assert!(rig.ours.started && rig.ours.take_following().is_empty(), "it plays what it held");
+}
+
+#[test]
+fn a_host_that_starts_while_ours_still_loads_and_a_way_out_of_the_lobby() {
     let mut rig = Rig::new();
     rig.hear(&welcome(&state("42", 0, r#","lobby":true"#)), 1_000);
     rig.copy(Some("m1:42:9"), 2_000);
-    assert!(rig.ours.take_following().is_empty() && rig.said("ready") >= 2, "found, not opened");
-    assert_eq!(rig.ours.view().here, Here::NoMedia, "waiting for the host");
-    rig.hear(&state("42", 0, ""), 6_000);
-    assert_eq!(rig.ours.take_following(), [FollowEffect::Open]);
+    rig.hear(&state("42", 0, ""), 2_500);
+    rig.play("42", 1_500, 4_000);
+    assert!(rig.ours.started && !rig.player.did.contains(&PlayerAction::Pause), "it just plays");
+    let mut out = Rig::new();
+    out.hear(&welcome(&state("42", 0, r#","lobby":true"#)), 1_000);
+    out.copy(Some("m1:42:9"), 2_000);
+    out.play("42", 0, 3_000);
+    out.player.broken = true;
+    out.pump(3_100);
+    assert!(!out.ours.parked() && out.ours.readiness() == ("failed", 0), "the player's own page says why");
+    (out.player.file, out.player.open) = (None, false);
+    assert_eq!(out.pump(4_000), Some(End::Left));
 }
 
 #[test]

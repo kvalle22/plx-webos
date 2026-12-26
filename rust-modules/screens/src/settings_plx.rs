@@ -189,7 +189,7 @@ mod tests {
         table.set(form(&inputs, &Values { marker, ..Values::default() }, plaintext_section(&inputs)), None);
         let rows = 0..table.table.n_rows() as usize;
         let names: Vec<_> = rows.clone().map(|i| table.a11y_name(i).unwrap()).collect();
-        assert_eq!(names, ["favourites", "theme", "hero", "background", "autoplay", "skip_intros", "spoilers", "audio_language",
+        assert_eq!(names, ["favourites", "theme", "hero", "background", "editions", "autoplay", "skip_intros", "spoilers", "audio_language",
             "anime_language", "subtitle_language", "languages_on_top", "subtitle_style", "friends", "watchlist", "auto_sign_in", "language", "playback", "subtitle_mode",
             "forced_subtitles", "about", "diagnostics", "legal"]);
         let keys: std::collections::BTreeSet<u32> = rows.map(|i| table.key_at(i).unwrap().0).collect();

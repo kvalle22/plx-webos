@@ -8,9 +8,9 @@ pub const PAGES: bool = true;
 /// Our rows in our order on the Settings root, with Płyń's own behind "LG playback" (LG-WORKERS D1).
 pub const ROOT_ROWS: bool = true;
 
-/// "Group editions" is stored (`session::PlxPrefs`), but nothing reads it on LG yet: whoever builds the grouping of the grid turns its row
-/// on. A title page lists its editions either way. "Friends' activity" is read by the title pages (`src/app/plx_social.rs`).
-pub const EDITIONS_ROW: bool = false;
+/// "Group editions" is read by the libraries' listings (`data/src/browse/grouped.rs`); a title page lists its editions either way.
+/// "Friends' activity" is read by the title pages (`src/app/plx_social.rs`).
+pub const EDITIONS_ROW: bool = true;
 pub const FRIENDS_ROW: bool = true;
 
 /// Płyń's privacy questions, its sign-in reports and its update check (it would install stock Płyń). This build

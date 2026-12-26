@@ -62,6 +62,7 @@ pub(super) fn show(plx: &plx_plex::plex::session::PlxPrefs) {
     plx_ui::plx_look::backdrop::set(plx.background);
     plx_ui::plx_look::set_watchlist(plx.watchlist);
     plx_ui::plx_look::set_hide_spoilers(plx.hide_spoilers);
+    plx_data::browse::grouped::set(plx.group_editions);
     plx_ui::plx_look::find::set_cast_on_server(plx.cast_on_server);
 }
 

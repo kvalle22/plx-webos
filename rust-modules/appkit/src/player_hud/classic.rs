@@ -553,6 +553,8 @@ impl Playbar {
 pub struct PlaybarLook {
     pub track: Rect,
     pub fill: [f32; 4],
+    /// PlxTizen fork: the played part and the knob of our bar in the title's logo's colour; the clocks keep `fill`.
+    pub tint: Option<[f32; 4]>,
     pub track_ink: [f32; 4],
     pub clock_size: i32,
     /// `tick`: a thin tick at rest. `always`: the held knob at rest too.
@@ -571,6 +573,7 @@ impl Default for PlaybarLook {
         Self {
             track: Rect::new(SB_X, SB_Y, sb_w(), SB_H),
             fill: theme::TEXT_PRIMARY,
+            tint: None,
             track_ink: theme::RAIL_TRACK,
             clock_size: theme::size::CAPTION,
             knob: KnobMode::Tick,
@@ -605,12 +608,13 @@ pub fn draw_playbar_look(p: Painter, bar: Playbar, look: PlaybarLook, measure: &
     } else {
         0.0
     };
+    let ink = look.tint.unwrap_or(white);
     p.rect(Rect::new(sx, sy, sw, sh), sh * 0.5, track, track, 0.0);
     let fw = (sw as f64 * frac) as f32;
     if fw > sh * 0.5 {
-        p.rrect(Rect::new(sx, sy, fw, sh), sh * 0.5, 0.0, white);
+        p.rrect(Rect::new(sx, sy, fw, sh), sh * 0.5, 0.0, ink);
     } else if fw > 0.0 {
-        p.rrect(Rect::new(sx, sy, fw, sh), fw * 0.5, 0.0, white);
+        p.rrect(Rect::new(sx, sy, fw, sh), fw * 0.5, 0.0, ink);
     }
     // playhead: a focus-glowing knob when the scrubber is focused, a plain knob while scrubbing,
     // else a thin tick.
@@ -620,7 +624,7 @@ pub fn draw_playbar_look(p: Painter, bar: Playbar, look: PlaybarLook, measure: &
     let ours = look.knob == KnobMode::Always && look.clocks != ClockMode::Ends && sh == plx_ui::plx_look::player::TRACK_H;
     if ours && bar.knob == Knob::Focused {
         let d = plx_ui::plx_look::player::KNOB;
-        p.rect(Rect::new(hx - d * 0.5, cy - d * 0.5, d, d), d * 0.5, white, white, 0.0);
+        p.rect(Rect::new(hx - d * 0.5, cy - d * 0.5, d, d), d * 0.5, ink, ink, 0.0);
     } else if bar.knob == Knob::Focused {
         let glow = [1.0f32, 1.0, 1.0, 0.22];
         p.rect(
@@ -638,7 +642,7 @@ pub fn draw_playbar_look(p: Painter, bar: Playbar, look: PlaybarLook, measure: &
             0.0,
         );
     } else if bar.knob == Knob::Held || look.knob == KnobMode::Always {
-        p.rect(Rect::new(hx - 9.0, cy - 9.0, 18.0, 18.0), 9.0, white, white, 0.0);
+        p.rect(Rect::new(hx - 9.0, cy - 9.0, 18.0, 18.0), 9.0, ink, ink, 0.0);
     } else {
         p.rect(
             Rect::new(hx - 1.5, sy - 4.0, 3.0, sh + 8.0),

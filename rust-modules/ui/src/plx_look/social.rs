@@ -61,3 +61,13 @@ pub mod words {
     pub fn watching(n: usize) -> String { pick("{n} watching", "{n} viendo").replace("{n}", &n.to_string()) }
     pub fn rejoin() -> &'static str { pick("Rejoin", "Volver a unirse") }
 }
+
+/// A guest's lobby stands over the player that loads the room's title behind it (`src/app/plx_together.rs`): nothing below it is seen or
+/// takes a key.
+pub mod cover {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ON: AtomicBool = AtomicBool::new(false);
+    pub fn on() -> bool { ON.load(Ordering::Relaxed) }
+    /// Answers whether that is a change.
+    pub fn set(on: bool) -> bool { ON.swap(on, Ordering::Relaxed) != on }
+}

@@ -642,6 +642,7 @@ fn walk<H: Host>(
                     let look = PlaybarLook {
                         track: *track,
                         fill: fill.at(holds),
+                        tint: compiled.plx().then(|| our_tint(f)).flatten(),
                         track_ink: track_ink.at(holds),
                         clock_size: *clock_size,
                         knob: *knob,
@@ -807,6 +808,12 @@ fn our_line(n: &plx_data::metadata::NowPlaying) -> String {
     let name = if n.is_real_episode { n.ep_title.clone() } else { String::new() };
     let length = if n.dur_ms > 0 { plx_ui::fmt::duration(n.dur_ms) } else { String::new() };
     [address, name, length].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
+}
+
+/// PlxTizen fork: the colour of the logo [`draw_our_title`] shows (plx-tizen `player.ts` `showLogo`).
+fn our_tint(f: &Frame<'_>) -> Option<[f32; 4]> {
+    let n = f.meta.now_playing().filter(|n| n.is_real_episode || n.is_movie)?;
+    plx_ui::tex::logo_tint(f.meta.playing().map_or(0, |p| p.sid.raw()), &n.detail_rk)
 }
 
 /// PlxTizen fork: the title's logo with our line under it, once the logo is here; until then (or without one) our line

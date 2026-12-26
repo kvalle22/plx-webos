@@ -199,6 +199,8 @@ pub struct DvWithdrawal {
 /// at the millis it is given; what is fed before that is decoded and not shown). On while a Watch together room plays, where several
 /// seconds early is several seconds apart.
 pub static EXACT_SEEK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// PlxTizen fork: the title is loaded and held for a room that hasn't started. Nobody has watched any of it: a stop reports no position.
+pub static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The Dolby Vision a video stream carries in its own bitstream when its container has no
 /// configuration record (a remux that dropped it): the profile the stream's RPUs describe and the

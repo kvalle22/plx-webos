@@ -30,6 +30,7 @@ use plx_ui::plx_look::social::{words as ours, TOGETHER};
 pub(crate) mod facts;
 pub(crate) mod room;
 mod lobby; // PlxTizen fork
+pub use lobby::cover;
 
 const NOTICE_ANSWERS: AlertAnswers = AlertAnswers::new(ALERT_GROUP, ALERT, ALERT + 1, "not_now", "continue");
 const HOST_ANSWERS: AlertAnswers = AlertAnswers::new(ALERT_GROUP, ALERT, ALERT + 1, "cancel", "make_host");

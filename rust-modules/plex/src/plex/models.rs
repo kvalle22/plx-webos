@@ -427,6 +427,9 @@ pub struct Metadata {
     /// PMS's edition label, kept separate from the title (e.g. Director's Cut).
     #[serde(rename = "editionTitle", default, deserialize_with = "de_str")]
     pub edition_title: String,
+    /// PlxTizen fork: how many editions of a film this row stands for, counted here (`data/src/browse/grouped.rs`); 0 for one.
+    #[serde(skip)]
+    pub editions: u32,
     /// The LIBRARY this row lives in, on the server that answered ("Movies", "Film Club"). Sent on
     /// a cross-library query such as `/library/all?guid=…`, which is the one place the app asks a
     /// server something without already knowing which of its libraries will answer.

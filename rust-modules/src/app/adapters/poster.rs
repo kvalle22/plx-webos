@@ -893,6 +893,23 @@ fn logo_key(srv: ServerId, logo: &str) -> Option<Rc<str>> {
     built_key(srv, &path, LOGO_REQ_W, LOGO_REQ_H, true)
 }
 
+/// PlxTizen fork: the colours of the logos read lately, by server and key (the player's timeline takes it).
+static TINTS: std::sync::Mutex<Vec<(ServerId, String, [f32; 4])>> = std::sync::Mutex::new(Vec::new());
+const TINTS_MAX: usize = 64;
+
+fn note_tint(srv: ServerId, key_s: &str, rgba: &[u8]) {
+    let Some(tint) = plx_ui::plx_look::player::logo_tint(rgba) else { return };
+    let mut all = TINTS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(s, k, _)| (*s, k.as_str()) != (srv, key_s));
+    if all.len() >= TINTS_MAX { all.remove(0); }
+    all.push((srv, key_s.to_owned(), tint));
+}
+
+fn logo_tint(srv: ServerId, logo: &str) -> Option<[f32; 4]> {
+    let key_s = logo_key(srv, logo)?;
+    TINTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(s, k, _)| (*s, k.as_str()) == (srv, &*key_s)).map(|t| t.2)
+}
+
 /// The prefetch twin of [`logo_src`] — starts the same fetch, takes no texture and no LRU
 /// protection. A hero page whose logo misses draws its title as HERO TEXT and then pops to the
 /// logotype the moment it lands; warming kills that pop the same way it kills the backdrop's.
@@ -1476,6 +1493,7 @@ impl tex::Source for PosterSource {
     fn logo_failed(&self, srv: u16, logo: &str) -> bool {
         logo_failed(ServerId::from_raw(srv), logo)
     }
+    fn logo_tint(&self, srv: u16, logo: &str) -> Option<[f32; 4]> { logo_tint(ServerId::from_raw(srv), logo) }
     fn failed(&self, srv: u16, path: &str, w: i32, h: i32, png: bool) -> bool {
         art_failed(ServerId::from_raw(srv), path, w, h, png)
     }
@@ -2216,6 +2234,7 @@ fn poster_worker() {
             warn_fetch_failed(srv, ArtFail::NoServer);
         }
         let mut decoded = raw.and_then(|(dw, dh, buf)| build_decoded(buf, dw, dh, derive));
+        if let Some(d) = decoded.as_ref().filter(|_| key_s.contains("clearLogo")) { note_tint(srv, &key_s, &d.rgba) }
         // End this scope BEFORE any further disk/network work. The former avatar refresh held
         // Store throughout its network timeout and froze every main-thread artwork lookup.
         let accepted = {

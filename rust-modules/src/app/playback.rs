@@ -1372,6 +1372,11 @@ pub(crate) fn player_requests(
             PlayerReq::More(action) => {
                 apply_more_action_with_pages(&mut player.session, pa, bridge, MoreTarget::Pages(pages), action);
             }
+            PlayerReq::QualityOffer(take) => {
+                if let Some(quality) = super::plx_offer::answer(take, now) {
+                    apply_quality_with_pages(&mut player.session, pa, bridge, MoreTarget::Pages(pages), quality);
+                }
+            }
             PlayerReq::CommitTrack(commit) => {
                 commit_track(&mut player.session, pa, bridge.metadata_mut(), commit);
             }

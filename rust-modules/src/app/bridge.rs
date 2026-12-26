@@ -4445,6 +4445,10 @@ impl Bridge<'_> {
         self.watch_party.take_following()
     }
 
+    /// PlxTizen fork: the room as the screens read it, and whether our player holds its title behind the lobby.
+    pub(crate) fn party_shown(&self) -> &plx_appkit::watch_party::PartyView { &self.retained.screen_inputs.watch_party }
+    pub(crate) fn party_parked(&self) -> bool { self.watch_party.parked_ours() }
+
     pub(crate) fn watch_party_background(&mut self, now: u32) {
         self.watch_party.background(now);
     }

@@ -57,6 +57,11 @@ pub(crate) struct Together {
     opened: bool,
     attached: bool,
     started: bool,
+    /// The host is in its lobby: our player loads the title behind ours and holds it. `held`: it is loaded.
+    parked: bool,
+    held: bool,
+    /// ...or it could not be opened.
+    broken: bool,
     /// Sent to where the room is once, before it counts as started.
     aligned: bool,
     /// Where our player was last seen, and how long the title is.
@@ -84,7 +89,7 @@ impl Together {
     pub(crate) fn join(code: &str, me: Me, generation: u64, now: i64, adapter: &mut WatchPartyAdapter) -> Together {
         let ours = Together {
             room: Room::new(&me.name), me, code: code.to_owned(), generation, conn: 1, link: Link::Connecting, retries: 0, due: now + CONNECT_MS,
-            title: None, copy: Copy::None, search: 0, opened: false, attached: false, started: false, aligned: false, at: (0, 0), finished: None, ready_at: 0,
+            title: None, copy: Copy::None, search: 0, opened: false, attached: false, started: false, parked: false, held: false, broken: false, aligned: false, at: (0, 0), finished: None, ready_at: 0,
             hosting: None, listed: false, todo: Vec::new(), following: Vec::new(),
         };
         adapter.open_kept((generation, 1), url_of(code, &ours.me));
@@ -180,10 +185,25 @@ impl Together {
         let seen = file.as_ref().is_some_and(|f| self.is_ours(f)).then(|| player.observe());
         let landed = seen.as_ref().is_some_and(|o| o.progress.settled);
         let seen = seen.map(|o| o.reads);
+        if self.parked && self.room.last.as_ref().is_some_and(|s| !s.lobby) {
+            log(&format!("the host started, {}", if self.held { "ours is loaded" } else { "ours still loads" }));
+            (self.parked, self.held) = (false, false);
+            if seen.as_ref().is_some_and(|r| r.paused) { self.todo.push(Out::Play) }
+        }
         if let Some(reads) = &seen {
             self.attached = true;
             self.at = (reads.position_ms, reads.duration_ms.unwrap_or(self.at.1));
-            let shown = reads.first_frame_shown && landed && !self.started;
+            if self.parked {
+                let broken = player.failed();
+                if std::mem::replace(&mut self.broken, broken) != broken { self.ready_at = now }
+                // asked until it is taken: a player that is only starting may not take it yet
+                if !reads.paused && !broken { let _ = player.run(PlayerAction::Pause); }
+                if reads.paused && !reads.buffering && !broken && !std::mem::replace(&mut self.held, true) {
+                    log(&format!("loaded at {} ms, waiting for the host", reads.position_ms));
+                    self.ready_at = now;
+                }
+            }
+            let shown = reads.first_frame_shown && landed && !self.started && !self.parked;
             let start = if shown && !self.aligned { self.room.start_at(reads.position_ms, now) } else { None };
             self.aligned |= shown;
             if let Some(position_ms) = start.filter(|_| !reads.paused) {
@@ -297,7 +317,7 @@ impl Together {
         if self.finished.as_ref().is_some_and(|done| done.same_title(&last)) { return }
         self.finished = None;
         if !self.title.as_ref().is_some_and(|title| title.same_title(&last)) {
-            (self.opened, self.attached, self.started, self.aligned, self.at) = (false, false, false, false, (0, 0));
+            (self.opened, self.attached, self.started, self.aligned, self.held, self.at) = (false, false, false, false, false, (0, 0));
             self.copy = Copy::Looking;
             self.search += 1;
             adapter.resolve((self.generation, self.search), copies::plex_title(&last.rating_key, &last.guid, &last.title, last.season, last.episode));
@@ -322,17 +342,20 @@ impl Together {
         self.open_if_started();
     }
 
-    // ponytail: while the host is in its lobby the title is found but not loaded, so Start waits for our player; load it parked if that shows.
+    /// Our copy is opened as soon as it is found; while the host is in its lobby it is only loaded.
     fn open_if_started(&mut self) {
-        let started = self.room.last.as_ref().is_some_and(|s| !s.lobby);
-        if started && !self.opened && matches!(self.copy, Copy::Found { .. }) {
-            self.opened = true;
+        let Some(lobby) = self.room.last.as_ref().map(|s| s.lobby) else { return };
+        if !self.opened && matches!(self.copy, Copy::Found { .. }) {
+            (self.opened, self.parked) = (true, lobby);
             self.following.push(FollowEffect::Open);
         }
     }
 
+    /// The lobby stands over our player ([`plx_ui::plx_look::social::cover`]).
+    pub(crate) fn parked(&self) -> bool { self.parked && !self.broken }
+
     fn readiness(&self) -> (&'static str, i64) {
-        match self.copy { Copy::Found { .. } => ("ready", 100), Copy::Missing => ("failed", 0), Copy::Looking | Copy::None => ("buffering", 0) }
+        match self.copy { Copy::Found { .. } if self.parked && self.broken => ("failed", 0), Copy::Found { .. } if self.parked && !self.held => ("buffering", 0), Copy::Found { .. } => ("ready", 100), Copy::Missing => ("failed", 0), Copy::Looking | Copy::None => ("buffering", 0) }
     }
 
     fn say_ready(&mut self) {
@@ -397,6 +420,7 @@ impl Together {
             media: self.room.last.as_ref().map(|s| RoomMedia { title: s.title.clone(), year: None, episode: None, duration_ms: None }),
             here: match self.copy {
                 Copy::Missing => Here::NoCopy,
+                _ if self.parked => Here::NoMedia,
                 Copy::Found { .. } if self.attached => Here::Watching,
                 Copy::Found { .. } if self.opened => Here::Away,
                 Copy::Found { .. } | Copy::None => Here::NoMedia, // waiting for the host

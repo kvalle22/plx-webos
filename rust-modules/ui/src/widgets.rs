@@ -1549,7 +1549,7 @@ pub fn watched_mark(p: Painter, card: Rect, rad: f32) {
     corner_mark(p, card, rad, crate::icons::Icon::Check);
 }
 
-/// PlxTizen fork: how many new episodes a Recently Added tile stands for, a dark pill at its top left
+/// PlxTizen fork: how many new episodes a Recently Added tile stands for, or editions a library's poster does, a dark pill at its top left
 /// (plx-tizen style.css `.tile-eds`). It rides the focus zoom, as the tile's other marks do.
 pub fn plx_new_episodes(p: Painter, card: Rect, count: u32, measure: &dyn plx_machine::machine::Measure) {
     let k = card.w / crate::consts::CARD_W;

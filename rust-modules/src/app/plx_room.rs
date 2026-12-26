@@ -171,7 +171,7 @@ impl Room {
     /// Where the room is now: the clock's last word, carried on while it plays.
     pub(crate) fn position(&self, now: i64) -> Option<i64> {
         let last = self.last.as_ref()?;
-        let since = if last.playing { ((now - last.at).max(0) as f64 * self.rate) as i64 } else { 0 };
+        let since = if last.playing && !last.lobby { ((now - last.at).max(0) as f64 * self.rate) as i64 } else { 0 };
         Some(last.pos + since)
     }
 

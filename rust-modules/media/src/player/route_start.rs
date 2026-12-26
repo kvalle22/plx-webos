@@ -1618,7 +1618,7 @@ pub(super) fn final_report(ps: &mut crate::route::PlaybackSession, for_reload: b
     if !for_reload {
         crate::player::report::ended(ps, pos_ns, dur);
     }
-    if for_reload {
+    if for_reload || plx_playback_contract::feed::HELD.load(std::sync::atomic::Ordering::Relaxed) {
         None
     } else {
         let rk = crate::route::cur_rk(ps);

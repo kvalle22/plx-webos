@@ -9,7 +9,10 @@ pub fn you() -> &'static str { pick("You", "Tú") }
 pub fn activity() -> &'static str { pick("Activity", "Actividad") }
 /// "Activity by You, Ana and 2 more".
 pub fn by(names: &[&str]) -> String {
-    match names {
+    // "you" is a name only where it comes first
+    let small = you().to_lowercase();
+    let names: Vec<&str> = names.iter().enumerate().map(|(i, name)| if i > 0 && *name == you() { small.as_str() } else { name }).collect();
+    match names.as_slice() {
         [] => String::new(),
         [a] => put("Activity by {a}", "Actividad de {a}", &[("{a}", a)]),
         [a, b] => put("Activity by {a} and {b}", "Actividad de {a} y {b}", &[("{a}", a), ("{b}", b)]),
@@ -66,6 +69,7 @@ mod tests {
     fn a_line_names_two_and_counts_the_rest() {
         assert_eq!([super::by(&["You"]), super::by(&["You", "Ana"]), super::by(&["You", "Ana", "Leo", "Zoe"])],
             ["Activity by You", "Activity by You and Ana", "Activity by You, Ana and 2 more"]);
+        assert_eq!(super::by(&["Ana", "You"]), "Activity by Ana and you");
         assert_eq!((super::stars(4.0, false), super::stars(3.5, true)), ("★★★★☆".into(), "★★★½".into()));
     }
 }

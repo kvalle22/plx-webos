@@ -215,7 +215,12 @@ pub fn finish_browse_directory_job(port: &BrowseDirectoryPort, addr: Addr, clien
     req: BrowseDirectoryReq, zone: Zone) {
     let (section, which, filters) = (req.section, req.which, req.filters.clone());
     if which == Directory::Bands {
-        finish_bands_with(port, addr, client, req, zone, move |terms| client.section_total(section, terms),
+        let field = req.letters.as_ref().and_then(|asked| asked.family).map(|family| family.field()).filter(|_| super::grouped::applies(&filters));
+        let sid = req.sid;
+        finish_bands_with(port, addr, client, req, zone, move |terms| match (client.section_total(section, terms)?, field) {
+            (SectionTotal::Count(n), Some(field)) => Some(SectionTotal::Count(super::grouped::count(client, sid, section, field, &filters, n))),
+            (total, _) => Some(total),
+        },
             move |terms, field| client.section_oldest(section, terms, field));
         return;
     }
@@ -229,8 +234,11 @@ pub fn finish_browse_directory_job(port: &BrowseDirectoryPort, addr: Addr, clien
         })));
         return;
     }
+    let sid = req.sid;
     finish_directory_with(port, addr, client, req, move || {
-        client.section_directory(section, which.wire(), &filters)
+        let mut answer = client.section_directory(section, which.wire(), &filters)?;
+        if which == Directory::Letters && super::grouped::applies(&filters) { super::grouped::letters(client, sid, section, &filters, &mut answer.directory) }
+        Some(answer)
     });
 }
 

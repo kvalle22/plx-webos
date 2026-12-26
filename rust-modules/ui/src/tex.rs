@@ -114,6 +114,8 @@ pub trait Source {
     fn logo_failed(&self, _srv: u16, _logo: &str) -> bool {
         false
     }
+    /// PlxTizen fork: the colour of an item's clearLogo, once it was read ([`crate::plx_look::player::logo_tint`]); a pure peek.
+    fn logo_tint(&self, _srv: u16, _logo: &str) -> Option<[f32; 4]> { None }
     /// [`logo_failed`](Self::logo_failed) for any keyed art at an explicit size: has
     /// `(srv, path, w, h, png)` SETTLED as a miss? The same pure peek, and the same default.
     fn failed(&self, _srv: u16, _path: &str, _w: i32, _h: i32, _png: bool) -> bool {
@@ -599,6 +601,11 @@ pub fn logo_src(srv: u16, logo: &str) -> Option<(u32, f32, f32)> {
 /// An item's clearLogo has settled as a miss: it will never arrive (see [`Source::logo_failed`]).
 pub fn logo_failed(srv: u16, logo: &str) -> bool {
     with_source(|s| s.logo_failed(srv, logo), false)
+}
+
+/// PlxTizen fork: the logo's colour, for the player's timeline (see [`Source::logo_tint`]).
+pub fn logo_tint(srv: u16, logo: &str) -> Option<[f32; 4]> {
+    with_source(|s| s.logo_tint(srv, logo), None)
 }
 
 /// Keyed art has settled as a miss: it will never arrive (see [`Source::failed`]). What lets a

@@ -33,6 +33,8 @@ pub(crate) trait PlayerPort {
     fn run(&mut self, action: PlayerAction) -> Result<Option<Expect>, HostError>;
     fn can_set_rate(&self) -> bool;
     fn in_player(&self) -> bool;
+    /// PlxTizen fork: the title could not be opened.
+    fn failed(&self) -> bool { false }
 }
 
 pub(crate) struct NoPlayer;
@@ -155,6 +157,8 @@ impl PlayerPort for LivePlayer<'_> {
     fn in_player(&self) -> bool {
         self.in_player
     }
+
+    fn failed(&self) -> bool { self.in_player && plx_media::player::state(self.session) == PlaybackState::Error }
 }
 
 pub(crate) fn applies_rate(ps: &PlaybackSession, permille: i32) -> bool {

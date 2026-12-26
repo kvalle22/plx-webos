@@ -633,6 +633,7 @@ pub enum SecFetch {
 
 pub mod bands;
 pub mod discovery_job;
+pub mod grouped; // PlxTizen fork: one poster per film
 mod letters;
 pub mod plx_terms; // PlxTizen fork: our own filters
 pub mod listing_jobs;
@@ -1034,6 +1035,8 @@ pub struct BrowseState {
     /// The ledger stamp of the listing page read in flight (single flight: `BrowseAdapter::page`),
     /// taken when it was requested. Its landing is patched with every edit published since.
     page_stamp: crate::viewledger::Stamp,
+    /// PlxTizen fork: the listings were asked with a film's editions grouped ([`grouped`]).
+    grouped: bool,
     /// The request ids of the last listing page read and of the last genre and letters reads: each
     /// read the step emits takes the next one of its kind, raises its claim for it, and a refusal
     /// of that id is what the next step settles ([`listing_jobs`]).
@@ -1276,6 +1279,7 @@ impl Default for BrowseState {
         Self {
             ledger: Default::default(),
             page_stamp: 0,
+            grouped: grouped::on(),
             page_req: 0,
             genres_req: 0,
             letters_req: 0,
@@ -1798,6 +1802,16 @@ impl BrowseState {
             state.cursor = cursor;
         }
         self.requery_gen = Some(self.gen);
+        true
+    }
+    /// PlxTizen fork: "Group editions" was switched: the film libraries are listed again.
+    fn regroup(&mut self) -> bool {
+        let on = grouped::on();
+        if std::mem::replace(&mut self.grouped, on) == on { return false }
+        for i in 0..self.states.len() {
+            if self.section_kind(i) == Some(SecKind::Movie) { self.states[i].membership_changed() }
+        }
+        self.refetch_gen();
         true
     }
     /// Items were created or removed on `sid`: re-list the current section without emptying it
@@ -3880,7 +3894,7 @@ impl BrowseState {
         session: &plx_plex::plex::session::Session,
         jobs: &mut Vec<crate::stores::StoreJob>,
     ) -> crate::stores::StoreOutcome {
-        let mut changed = false;
+        let mut changed = self.regroup();
         self.retry_cd = self.retry_cd.saturating_sub(1);
         let current = self.cur();
         if let Some(state) = self.states.get_mut(current) {
@@ -4156,7 +4170,9 @@ fn fetch_listing_page(
         }
     }
     let base = SectionQuery { filters: &filters, ..*query };
-    let Some(mut container) = client.section_items_query(&base) else {
+    // PlxTizen fork: a film's editions are one poster
+    let ask = |query: &SectionQuery<'_>| if grouped::applies(query.filters) { grouped::page(client, sid, query) } else { client.section_items_query(query) };
+    let Some(mut container) = ask(&base) else {
         return ListingPage::failed();
     };
     let sorts: Option<Vec<SortEntry>> = container.meta.as_ref().and_then(|meta| {
@@ -4207,7 +4223,7 @@ fn fetch_listing_page(
         if let Some((entry, desc, key)) = order {
             let sort = entry.query(desc);
             let sorted = SectionQuery { sort: &sort, include_meta: false, ..base };
-            match client.section_items_query(&sorted) {
+            match ask(&sorted) {
                 Some(sorted_container) => {
                     container = sorted_container;
                     restored = key.map(|key| (key, desc));

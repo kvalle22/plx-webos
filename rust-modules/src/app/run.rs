@@ -2807,6 +2807,7 @@ pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
         // by a fresh key press or click. That press is NOT delivered this frame: the page that
         // would take it is still the player (input is step 2 of the frame, the dip crosses its
         // floor at step 4), so the whole batch goes to Home on the next frame.
+        super::watch_party_ui::cover_inputs(app, fr.now);
         super::playback::return_hold_inputs(app, fr.now);
         // post-playback home refresh (armed by every exit_player): refetch the hubs so
         // Continue Watching shows the new resume point / next episode. It waits for the stop
@@ -4477,7 +4478,7 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
                 plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Lifecycle));
         }
         // PlxTizen fork: our notes, on the same terms as the toast under them.
-        if plx_ui::plx_notes::step(fr.now) {
+        if plx_ui::plx_notes::step(fr.now) | super::plx_offer::step(&app.player.session, fr.now) {
             app.pages.present.note_in_scope(plx_machine::present::Scope::Surface,
                 plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Lifecycle));
         }
@@ -5042,6 +5043,8 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
                                                      // The lab upload read-out, over everything, on every route — including the
                                                      // player, where the two branches above diverge and this one must not.
                     crate::lab::draw(lab_toast, diagnostics.frame_if_shown());
+                    if plx_ui::plx_look::social::cover::on() { plx_screens::watch_party::cover(bridge.party_shown(), bridge.measure()) }
+                    else if let Some(screen) = super::bridge::player(pages) { plx_ui::plx_look::player::offer::draw(screen.hud_up(&player.session, fr.now), bridge.measure()) }
                     plx_ui::plx_notes::draw(fr.now, bridge.measure());
                     #[cfg(feature = "threadcheck")]
                     plx_ui::runtime_warning::draw(boot_initial.is_some());

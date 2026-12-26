@@ -205,6 +205,9 @@ pub struct PmsMovie {
     /// 0 on every other row. Not recorded.
     #[serde(skip)]
     pub new_episodes: u32,
+    /// PlxTizen fork: how many editions of a film this poster stands for (`browse/grouped.rs`); 0 for one. Not recorded.
+    #[serde(skip)]
+    pub editions: u32,
 }
 
 /// PlxTizen fork: the fewest new episodes a tile is badged with (plx-tizen `newepisodes.ts` NEW_MIN).
@@ -698,6 +701,7 @@ pub fn parse_item(it: &plx_plex::plex::Metadata, sid: ServerId) -> PmsMovie {
         ..Default::default()
     };
     m.edition = clean(&it.edition_title);
+    m.editions = it.editions;
     m.aired = clean(&it.originally_available_at);
     m.guid = it.guid_hex();
     m.show_guid = it.show_guid_hex();
@@ -3128,7 +3132,7 @@ pub(crate) fn movie_bytes(m: &PmsMovie) -> usize {
         show_guid: _, season_index: _, show_title, ep_index: _, unwatched: _, watched: _, aired,
         child_count: _, subtype, smart: _, genre, secondary_genre, video_resolution, hdr: _,
         dolby_vision: _, audience_rating: _, leaf_count: _, viewed_leaf_count: _, added_at: _,
-        versions, sort_info, new_episodes: _,
+        versions, sort_info, new_episodes: _, editions: _,
     } = m;
     let versions_bytes = versions.capacity() * std::mem::size_of::<MediaVersion>()
         + versions.iter().map(|v| {

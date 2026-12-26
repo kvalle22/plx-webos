@@ -163,6 +163,29 @@ pub(crate) fn pump(app: &mut super::App, now: u32) {
         app.note_presentation_damage(plx_machine::present::Provenance::Lifecycle);
     }
     follow_room(app, following, now);
+    cover(app);
+}
+
+/// PlxTizen fork: the lobby stands over our player for as long as it only holds the room's title; a title that failed says so itself.
+fn cover(app: &mut super::App) {
+    let parked = app.runtime.bridge(&mut app.bridge).party_parked();
+    plx_playback_contract::feed::HELD.store(parked, std::sync::atomic::Ordering::Relaxed);
+    if plx_ui::plx_look::social::cover::set(parked) || parked { app.note_presentation_damage(plx_machine::present::Provenance::Lifecycle) }
+}
+
+/// Under the cover no page takes a key. OK (its one button) and Back leave the room, and the player with it.
+pub(super) fn cover_inputs(app: &mut super::App, now: u32) {
+    use plx_machine::machine::{Edge, InputKind, Key};
+    if !plx_ui::plx_look::social::cover::on() { return }
+    let leaves = app.inputs.iter().any(|e| matches!(e.kind, InputKind::Key { key: Key::Ok | Key::Back, edge: Edge::Down, .. }));
+    app.inputs.retain(|e| matches!(e.kind, InputKind::Key { edge: Edge::Up, .. }));
+    if !leaves { return }
+    if super::bridge::player(&app.pages).is_some() {
+        super::playback::exit_player(&mut app.player, &mut app.adapters.player, &mut app.repause_at, &mut app.refresh_hubs, &mut app.pages);
+    }
+    super::input::retire_menu_play_await(&mut app.menu_play_await);
+    app.runtime.bridge(&mut app.bridge).watch_party_leave(now);
+    cover(app);
 }
 
 fn follow_room(app: &mut super::App, following: Vec<super::watch_party_follow::FollowEffect>, now: u32) {

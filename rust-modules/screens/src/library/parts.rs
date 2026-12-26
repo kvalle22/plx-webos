@@ -675,6 +675,10 @@ impl<H: Host<Elem = u32>> CardSource<H> for GridSrc<'_, '_> {
         if let Some(item) = self.view.item(i).filter(|item| item.kind == 3) {
             plx_ui::widgets::still_overlay(p, &tile_facts::of(item), tile.rect, tile.radius, plx_ui::widgets::StillFooter::Shelf, measure);
         }
+        // PlxTizen fork: a film's editions in one poster
+        if let Some(n) = self.view.item(i).map(|item| item.editions).filter(|n| *n > 1) {
+            plx_ui::widgets::plx_new_episodes(p, tile.rect, n, measure);
+        }
         // A smart collection wears its mark, focused or not, on the popped tile's rect.
         if self.collections() && self.view.item(i).is_some_and(|item| item.smart) {
             plx_ui::collection_tile::draw_smart_mark(p, tile.rect);
