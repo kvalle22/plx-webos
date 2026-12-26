@@ -109,7 +109,9 @@ def appinfo_for(flavor: str, nightly_date: "str | None" = None) -> dict:
     # title is a product decision ("Plyn Nightly", capitalised) rather than the bare lowercase
     # suffix debug uses, so it is spelled out rather than titlecased generically.
     suffix = "Nightly" if flavor == "nightly" else flavor
-    a["title"] = f"{a['title']} {suffix}"
+    # PlxTizen fork: debug is the build we use. Launchers such as Home+ show Plex's Continue Watching over an app whose title says
+    # "Plex", and cut the title at " - ".
+    a["title"] = f"{a['title']} - for Plex" if flavor == "debug" else f"{a['title']} {suffix}"
     # NIGHTLY ONLY: the package version itself moves — to the next minor (or next patch, on a
     # maintenance line) with the CUT DATE as its patch (`version_rule.nightly_package_triplet`),
     # e.g. `0.7.20260919`. Two properties are wanted and both come from that. It is ahead of
