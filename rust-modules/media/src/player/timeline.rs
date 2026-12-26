@@ -21,7 +21,9 @@ pub(super) struct TimelineSnapshot {
 impl TimelineSnapshot {
     /// Backend clocks are nanoseconds. A missing duration is not a reportable sample.
     pub fn from_content_ns(time_ns: i64, duration_ns: i64, paused: bool) -> Option<Self> {
-        (duration_ns > 0).then_some(Self {
+        // PlxTizen fork: nor is a title held behind a Watch together lobby: nobody has watched it yet
+        let held = plx_playback_contract::feed::HELD.load(std::sync::atomic::Ordering::Relaxed);
+        (duration_ns > 0 && !held).then_some(Self {
             state: if paused { plx_plex::plex::TimelineState::Paused } else { plx_plex::plex::TimelineState::Playing },
             time_ms: time_ns / 1_000_000,
             duration_ms: duration_ns / 1_000_000,
