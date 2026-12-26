@@ -103,11 +103,12 @@ fn candidate_key_allowed(key: &str) -> bool {
 /// `hearingImpaired`/`forced` are sent even at `0`, which is NOT a breach of the zero rule
 /// (`docs/pms-api.md` §3b): that rule is about an optional number whose absence means "unset",
 /// while these two are explicit filter flags the measured request carried as `0` and PMS answered.
-fn search_path(rating_key: &str, language: &str, hearing_impaired: bool, forced: bool) -> String {
+fn search_path(rating_key: &str, language: &str, hearing_impaired: bool, forced: bool, words: &str) -> String {
     QueryBuilder::new(format!("/library/metadata/{rating_key}/subtitles"))
         .str("language", language)
         .int("hearingImpaired", i64::from(hearing_impaired))
         .int("forced", i64::from(forced))
+        .opt_str("title", words)
         .build()
 }
 
@@ -125,7 +126,7 @@ impl Client {
         let Some(language) = query_language(&query.language) else {
             return SubtitleSearchOutcome::BadLanguage;
         };
-        let path = search_path(rating_key, &language, query.hearing_impaired, query.forced);
+        let path = search_path(rating_key, &language, query.hearing_impaired, query.forced, &query.words);
         match self.get_json_status(&path) {
             JsonStatusOutcome::Transport => SubtitleSearchOutcome::Transport,
             JsonStatusOutcome::Response { status, parsed } => {
@@ -201,13 +202,14 @@ mod tests {
     #[test]
     fn the_search_path_carries_the_folded_language_and_both_flags() {
         assert_eq!(
-            search_path("506548", "nl", false, false),
+            search_path("506548", "nl", false, false, ""),
             "/library/metadata/506548/subtitles?language=nl&hearingImpaired=0&forced=0"
         );
         assert_eq!(
-            search_path("1", "en", true, true),
+            search_path("1", "en", true, true, ""),
             "/library/metadata/1/subtitles?language=en&hearingImpaired=1&forced=1"
         );
+        assert_eq!(search_path("1", "es", false, false, "iron man"), "/library/metadata/1/subtitles?language=es&hearingImpaired=0&forced=0&title=iron%20man");
     }
 
     /// A key is interpolated into a path, so it may only ever be the shape the download is for.

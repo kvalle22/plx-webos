@@ -248,6 +248,7 @@ pub(crate) mod theme_music;
 pub(crate) mod update_ui;
 pub(crate) mod plx_room; // PlxTizen fork: Watch together
 pub(crate) mod plx_inbox;
+mod plx_ask; // PlxTizen fork: a line to type, over a menu
 mod plx_offer; // PlxTizen fork: a lower quality on offer
 pub(crate) mod plx_social;
 pub(crate) mod plx_together;

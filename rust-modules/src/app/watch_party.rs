@@ -227,8 +227,12 @@ impl WatchParty {
     /// Our player holds the room's title behind its lobby.
     pub(crate) fn parked_ours(&self) -> bool { self.ours.as_ref().is_some_and(super::plx_together::Together::parked) }
 
+    pub(crate) fn covered_ours(&self) -> bool { self.ours.as_ref().is_some_and(super::plx_together::Together::covered) }
+
     pub(crate) fn leave_ours(&mut self) {
         plx_playback_contract::feed::EXACT_SEEK.store(false, std::sync::atomic::Ordering::Relaxed);
+        // a title held for a room that is gone is nothing to look at
+        if self.parked_ours() { self.following.push(FollowEffect::Exit) }
         if let Some(mut ours) = self.ours.take() { ours.close(&mut self.adapter) }
     }
 
@@ -245,8 +249,6 @@ impl WatchParty {
         if let Some(end) = end {
             plx_base::eventlog::log(&format!("together: out of the room ({end:?})"));
             if let super::plx_together::End::Failed(refusal) = end { self.ours_failure = Some(super::plx_together::failure(refusal)) }
-            // a title held for a room that is gone is nothing to look at
-            if self.parked_ours() { self.following.push(FollowEffect::Exit) }
             self.leave_ours();
         }
     }

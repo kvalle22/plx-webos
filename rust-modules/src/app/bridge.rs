@@ -4447,7 +4447,7 @@ impl Bridge<'_> {
 
     /// PlxTizen fork: the room as the screens read it, and whether our player holds its title behind the lobby.
     pub(crate) fn party_shown(&self) -> &plx_appkit::watch_party::PartyView { &self.retained.screen_inputs.watch_party }
-    pub(crate) fn party_parked(&self) -> bool { self.watch_party.parked_ours() }
+    pub(crate) fn party_parked(&self) -> (bool, bool) { (self.watch_party.parked_ours(), self.watch_party.covered_ours()) }
 
     pub(crate) fn watch_party_background(&mut self, now: u32) {
         self.watch_party.background(now);
@@ -6508,6 +6508,16 @@ pub(crate) fn open_settings_at(d: &mut Dispatcher<AppHost>, page: SettingsPage) 
     }
     d.nav.next_style = Style::Opaque { snapshot: true };
     d.request(MachineId::Nav, NavOp::Present(AppArg::Settings(page)));
+}
+
+/// PlxTizen fork: the room's page over the player that holds our film, put there once the player is open. Answers whether it stands there.
+pub(crate) fn lobby_over_player(d: &mut Dispatcher<AppHost>) -> bool {
+    if player(d).is_none() || player_arriving(d) { return false }
+    let room = |arg: &AppArg| matches!(arg, AppArg::Settings(SettingsPage::WatchParty));
+    if surface_up(d, room) { return d.nav.modals.surfaces.iter().any(|s| room(&s.entry.arg) && s.phase == Phase::Open) }
+    d.nav.next_style = Style::Opaque { snapshot: false };
+    d.request(MachineId::Nav, NavOp::Present(AppArg::Settings(SettingsPage::WatchParty)));
+    false
 }
 
 /// Present the first-run consent question at `stage` (idempotent while it is up): `0`, or `1`

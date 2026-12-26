@@ -64,7 +64,7 @@ impl Rig {
     fn claim_held(&self) -> bool { self.adapter.busy_for_test() }
 }
 
-fn search(lang: &str) -> Work { Work::Search { lang: lang.into() } }
+fn search(lang: &str) -> Work { Work::Search { lang: lang.into(), words: String::new() } }
 
 /// A pump over an opened search emits the request and says which client it decided on; a command
 /// emits nothing; and one request is out at a time, so a second pump emits nothing until the first

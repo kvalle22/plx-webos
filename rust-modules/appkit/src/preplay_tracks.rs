@@ -96,6 +96,7 @@ impl FormId for PickRow {
             PickRow::Sub(i) => 2000 + *i as u32,
             PickRow::Search(TrackRow::SearchLang) => 6,
             PickRow::Search(TrackRow::SearchRetry) => 7,
+            PickRow::Search(TrackRow::SearchWords) => 8,
             PickRow::Search(TrackRow::SearchHit(i)) => 3000 + (*i as u32).min(999),
             PickRow::Search(TrackRow::LangChoice(i)) => 4000 + *i as u32,
             PickRow::Search(_) => 5,
@@ -211,7 +212,7 @@ fn pick_row(id: &TrackRow) -> Option<PickRow> {
         | TrackRow::StyleEditor
         | TrackRow::OpenField(_)
         | TrackRow::Choice(..) => return None,
-        TrackRow::OpenSearch | TrackRow::SearchLang | TrackRow::SearchRetry | TrackRow::SearchHit(_) | TrackRow::LangChoice(_) => PickRow::Search(*id),
+        TrackRow::OpenSearch | TrackRow::SearchLang | TrackRow::SearchWords | TrackRow::SearchRetry | TrackRow::SearchHit(_) | TrackRow::LangChoice(_) => PickRow::Search(*id),
     })
 }
 
@@ -542,6 +543,7 @@ impl PickerState {
         let search = self.core.search.as_mut()?;
         match row {
             TrackRow::SearchRetry => Some(SubSearchCmd::Retry),
+            TrackRow::SearchWords => { track_menu::ask_words(Some(search)); None }
             TrackRow::LangChoice(i) => {
                 let code = track_menu::search_languages().get(i)?.code;
                 let depth = self.menu.depth();

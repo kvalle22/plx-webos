@@ -62,6 +62,8 @@ pub(crate) struct Together {
     held: bool,
     /// ...or it could not be opened.
     broken: bool,
+    /// The wait is over: play is asked for until the player takes it.
+    going: bool,
     /// Sent to where the room is once, before it counts as started.
     aligned: bool,
     /// Where our player was last seen, and how long the title is.
@@ -89,7 +91,7 @@ impl Together {
     pub(crate) fn join(code: &str, me: Me, generation: u64, now: i64, adapter: &mut WatchPartyAdapter) -> Together {
         let ours = Together {
             room: Room::new(&me.name), me, code: code.to_owned(), generation, conn: 1, link: Link::Connecting, retries: 0, due: now + CONNECT_MS,
-            title: None, copy: Copy::None, search: 0, opened: false, attached: false, started: false, parked: false, held: false, broken: false, aligned: false, at: (0, 0), finished: None, ready_at: 0,
+            title: None, copy: Copy::None, search: 0, opened: false, attached: false, started: false, parked: false, held: false, broken: false, going: false, aligned: false, at: (0, 0), finished: None, ready_at: 0,
             hosting: None, listed: false, todo: Vec::new(), following: Vec::new(),
         };
         adapter.open_kept((generation, 1), url_of(code, &ours.me));
@@ -130,7 +132,12 @@ impl Together {
 
     /// The host's Start: our player opens the title, and the others start with its first picture.
     pub(crate) fn start(&mut self) {
-        if self.lobby() && !self.opened && matches!(self.copy, Copy::Found { .. }) {
+        if !self.lobby() || !matches!(self.copy, Copy::Found { .. }) { return }
+        if self.parked {
+            log(&format!("we start, {}", if self.held { "ours is loaded" } else { "ours still loads" }));
+            (self.parked, self.held, self.going) = (false, false, true);
+            self.following.push(FollowEffect::Show);
+        } else if !self.opened {
             self.opened = true;
             self.following.push(FollowEffect::Open);
         }
@@ -187,8 +194,11 @@ impl Together {
         let seen = seen.map(|o| o.reads);
         if self.parked && self.room.last.as_ref().is_some_and(|s| !s.lobby) {
             log(&format!("the host started, {}", if self.held { "ours is loaded" } else { "ours still loads" }));
-            (self.parked, self.held) = (false, false);
-            if seen.as_ref().is_some_and(|r| r.paused) { self.todo.push(Out::Play) }
+            (self.parked, self.held, self.going) = (false, false, true);
+        }
+        if let Some(reads) = seen.as_ref().filter(|_| self.going) {
+            self.going = reads.paused;
+            if reads.paused { let _ = player.run(PlayerAction::Play); }
         }
         if let Some(reads) = &seen {
             self.attached = true;
@@ -203,7 +213,7 @@ impl Together {
                     self.ready_at = now;
                 }
             }
-            let shown = reads.first_frame_shown && landed && !self.started && !self.parked;
+            let shown = reads.first_frame_shown && landed && !self.started && !self.parked && !self.going; // held still: not a pause of ours to tell the room
             let start = if shown && !self.aligned { self.room.start_at(reads.position_ms, now) } else { None };
             self.aligned |= shown;
             if let Some(position_ms) = start.filter(|_| !reads.paused) {
@@ -253,6 +263,11 @@ impl Together {
                 adapter.open_kept((self.generation, self.conn), url_of(&self.code, &self.me));
             }
             Link::Connecting | Link::Lost | Link::In => {}
+        }
+        // our own lobby: the film loads behind it, for our Start
+        if self.hosting.is_some() && self.lobby() && !self.opened && matches!(self.copy, Copy::Found { .. }) {
+            (self.opened, self.parked) = (true, true);
+            self.following.push(FollowEffect::Open);
         }
         self.room.step(seen, now, &mut self.todo);
         if now >= self.ready_at && self.in_lobby() {
@@ -351,8 +366,10 @@ impl Together {
         }
     }
 
-    /// The lobby stands over our player ([`plx_ui::plx_look::social::cover`]).
-    pub(crate) fn parked(&self) -> bool { self.parked && !self.broken }
+    /// Our player holds the title behind a lobby.
+    pub(crate) fn parked(&self) -> bool { self.parked }
+    /// ...a guest's, which is only drawn over the player ([`plx_ui::plx_look::social::cover`]); the host's page stays itself.
+    pub(crate) fn covered(&self) -> bool { self.parked && !self.broken && !self.room.host }
 
     fn readiness(&self) -> (&'static str, i64) {
         match self.copy { Copy::Found { .. } if self.parked && self.broken => ("failed", 0), Copy::Found { .. } if self.parked && !self.held => ("buffering", 0), Copy::Found { .. } => ("ready", 100), Copy::Missing => ("failed", 0), Copy::Looking | Copy::None => ("buffering", 0) }
@@ -428,7 +445,7 @@ impl Together {
             },
             attached: self.attached,
             // a room being made is laid out as the lobby it becomes: nothing moves when its code comes
-            lobby: (self.lobby() || (self.hosting.is_some() && !in_room && !self.opened)) && !self.attached,
+            lobby: (self.lobby() || (self.hosting.is_some() && !in_room && !self.opened)) && (!self.attached || self.parked),
             look: self.look_of(lobby),
             ..PartyView::default()
         }

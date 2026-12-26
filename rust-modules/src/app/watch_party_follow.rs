@@ -16,6 +16,8 @@ pub(crate) enum FollowEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FollowEffect {
     Open,
+    /// PlxTizen fork: our own lobby over the player goes.
+    Show,
     Exit,
     /// PlxTizen fork: a guest asked for the episode before, or that one of the ones after.
     Go { prev: bool, pick: usize },

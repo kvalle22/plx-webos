@@ -269,6 +269,7 @@ pub(crate) fn search_path(row: plx_appkit::track_menu::TrackRow) -> A11yPath {
     let path = A11yPath::new().name("search");
     match row {
         TrackRow::SearchLang => path.name("language"),
+        TrackRow::SearchWords => path.name("words"),
         TrackRow::SearchRetry => path.name("retry"),
         TrackRow::SearchHit(i) => path.name("result").index(i),
         TrackRow::LangChoice(i) => path.name("language").index(i),

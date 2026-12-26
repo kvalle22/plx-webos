@@ -109,6 +109,7 @@ fn in_the_hosts_lobby_the_title_is_loaded_and_held_until_it_starts() {
     rig.pump(10_016);
     assert!(!rig.ours.parked());
     assert_eq!(rig.player.did, [PlayerAction::Pause, PlayerAction::Play]);
+    assert!(!rig.ours.started);
     rig.pump(10_100);
     assert!(rig.ours.started && rig.ours.take_following().is_empty(), "it plays what it held");
 }
@@ -127,7 +128,7 @@ fn a_host_that_starts_while_ours_still_loads_and_a_way_out_of_the_lobby() {
     out.play("42", 0, 3_000);
     out.player.broken = true;
     out.pump(3_100);
-    assert!(!out.ours.parked() && out.ours.readiness() == ("failed", 0), "the player's own page says why");
+    assert!(!out.ours.covered() && out.ours.readiness() == ("failed", 0), "the player's own page says why");
     (out.player.file, out.player.open) = (None, false);
     assert_eq!(out.pump(4_000), Some(End::Left));
 }
@@ -211,12 +212,19 @@ fn a_room_of_ours_waits_in_its_lobby_and_starts_with_our_picture() {
         rig.hear(r#"{"type":"join","name":"Ana","thumb":"","host":false}"#, 2_000);
         rig.pump(20_000);
         assert_eq!(rig.said("state"), 1, "nothing plays yet: the clock is silent");
+        assert_eq!(rig.ours.take_following(), [FollowEffect::Open], "ours loads behind the lobby, once");
+        rig.play("42", 60_000, 20_100);
+        rig.pump(20_200);
+        assert_eq!((rig.player.did.as_slice(), rig.ours.readiness()), ([PlayerAction::Pause].as_slice(), ("ready", 100)));
+        assert!(rig.ours.view().lobby && rig.ours.parked() && !rig.ours.covered(), "the page is the host's own, with its buttons");
         rig.ours.start();
         rig.ours.start();
-        assert_eq!(rig.ours.take_following(), [FollowEffect::Open], "once");
+        assert_eq!(rig.ours.take_following(), [FollowEffect::Show], "once");
         assert_eq!(rig.ours.launch(20_000).map(|l| (l.version, l.resume_ns)), Some((9, Some(60_000_000_000))));
         assert_eq!(rig.said("state"), 1, "the others wait for our picture");
         rig.play("42", 60_500, 25_000);
+        assert_eq!(rig.said("state"), 1, "nor is our pause behind the lobby said");
+        rig.pump(25_016);
         let said = rig.last_said("state");
         assert_eq!((said["lobby"].as_bool(), said["playing"].as_bool(), said["pos"].as_i64()), (Some(false), Some(true), Some(60_500)));
         assert!(!rig.ours.view().lobby);

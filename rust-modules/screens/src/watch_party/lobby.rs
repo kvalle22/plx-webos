@@ -196,8 +196,8 @@ pub(super) fn draw(p: Painter, view: &PartyView, focus: Option<RowId>, measure: 
     }
 }
 
-/// A guest's lobby over the player that loads the title behind it: the page's own picture, its one button lit.
-pub fn cover(view: &PartyView, measure: &dyn Measure) { draw(Painter::root(), view, Some(RowId::Leave), measure) }
+/// The lobby over the player that loads the title behind it: the page's own picture, its first button lit.
+pub fn cover(view: &PartyView, measure: &dyn Measure) { draw(Painter::root(), view, buttons(view).first().map(|b| b.0), measure) }
 
 /// The six digits, spaced out, a gap between the threes.
 fn draw_code(p: Painter, code: &str, cx: f32, y: f32, measure: &dyn Measure) {

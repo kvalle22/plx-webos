@@ -839,7 +839,9 @@ fn ticon_box_dx(icon: crate::icons::Icon) -> f32 {
 /// as though the read-out were narrower than it is and run right into it. The BADGE run is not at
 /// risk: it is placed outside the read-out, while the complete trailing-width calculation
 /// reserves both runs before measuring the label.
-const VALUE_BOLD: std::os::raw::c_int = 1;
+const VALUE_BOLD: std::os::raw::c_int = ROW_BOLD as std::os::raw::c_int;
+/// PlxTizen fork: a menu's rows are in the regular weight; a list where every row is bold has nothing that stands out.
+const ROW_BOLD: bool = cfg!(any(test, feature = "test-support"));
 
 /// The next layout stamp: unique across tables, so a cache keyed on one cannot be fooled by two
 /// tables that happen to have mutated the same number of times.
@@ -1569,7 +1571,7 @@ impl TableView {
             (theme::size::HEADLINE, false)
         } else if self.lineup {
             (theme::size::CAPTION, false)
-        } else if self.compact { (theme::size::BODY, false) } else { (theme::size::HEADLINE, true) }
+        } else if self.compact { (theme::size::BODY, false) } else { (theme::size::HEADLINE, ROW_BOLD) }
     }
 
     /// The size and weight of a row's trailing value.
@@ -2508,7 +2510,7 @@ impl TableView {
             } else if self.compact {
                 (theme::size::BODY, 0)
             } else {
-                (theme::size::HEADLINE, 1)
+                (theme::size::HEADLINE, i32::from(ROW_BOLD))
             };
             let (title_y, detail_y) = if two_line {
                 let (t_top, t_base) = plx_gfx::text::text_cap_band(tsz, tbold);

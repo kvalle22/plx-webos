@@ -1282,7 +1282,7 @@ unsafe fn ingress_token(app: &mut App, fr: &mut Frame, token: &str) -> bool {
         // goes to `textinput`'s queue. Send the text in a later batch; the television's own keyboard always
         // commits frames after it opened.
         if !drained && super::bridge::text_owner(&app.pages) { drain_sdl(app, fr); }
-        if super::bridge::text_owner(&app.pages) {
+        if plx_ui::plx_look::ask::on() || super::bridge::text_owner(&app.pages) {
             let panel = super::bridge::text_panel_edge(&app.pages, crate::textinput::available(app.platform.shell));
             ingest_text(app, &text.replace('+', " "), panel, plx_machine::machine::Source::RemoteFifo);
             return true;
@@ -2014,6 +2014,7 @@ unsafe fn ingest_key(app: &mut App, press: KeyPress) {
 /// it, so nothing typed before a field opened can arrive in it, and
 /// `MAX_PENDING` bounds a queue nobody drains. An empty commit is ignored by both.
 fn ingest_text_commit(app: &mut App, text: String) {
+    if plx_ui::plx_look::ask::on() { return ingest_text(app, &text, false, plx_machine::machine::Source::Sdl) }
     if super::bridge::text_owner(&app.pages) {
         let panel = super::bridge::text_panel_edge(&app.pages, crate::textinput::available(app.platform.shell));
         ingest_text(app, &text, panel, plx_machine::machine::Source::Sdl);
@@ -2807,6 +2808,7 @@ pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
         // by a fresh key press or click. That press is NOT delivered this frame: the page that
         // would take it is still the player (input is step 2 of the frame, the dip crosses its
         // floor at step 4), so the whole batch goes to Home on the next frame.
+        super::plx_ask::inputs(app);
         super::watch_party_ui::cover_inputs(app, fr.now);
         super::playback::return_hold_inputs(app, fr.now);
         // post-playback home refresh (armed by every exit_player): refetch the hubs so
@@ -5045,6 +5047,7 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
                     crate::lab::draw(lab_toast, diagnostics.frame_if_shown());
                     if plx_ui::plx_look::social::cover::on() { plx_screens::watch_party::cover(bridge.party_shown(), bridge.measure()) }
                     else if let Some(screen) = super::bridge::player(pages) { plx_ui::plx_look::player::offer::draw(screen.hud_up(&player.session, fr.now), bridge.measure()) }
+                    plx_ui::plx_look::ask::draw(bridge.measure());
                     plx_ui::plx_notes::draw(fr.now, bridge.measure());
                     #[cfg(feature = "threadcheck")]
                     plx_ui::runtime_warning::draw(boot_initial.is_some());

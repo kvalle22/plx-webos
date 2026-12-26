@@ -136,6 +136,8 @@ pub enum SubSearchCmd {
     Open { sid: ServerId, rk: String, lang: String },
     /// Search again in another language. Refused while a download is busy.
     SetLanguage(String),
+    /// PlxTizen fork: search for these words, or by the title again (empty). Refused while a download is busy.
+    SetWords(String),
     /// Install hit `hit` of the result set published under generation `gen`. Refused when that set
     /// has been replaced — its keys are dead (module doc).
     Download { gen: u32, hit: usize },
@@ -152,6 +154,7 @@ struct Open {
     rk: String,
     /// The folded 2-letter code; empty only when the fold failed.
     lang: String,
+    words: String,
     status: SearchStatus,
     failure: Option<SearchFailure>,
     hits: Vec<SubHit>,
@@ -160,7 +163,7 @@ struct Open {
 
 impl Open {
     fn new(sid: ServerId, rk: String, lang: &str) -> Self {
-        let mut open = Open { sid, rk, lang: String::new(), status: SearchStatus::Searching,
+        let mut open = Open { sid, rk, lang: String::new(), words: String::new(), status: SearchStatus::Searching,
             failure: None, hits: Vec::new(), download: DownloadPhase::None };
         open.search_for(lang);
         open
@@ -237,7 +240,7 @@ impl<'a> SubSearchView<'a> {
         match mine {
             None => SubSearchSnapshot::idle(self.gen),
             Some(o) => SubSearchSnapshot {
-                status: o.status, failure: o.failure, hits: o.hits.clone(), lang: o.lang.clone(),
+                status: o.status, failure: o.failure, hits: o.hits.clone(), lang: o.lang.clone(), words: o.words.clone(),
                 download: o.download.clone(), gen: self.gen,
             },
         }
@@ -252,6 +255,7 @@ pub struct SubSearchSnapshot {
     pub failure: Option<SearchFailure>,
     pub hits: Vec<SubHit>,
     pub lang: String,
+    pub words: String,
     pub download: DownloadPhase,
     pub gen: u32,
 }
@@ -259,7 +263,7 @@ pub struct SubSearchSnapshot {
 impl SubSearchSnapshot {
     pub fn idle(gen: u32) -> Self {
         SubSearchSnapshot { status: SearchStatus::Idle, failure: None, hits: Vec::new(),
-            lang: String::new(), download: DownloadPhase::None, gen }
+            lang: String::new(), words: String::new(), download: DownloadPhase::None, gen }
     }
 }
 
@@ -307,6 +311,15 @@ impl SubSearchState {
                 if fold_language(&lang).is_some_and(|code| code == open.lang) { return false; }
                 self.supersede(adapter);
                 self.open.as_mut().unwrap().search_for(&lang);
+                true
+            }
+            SubSearchCmd::SetWords(words) => {
+                let Some(open) = self.open.as_ref().filter(|o| !o.download.busy() && o.words != words) else { return false };
+                let lang = open.lang.clone();
+                self.supersede(adapter);
+                let open = self.open.as_mut().unwrap();
+                open.words = words;
+                open.search_for(&lang);
                 true
             }
             SubSearchCmd::Download { gen, hit } => {
@@ -359,7 +372,7 @@ impl SubSearchState {
     fn work(&self) -> Option<Work> {
         let open = self.open.as_ref()?;
         if open.status == SearchStatus::Searching {
-            return Some(Work::Search { lang: open.lang.clone() });
+            return Some(Work::Search { lang: open.lang.clone(), words: open.words.clone() });
         }
         match &open.download {
             DownloadPhase::Sending { hit } => Some(Work::Download { key: open.hits[*hit].key.clone() }),
@@ -482,7 +495,7 @@ pub fn identify(rows: &[StreamRow], before: &[i64], picked_title: &str) -> Optio
 /// What one request asks the server for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Work {
-    Search { lang: String },
+    Search { lang: String, words: String },
     Download { key: String },
     Refresh,
 }
@@ -584,8 +597,8 @@ pub enum Landing {
 /// WORKER THREAD.
 fn run_job(client: &'static Client, rk: &str, work: Work) -> Landing {
     match work {
-        Work::Search { lang } => {
-            let query = SubtitleSearch { language: lang, hearing_impaired: false, forced: false };
+        Work::Search { lang, words } => {
+            let query = SubtitleSearch { language: lang, hearing_impaired: false, forced: false, words };
             Landing::Search(match client.search_subtitles(rk, &query) {
                 SubtitleSearchOutcome::Ok(container) => Ok(hits_of(&container.stream)),
                 SubtitleSearchOutcome::Denied => Err(SearchFailure::Denied),
@@ -733,7 +746,7 @@ mod tests {
     fn opening_owes_a_search_in_the_folded_language() {
         let (state, _) = opened("nld");
         assert_eq!(state.view().status(), SearchStatus::Searching);
-        assert_eq!(state.work_for_test(), Some(Work::Search { lang: "nl".into() }));
+        assert_eq!(state.work_for_test(), Some(Work::Search { lang: "nl".into(), words: String::new() }));
     }
 
     /// The invariant `search.rs` exists for: no hits is an ANSWER, not a fault.
@@ -761,7 +774,7 @@ mod tests {
         state.apply_for_test(Landing::Search(Err(SearchFailure::Transport)));
         assert_eq!(state.work_for_test(), None, "no automatic retry on a timer");
         assert!(state.run(&adapter, SubSearchCmd::Retry));
-        assert_eq!(state.work_for_test(), Some(Work::Search { lang: "nl".into() }));
+        assert_eq!(state.work_for_test(), Some(Work::Search { lang: "nl".into(), words: String::new() }));
     }
 
     /// Re-opening the menu on the same item and language keeps the answer already paid for.

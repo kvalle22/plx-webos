@@ -181,6 +181,8 @@ pub enum TrackRow {
     /// The Search page's language row: reads out the language searched, opens
     /// [`TrackPage::SearchLanguage`].
     SearchLang,
+    /// PlxTizen fork: the words searched for; opens the box to type them ([`plx_ui::plx_look::ask`]).
+    SearchWords,
     /// The Search page's retry row, present only after a TRANSPORT failure (a refusal is not
     /// retried — a 403 retried is a 403).
     SearchRetry,
@@ -350,6 +352,7 @@ impl FormId for TrackRow {
             TrackRow::OpenSearch => 0x000A_0000,
             TrackRow::SearchLang => 0x000B_0000,
             TrackRow::SearchRetry => 0x000B_0001,
+            TrackRow::SearchWords => 0x000B_0002,
             TrackRow::SearchHit(i) => 0x000C_0000 + (i as u32).min(0xFFFF),
             TrackRow::LangChoice(i) => 0x000D_0000 + (i as u32).min(0xFFFF),
         })
@@ -378,6 +381,7 @@ impl TrackRow {
             | TrackRow::Choice(..)
             | TrackRow::OpenSearch
             | TrackRow::SearchLang
+            | TrackRow::SearchWords
             | TrackRow::SearchRetry
             | TrackRow::LangChoice(_) => false,
         }
@@ -409,6 +413,7 @@ impl TrackRow {
             TrackRow::OpenLang(lang) => path.name("lang").index(lang.slot),
             TrackRow::OpenSearch => path.name("search"),
             TrackRow::SearchLang => path.name("search_language"),
+            TrackRow::SearchWords => path.name("search_words"),
             TrackRow::SearchRetry => path.name("retry"),
             TrackRow::SearchHit(i) => path.name("hit").index(i),
             TrackRow::LangChoice(i) => path.name("language").index(i),
@@ -1913,6 +1918,7 @@ impl TrackMenuState {
             TrackRow::SubForcedOnly => self.commit_forced_only(meta),
             TrackRow::Sub(i) => self.commit_sub(i as c_int, meta),
             TrackRow::SearchHit(i) => self.search_download(i),
+            TrackRow::SearchWords => { ask_words(self.search.as_ref()); TrackOk::Inert }
             TrackRow::SearchRetry => TrackOk::Search(plx_data::subsearch::SubSearchCmd::Retry),
             TrackRow::LangChoice(i) => self.pick_search_language(i),
             _ => TrackOk::Inert,
@@ -2498,6 +2504,12 @@ pub(crate) fn search_section() -> FormSection<TrackRow, (), TrackPage> {
     FormSection::new("").item(TrackRow::OpenSearch, RowKind::Nav(TrackPage::Search), (), Row::new(plx_os::i18n::msg::widgets_tracks_search_open()))
 }
 
+/// The box for the words to search for, over the menu.
+pub(crate) fn ask_words(search: Option<&plx_data::subsearch::SubSearchSnapshot>) {
+    use plx_ui::plx_look::ask::{open, words};
+    open(words::search_for(), words::copy(), words::this_title(), search.map_or("", |s| &s.words));
+}
+
 /// The subtitle a finished download put on the item, as its list should show it.
 pub(crate) fn installed_sub(s: &plx_data::subsearch::SubSearchSnapshot) -> Option<metadata::Stream> {
     let plx_data::subsearch::DownloadPhase::Installed { hit, stream } = &s.download else { return None };
@@ -2533,6 +2545,8 @@ pub(crate) fn search_form_of(s: &plx_data::subsearch::SubSearchSnapshot, listed:
             Row::new(msg::widgets_tracks_search_language()).value(lang),
         )
         .disabled(busy);
+    let words = if s.words.is_empty() { plx_ui::plx_look::ask::words::this_title().to_owned() } else { s.words.clone() };
+    top = top.item(TrackRow::SearchWords, RowKind::Button, (), Row::new(plx_ui::plx_look::ask::words::search_for()).value(words)).disabled(busy);
     if s.failure == Some(SearchFailure::Transport) {
         top = top.item(TrackRow::SearchRetry, RowKind::Button, (), Row::new(msg::widgets_tracks_search_retry()));
     }
@@ -7317,7 +7331,7 @@ mod motion_tests {
     }
 
     fn snap(status: SearchStatus, failure: Option<SearchFailure>, hits: Vec<SubHit>, download: DownloadPhase) -> SubSearchSnapshot {
-        SubSearchSnapshot { status, failure, hits, lang: "nl".into(), download, gen: 7 }
+        SubSearchSnapshot { words: String::new(), status, failure, hits, lang: "nl".into(), download, gen: 7 }
     }
 
     /// A Subtitles-tab menu with one English track, offered a search in state `s`, on the Search page.
@@ -7367,7 +7381,7 @@ mod motion_tests {
         let (menu, _store) = on_search_page(snap(SearchStatus::Searching, None, vec![], DownloadPhase::None));
         assert_eq!(menu.page_path(), [TrackPage::Search]);
         assert!(menu.wants_search());
-        assert_eq!(menu.ids(), [TrackRow::SearchLang], "searching: nothing to list yet");
+        assert_eq!(menu.ids(), [TrackRow::SearchLang, TrackRow::SearchWords], "searching: nothing to list yet");
         assert_eq!(menu.menu.form().selected_id(), Some(&TrackRow::SearchLang));
     }
 
@@ -7378,7 +7392,7 @@ mod motion_tests {
         let _g = plx_base::testlock::serial();
         let (mut menu, store) =
             on_search_page(snap(SearchStatus::Ready, None, vec![hit("a"), hit("b")], DownloadPhase::None));
-        assert_eq!(menu.ids(), [TrackRow::SearchLang, TrackRow::SearchHit(0), TrackRow::SearchHit(1)]);
+        assert_eq!(menu.ids(), [TrackRow::SearchLang, TrackRow::SearchWords, TrackRow::SearchHit(0), TrackRow::SearchHit(1)]);
         assert_eq!(menu.page_path(), [TrackPage::Search], "a landing never pops the page");
         menu.focus_key(TrackRow::SearchHit(1).key().0);
         assert_eq!(menu.on_ok(store.view()), TrackOk::Search(SubSearchCmd::Download { gen: 7, hit: 1 }));
@@ -7429,7 +7443,7 @@ mod motion_tests {
         assert_eq!(menu.on_ok(store.view()), TrackOk::Search(SubSearchCmd::SetLanguage("fr".into())));
         assert_eq!(menu.page_path(), [TrackPage::Search]);
         assert_eq!(menu.search().map(|s| s.status), Some(SearchStatus::Searching));
-        assert_eq!(menu.ids(), [TrackRow::SearchLang], "the old results are gone");
+        assert_eq!(menu.ids(), [TrackRow::SearchLang, TrackRow::SearchWords], "the old results are gone");
     }
 
     /// The search rows join the one key alphabet without colliding with any other row.
@@ -7437,7 +7451,7 @@ mod motion_tests {
     fn the_search_keys_are_distinct_from_every_other_row() {
         let mut ids = vec![TrackRow::SubOff, TrackRow::Timing, TrackRow::Style, TrackRow::Boost,
             TrackRow::Loudness, TrackRow::OpenOther, TrackRow::OpenSearch, TrackRow::SearchLang,
-            TrackRow::SearchRetry];
+            TrackRow::SearchRetry, TrackRow::SearchWords];
         ids.extend((0..300).flat_map(|i| [TrackRow::Sub(i), TrackRow::Audio(i), TrackRow::SearchHit(i),
             TrackRow::LangChoice(i)]));
         let keys: Vec<u32> = ids.iter().map(|i| i.key().0).collect();

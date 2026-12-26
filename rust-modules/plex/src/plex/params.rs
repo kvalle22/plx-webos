@@ -321,6 +321,8 @@ pub struct SubtitleSearch {
     pub language: String,
     pub hearing_impaired: bool,
     pub forced: bool,
+    /// PlxTizen fork: what to look for; empty: the title's own ids, the better match.
+    pub words: String,
 }
 
 /// One `/:/timeline` progress report (POST — the spec verb). `play_queue_*` empty = omit;

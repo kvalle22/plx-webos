@@ -168,24 +168,23 @@ pub(crate) fn pump(app: &mut super::App, now: u32) {
 
 /// PlxTizen fork: the lobby stands over our player for as long as it only holds the room's title; a title that failed says so itself.
 fn cover(app: &mut super::App) {
-    let parked = app.runtime.bridge(&mut app.bridge).party_parked();
+    let (parked, guest) = app.runtime.bridge(&mut app.bridge).party_parked();
+    // The host's lobby has its own buttons: its page goes back on top of the player, and the cover only stands until it is there.
+    let ours = parked && app.runtime.bridge(&mut app.bridge).party_shown().lobby;
+    let covered = guest || (ours && !super::bridge::lobby_over_player(&mut app.pages));
     plx_playback_contract::feed::HELD.store(parked, std::sync::atomic::Ordering::Relaxed);
-    if plx_ui::plx_look::social::cover::set(parked) || parked { app.note_presentation_damage(plx_machine::present::Provenance::Lifecycle) }
+    if plx_ui::plx_look::social::cover::set(covered) || covered { app.note_presentation_damage(plx_machine::present::Provenance::Lifecycle) }
 }
 
-/// Under the cover no page takes a key. OK (its one button) and Back leave the room, and the player with it.
+/// Under the cover no page takes a key. Back, and a guest's OK (its one button), leave the room, and the player with it.
 pub(super) fn cover_inputs(app: &mut super::App, now: u32) {
     use plx_machine::machine::{Edge, InputKind, Key};
     if !plx_ui::plx_look::social::cover::on() { return }
-    let leaves = app.inputs.iter().any(|e| matches!(e.kind, InputKind::Key { key: Key::Ok | Key::Back, edge: Edge::Down, .. }));
+    let ours = app.runtime.bridge(&mut app.bridge).party_shown().lobby;
+    let leaves = app.inputs.iter().any(|e| matches!(e.kind, InputKind::Key { key, edge: Edge::Down, .. } if key == Key::Back || (key == Key::Ok && !ours)));
     app.inputs.retain(|e| matches!(e.kind, InputKind::Key { edge: Edge::Up, .. }));
     if !leaves { return }
-    if super::bridge::player(&app.pages).is_some() {
-        super::playback::exit_player(&mut app.player, &mut app.adapters.player, &mut app.repause_at, &mut app.refresh_hubs, &mut app.pages);
-    }
-    super::input::retire_menu_play_await(&mut app.menu_play_await);
-    app.runtime.bridge(&mut app.bridge).watch_party_leave(now);
-    cover(app);
+    app.runtime.bridge(&mut app.bridge).watch_party_leave(now); // the player goes with it: `FollowEffect::Exit`
 }
 
 fn follow_room(app: &mut super::App, following: Vec<super::watch_party_follow::FollowEffect>, now: u32) {
@@ -195,6 +194,7 @@ fn follow_room(app: &mut super::App, following: Vec<super::watch_party_follow::F
             theme_music, extension, pending_extension_play, ..
         } = &mut *app;
         match effect {
+            super::watch_party_follow::FollowEffect::Show => super::bridge::dismiss_surfaces(pages),
             super::watch_party_follow::FollowEffect::Open => {
                 let mut resources = super::content::CommandResources {
                     player,
@@ -217,7 +217,8 @@ fn follow_room(app: &mut super::App, following: Vec<super::watch_party_follow::F
             }
             super::watch_party_follow::FollowEffect::Exit => {
                 plx_base::eventlog::log("watchparty: the room cleared its media; the player on its copy closes");
-                super::playback::exit_player(player, &mut adapters.player, repause_at, refresh_hubs, pages);
+                super::input::retire_menu_play_await(menu_play_await);
+                if super::bridge::player(pages).is_some() { super::playback::exit_player(player, &mut adapters.player, repause_at, refresh_hubs, pages) }
             }
         }
     }
