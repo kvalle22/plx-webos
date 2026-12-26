@@ -1,5 +1,5 @@
 //! PlxTizen fork: **the rooms that wait for a profile** (plx-tizen `src/main.ts` `startInvitePolling`, `inviteList`,
-//! `sessionItem`): invites and rooms it was in, read from the relay every few seconds, as notes, Home's first row and the list of
+//! `sessionItem`): invites and rooms it was in, read from the relay every 15 s, as notes, Home's first row and the list of
 //! the Watch together page; and who can be invited to a room of ours.
 use super::plx_together::Me;
 use plx_appkit::watch_party::{Friend, PartyView, Session, Tiles};
@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
-const POLL_MS: u32 = 5_000;
+const POLL_MS: u32 = 15_000;
 
 /// Whose inbox it is, and the account their friends are read with.
 #[derive(Default)]
